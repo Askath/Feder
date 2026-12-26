@@ -1,17 +1,21 @@
+// @ts-check
+const { notify } = require('./ipc-router');
 const { app, BrowserWindow, dialog } = require('electron');
 const path = require('node:path');
 const { createWindow } = require('./window');
 
+/** @type {string[]} */
 const imports = [];
 let pickingFile = false;
 
+/** @param {string} filename */
 function enqueueImport(filename) {
   imports.push(filename);
   if (!app.isReady()) return;
   const window = BrowserWindow.getAllWindows()[0] ?? createWindow();
   if (window.isMinimized()) window.restore();
   window.focus();
-  window.webContents.send('import-available');
+  notify(window.webContents, 'import-available');
 }
 
 async function pickMarkdown() {

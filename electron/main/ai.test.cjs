@@ -136,7 +136,6 @@ test('Apple runs all three features without credentials, keeps follow-ups and fa
   const path = require('node:path');
   const dir = await mkdtemp(path.join(require('node:os').tmpdir(), 'feder-ai-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const handlers = {};
   const calls = [];
   const prepared = [];
   const apple = {
@@ -155,49 +154,41 @@ test('Apple runs all three features without credentials, keeps follow-ups and fa
     readNote: () => ({ markdown: 'x'.repeat(10000) }),
   };
   const runtime = { app: { getPath: () => dir }, safeStorage: {} };
-  require('./ai').registerAI(
-    (name, fn) => (handlers[name] = fn),
-    () => library,
-    runtime,
-    apple,
-  );
+  const handlers = require('./ai').createAI(() => library, runtime, apple);
   const settings = { enabled: true, provider: 'apple', engine: 'apple', scope: 'note', key: '' };
-  await handlers['ai-settings'](settings);
-  await assert.rejects(handlers['ai-settings']({ ...settings, engine: 'api' }));
+  await handlers.save(settings);
+  await assert.rejects(handlers.save({ ...settings, engine: 'api' }));
   const chat = {
     mode: 'ask',
     prompt: 'Who owns it?',
     projectId: 'p',
     history: [{ question: 'Launch date?', answer: 'Tuesday' }],
   };
-  assert.equal(await handlers['ai-run'](chat), 'Local response');
+  assert.equal(await handlers.run(chat), 'Local response');
   const { prompt } = require('./apple-completion').payload(calls[0].messages, 'ask');
   const data = JSON.parse(prompt);
   assert.equal(data.question, chat.prompt);
   assert.deepEqual(data.history, chat.history);
   assert.ok(data.notes.length && data.notes.reduce((n, x) => n + x.text.length, 0) <= 4000);
   const writing = { mode: 'write', prompt: 'Proofread', text: 'My draft' };
-  assert.equal(await handlers['ai-run'](writing), 'Local response');
+  assert.equal(await handlers.run(writing), 'Local response');
   assert.equal(
-    await handlers['ai-complete']({ ...settings, prefix: 'The next step is ', suffix: '' }),
+    await handlers.completeInline({ ...settings, prefix: 'The next step is ', suffix: '' }),
     'Local response',
   );
   assert.deepEqual(
     calls.map((c) => c.mode),
     ['ask', 'write', 'complete'],
   );
-  assert.match(
-    (await handlers['ai-run']({ ...writing, text: 'x'.repeat(6000) })).error,
-    /shorter/i,
-  );
+  assert.match((await handlers.run({ ...writing, text: 'x'.repeat(6000) })).error, /shorter/i);
   apple.generate = async () => {
     throw new Error('unavailable');
   };
-  assert.match((await handlers['ai-run'](chat)).error, /Apple/);
+  assert.match((await handlers.run(chat)).error, /Apple/);
   assert.deepEqual(prepared, [calls[2].messages[0].content]);
-  await handlers['ai-settings']({ ...settings, enabled: false });
+  await handlers.save({ ...settings, enabled: false });
   assert.equal(prepared.at(-1), null);
-  assert.deepEqual(await handlers['ai-run'](chat), { error: 'AI is disabled.' });
+  assert.deepEqual(await handlers.run(chat), { error: 'AI is disabled.' });
 });
 
 test('switching to Apple preserves existing credentials only for their original provider', async (t) => {
@@ -209,22 +200,20 @@ test('switching to Apple preserves existing credentials only for their original 
     path.join(dir, 'ai.json'),
     JSON.stringify({ provider: 'openrouter', encrypted: 'test-ciphertext' }),
   );
-  const handlers = {};
-  require('./ai').registerAI(
-    (name, fn) => (handlers[name] = fn),
+  const handlers = require('./ai').createAI(
     () => null,
     { app: { getPath: () => dir }, safeStorage: {} },
     { available: async () => true },
   );
   const settings = { enabled: true, provider: 'apple', engine: 'off', scope: 'note', key: '' };
-  await handlers['ai-settings'](settings);
-  const config = await handlers['ai-provider']();
+  await handlers.save(settings);
+  const config = await handlers.provider();
   assert.equal(config.keyProvider, 'openrouter');
   assert.equal(config.encrypted, undefined);
-  await assert.rejects(handlers['ai-settings']({ ...settings, provider: 'openai' }), /key/);
-  await handlers['ai-settings']({ ...settings, provider: 'openrouter' });
-  await handlers['ai-settings']({ ...settings, provider: 'off' });
-  assert.equal((await handlers['ai-provider']()).keyProvider, undefined);
+  await assert.rejects(handlers.save({ ...settings, provider: 'openai' }), /key/);
+  await handlers.save({ ...settings, provider: 'openrouter' });
+  await handlers.save({ ...settings, provider: 'off' });
+  assert.equal((await handlers.provider()).keyProvider, undefined);
 });
 
 test('language instructions apply to chat, edits and both completion engines', async () => {
@@ -338,7 +327,6 @@ test('a fresh inline request cancels stale generation without waiting for it', a
   const path = require('node:path');
   const dir = await mkdtemp(path.join(require('node:os').tmpdir(), 'feder-ai-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const handlers = {};
   const started = Promise.withResolvers();
   const apple = {
     generate: async (_, messages, signal) => {
@@ -351,15 +339,10 @@ test('a fresh inline request cancels stale generation without waiting for it', a
       return 'a short useful phrase';
     },
   };
-  require('./ai').registerAI(
-    (name, fn) => (handlers[name] = fn),
-    () => null,
-    { app: { getPath: () => dir } },
-    apple,
-  );
+  const handlers = require('./ai').createAI(() => null, { app: { getPath: () => dir } }, apple);
   const options = { provider: 'apple', engine: 'apple', enabled: true, key: '', scope: 'note' };
-  await handlers['ai-settings'](options);
-  const complete = (prefix) => handlers['ai-complete']({ ...options, prefix, suffix: '' });
+  await handlers.save(options);
+  const complete = (prefix) => handlers.completeInline({ ...options, prefix, suffix: '' });
   const stale = complete('first ');
   const signal = await started.promise;
   assert.equal(await complete('second '), 'a short useful phrase');
@@ -511,19 +494,14 @@ test('OpenRouter inline streams filtered words while retaining the token limit',
     encrypted: 'dGVzdA==',
   };
   await writeFile(path.join(dir, 'ai.json'), JSON.stringify(settings));
-  const handlers = {};
-  require('./ai').registerAI(
-    (name, fn) => (handlers[name] = fn),
-    () => null,
-    {
-      app: { getPath: () => dir },
-      safeStorage: {
-        isAsyncEncryptionAvailable: async () => true,
-        getSelectedStorageBackend: () => 'mock',
-        decryptStringAsync: async () => ({ result: 'test' }),
-      },
+  const handlers = require('./ai').createAI(() => null, {
+    app: { getPath: () => dir },
+    safeStorage: {
+      isAsyncEncryptionAvailable: async () => true,
+      getSelectedStorageBackend: () => 'mock',
+      decryptStringAsync: async () => ({ result: 'test' }),
     },
-  );
+  });
   let body;
   t.mock.method(globalThis, 'fetch', async (_, options) => {
     body = JSON.parse(options.body);
@@ -541,7 +519,7 @@ test('OpenRouter inline streams filtered words while retaining the token limit',
     });
   });
   const updates = [];
-  const result = await handlers['ai-complete'](
+  const result = await handlers.completeInline(
     { ...settings, prefix: 'Ich bin mü', suffix: '' },
     (text) => updates.push(text),
   );

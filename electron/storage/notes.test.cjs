@@ -685,6 +685,73 @@ test('short IDs survive collisions, copies, imports, and restarts', (t) => {
   assert.equal(lib.resolveNote('default', 'n1111111111'), original.id);
 });
 
+test('tracks legacy identity edits between opens and recovers from missing tracking', (t) => {
+  const root = directory(t);
+  const desktop = openLibrary(root);
+  const db = new DatabaseSync(join(root, 'notes.sqlite'));
+  t.after(() => {
+    db.close();
+    desktop.close();
+  });
+  const project = desktop.createProject('Legacy');
+  const note = desktop.createNote(project.id, 'Draft', 'First');
+  const pending = () =>
+    db
+      .prepare('SELECT note_id FROM pending_identity_checks')
+      .all()
+      .map((row) => row.note_id);
+  assert.deepEqual(pending(), []);
+  const legacy = db.prepare('UPDATE notes SET markdown=? WHERE id=?');
+  legacy.run('Body', note.id);
+  legacy.run('New body', note.id);
+  assert.deepEqual(pending(), [note.id]);
+  openLibrary(root).close();
+  assert.deepEqual(pending(), []);
+  const repaired = desktop.readNote(project.id, note.id);
+  assert.equal(withoutIdentity(repaired.markdown), 'New body');
+  assert.equal(repaired.revision, note.revision + 1);
+
+  db.prepare('UPDATE projects SET public_id=? WHERE id=?').run('p123456789abc', project.id);
+  assert.deepEqual(pending(), [note.id]);
+  openLibrary(root).close();
+  assert.match(desktop.readNote(project.id, note.id).markdown, /project_id: p123456789abc/);
+
+  // Simulate the schema before the first tracked open.
+  db.exec('DROP TRIGGER track_note_identity_update');
+  legacy.run('Older client', note.id);
+  assert.deepEqual(pending(), []);
+  openLibrary(root).close();
+  assert.equal(withoutIdentity(desktop.readNote(project.id, note.id).markdown), 'Older client');
+  assert.deepEqual(pending(), []);
+});
+
+test('indexes unversioned inserts on the next writable open only', async (t) => {
+  const root = directory(t);
+  const library = openLibrary(root);
+  const { id } = library.createProject('Legacy');
+  library.close();
+  const db = new DatabaseSync(join(root, 'notes.sqlite'));
+  db.prepare(
+    `
+    INSERT INTO notes (id, project_id, notebook_id, title, markdown, created_at, updated_at)
+    VALUES ('legacy', ?, ?, 'Inserted', ?, 1, 1)
+  `,
+  ).run(id, id, '---\ntags: [legacy]\n---\nOrchard');
+  db.close();
+  const reader = openLibrary(root, { readOnly: true });
+  assert.equal(reader.publicNoteId('legacy'), null);
+  reader.close();
+  const writer = openLibrary(root);
+  t.after(() => writer.close());
+  const note = writer.readNote(id, 'legacy');
+  assert.match(writer.publicNoteId(note.id), /^n[a-f0-9]{12}$/);
+  assert.equal(note.revision, 1);
+  assert.deepEqual(note.tags, ['legacy']);
+  assert.deepEqual(await writer.searchNoteBodies({ projectId: id, query: 'orchard' }), [
+    { noteId: note.id },
+  ]);
+});
+
 test('backfills mixed legacy notes once without changing timestamps, folders or revisions', (t) => {
   const root = directory(t);
   let lib = openLibrary(root);

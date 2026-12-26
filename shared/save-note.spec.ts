@@ -1,4 +1,4 @@
-import type { SaveNote } from '../src/app/notes.types';
+import type { SaveNote } from './desktop-api';
 
 const target = { projectId: 'default', noteId: 'note', expectedRevision: 1 };
 

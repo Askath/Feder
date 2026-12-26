@@ -4,22 +4,25 @@ const { join } = require('node:path');
 const project = join(__dirname, '..');
 const defaultOutput = join(project, 'dist/desktop-runtime');
 
-async function bundleAttachmentMarkdown(outdir = defaultOutput) {
-  // Package a single Node-compatible Markdown helper rather than copying the
-  // parser's complete dependency tree or unrelated renderer dependencies.
-  await build({
+async function bundleDesktopRuntime(outdir = defaultOutput) {
+  // Keep the validators and parser self-contained in the packaged app.
+  const options = {
     absWorkingDir: project,
-    entryPoints: ['electron/storage/attachment-markdown.cjs'],
     outdir,
-    outExtension: { '.js': '.cjs' },
     platform: 'node',
     format: 'cjs',
     target: 'node24',
     bundle: true,
     legalComments: 'eof',
+  };
+  await build({
+    ...options,
+    entryPoints: ['electron/storage/attachment-markdown.cjs'],
+    outExtension: { '.js': '.cjs' },
   });
+  await build({ ...options, entryPoints: ['electron/main/ipc-schemas.js'] });
 }
 
 // electron-builder invokes beforePack before constructing its file matchers.
-module.exports = async () => bundleAttachmentMarkdown();
-module.exports.bundleAttachmentMarkdown = bundleAttachmentMarkdown;
+module.exports = async () => bundleDesktopRuntime();
+module.exports.bundleDesktopRuntime = bundleDesktopRuntime;
