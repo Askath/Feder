@@ -205,18 +205,19 @@
                   #choice
                   class="mt-1 w-full rounded border border-line px-2 py-1.5"
                   [value]="provider()"
-                  (change)="
-                    provider.set(choice.value);
-                    key.set('');
-                    choice.value === 'off' && engine() === 'api' && engine.set('off')
-                  "
+                  (change)="chooseProvider(choice.value)"
                 >
                   <option value="off">Off</option>
+                  @if (isMac || ai.current().apple || provider() === 'apple') {
+                    <option value="apple" [disabled]="!ai.current().apple">
+                      Apple · On device
+                    </option>
+                  }
                   <option value="openrouter">OpenRouter</option>
                   <option value="openai">OpenAI</option>
                 </select>
               </label>
-              @if (provider() !== 'off') {
+              @if (usesKey()) {
                 <label
                   >API key
                   <input
@@ -226,24 +227,32 @@
                     class="mt-1 w-full rounded border border-line px-2 py-1.5"
                     [value]="key()"
                     (input)="key.set(secret.value)"
-                    [placeholder]="
-                      provider() === savedProvider()
-                        ? 'Saved · enter to replace'
-                        : 'Enter your API key'
-                    "
+                    [placeholder]="hasKey() ? 'Saved · enter to replace' : 'Enter your API key'"
                   />
                 </label>
               }
             </div>
-            @if (provider() !== 'off') {
+            @if (usesKey()) {
               <p>
                 Chat and writing tools send prompts and note text to GPT-4o mini. Charges may apply.
               </p>
             }
-            <p class="text-muted">
-              Set the provider to Off to remove the encrypted key and disable chat and writing
-              tools.
-            </p>
+            @if (provider() === 'apple') {
+              <p>
+                Chat and writing tools run on this Mac with Apple Intelligence. No API key or cloud
+                fallback.
+              </p>
+              @if (ai.current().keyProvider) {
+                <p class="text-muted">
+                  Your encrypted API key stays saved and unused. Choose Off and save to remove it.
+                </p>
+              }
+            } @else {
+              <p class="text-muted">
+                Set the provider to Off to remove the encrypted key and disable chat and writing
+                tools.
+              </p>
+            }
             <div class="grid grid-cols-2 gap-3 border-t border-line pt-3">
               <label
                 >Inline completion
@@ -254,8 +263,8 @@
                   (change)="engine.set(model.value)"
                 >
                   <option value="off">Off</option>
-                  <option value="api" [disabled]="provider() === 'off'">API provider</option>
-                  @if (isMac || engine() === 'apple') {
+                  <option value="api" [disabled]="!usesKey()">API provider</option>
+                  @if (isMac || ai.current().apple || engine() === 'apple') {
                     <option value="apple" [disabled]="!ai.current().apple">
                       Apple · On device
                     </option>
@@ -278,8 +287,8 @@
             </div>
             @if (isMac && !ai.current().apple) {
               <p class="text-muted">
-                Local completion needs a compatible build, macOS 26+ and Apple Intelligence enabled
-                with the model ready.
+                On-device AI needs a compatible build, macOS 26+ and Apple Intelligence enabled with
+                the model ready.
               </p>
             }
             @if (engine() !== 'off') {

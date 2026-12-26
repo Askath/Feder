@@ -84,6 +84,7 @@ export interface NoteLibrary {
 }
 
 export interface AIConfig {
+  keyProvider?: string;
   provider: string;
   enabled: boolean;
   engine: string;

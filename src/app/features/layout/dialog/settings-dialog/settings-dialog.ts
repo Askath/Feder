@@ -112,6 +112,18 @@ export class SettingsDialog {
   protected readonly isMac = this.api?.isMac ?? false;
   private loadedAI = false;
 
+  protected readonly usesKey = computed(() => ['openai', 'openrouter'].includes(this.provider()));
+  protected readonly hasKey = computed(
+    () => this.provider() === (this.ai.current().keyProvider ?? this.savedProvider()),
+  );
+
+  protected chooseProvider(value: string) {
+    this.provider.set(value);
+    this.key.set('');
+    if (this.engine() === 'api' && !this.usesKey())
+      this.engine.set(value === 'apple' ? 'apple' : 'off');
+  }
+
   protected toggleAI(enabled: boolean) {
     this.aiEnabled.set(enabled);
     if (!enabled) {
@@ -218,12 +230,12 @@ export class SettingsDialog {
           this.scope() !== saved.scope ||
           this.aiEnabled() !== saved.enabled)
       ) {
-        if (this.engine() === 'api' && this.provider() === 'off') {
+        if (this.engine() === 'api' && !this.usesKey()) {
           this.page.set('ai');
           this.error.set('Select an API provider for inline completion.');
           return;
         }
-        if (this.provider() !== 'off' && this.provider() !== saved.provider && !this.key().trim()) {
+        if (this.usesKey() && !this.hasKey() && !this.key().trim()) {
           this.page.set('ai');
           this.error.set('Enter an API key for this provider.');
           return;

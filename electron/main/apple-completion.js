@@ -2,7 +2,7 @@ const { execFile } = require('node:child_process');
 const path = require('node:path');
 const { release } = require('node:os');
 
-function run(app, input, signal) {
+function run(app, input, signal, timeout = 5000) {
   const file = app.isPackaged
     ? path.join(process.resourcesPath, '..', 'MacOS', 'FederCompletion')
     : path.join(app.getAppPath(), 'dist', 'dev', 'FederCompletion');
@@ -10,7 +10,7 @@ function run(app, input, signal) {
     const child = execFile(
       file,
       input ? [] : ['--check'],
-      { timeout: input ? 15000 : 5000, maxBuffer: 16384, signal },
+      { timeout, maxBuffer: 65536, signal },
       (error, stdout) => (error ? reject(error) : resolve(stdout)),
     );
     child.stdin.on('error', reject);
@@ -27,11 +27,27 @@ async function available(app) {
   }
 }
 
-function generate(app, messages, signal) {
-  return run(
-    app,
-    JSON.stringify({ instructions: messages[0].content, prompt: messages[1].content }),
-    signal,
-  );
+// Each helper invocation starts a new session. Keep the latest question and its
+// note evidence together and pass prior exchanges as context, never instructions.
+function payload(messages, mode) {
+  const input = JSON.parse(messages.at(-1).content);
+  if (mode === 'ask') {
+    input.history = [];
+    for (let i = 1; i < messages.length - 1; i += 2) {
+      input.history.push({ question: messages[i].content, answer: messages[i + 1].content });
+    }
+  }
+  return {
+    instructions: messages[0].content,
+    prompt: JSON.stringify(input),
+    inline: mode === 'complete',
+  };
 }
-module.exports = { available, generate };
+
+async function generate(app, messages, signal, mode) {
+  const request = payload(messages, mode);
+  const output = await run(app, JSON.stringify(request), signal, request.inline ? 15000 : 90000);
+  if (!output.trim()) throw new Error('No local response.');
+  return output;
+}
+module.exports = { available, generate, payload };

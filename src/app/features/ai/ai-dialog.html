@@ -141,11 +141,15 @@
       }
     </div>
     <p class="mt-2 text-xs text-muted">
-      {{
-        writing()
-          ? 'Only your selection and prompt go to the provider.'
-          : 'Read only · Your provider receives recent chat and saved note excerpts.'
-      }}
+      @if (ai.current().provider === 'apple') {
+        {{ writing() ? 'Processed on this Mac.' : 'Read only · Processed on this Mac.' }}
+      } @else {
+        {{
+          writing()
+            ? 'Only your selection and prompt go to the provider.'
+            : 'Read only · Your provider receives recent chat and saved note excerpts.'
+        }}
+      }
     </p>
   </form>
 </app-dialog>

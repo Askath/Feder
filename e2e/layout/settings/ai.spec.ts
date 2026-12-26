@@ -85,3 +85,40 @@ test('AI settings, project questions and selection tools', async ({
   await editor.press('ControlOrMeta+z');
   await expect(editor).toHaveText('Original draft');
 });
+
+test('Apple keeps chat, selection editing and enabled completion on device', async ({
+  app,
+  window,
+  editorPage,
+}, info) => {
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('ai-provider');
+    ipcMain.handle('ai-provider', () => ({
+      provider: 'openai',
+      enabled: true,
+      engine: 'api',
+      scope: 'note',
+      apple: true,
+    }));
+  });
+  await window.reload();
+  await editorPage.editor.click();
+  await window.keyboard.press('ControlOrMeta+,');
+  await window.getByRole('button', { name: 'AI', exact: true }).click();
+  await window.getByRole('combobox', { name: 'AI provider' }).selectOption('apple');
+  await expect(window.getByLabel('API key')).toHaveCount(0);
+  await expect(window.getByRole('combobox', { name: 'Inline completion' })).toHaveValue('apple');
+  await expectNoAccessibilityViolations(window);
+  await window.screenshot({ path: info.outputPath('apple.png') });
+  await window
+    .getByRole('dialog', { name: 'Settings' })
+    .getByRole('button', { name: 'Save', exact: true })
+    .click();
+  await window.keyboard.press('ControlOrMeta+Shift+a');
+  await expect(window.getByText('Read only · Processed on this Mac.')).toBeVisible();
+  await window.keyboard.press('Escape');
+  await editorPage.editor.fill('My draft');
+  await editorPage.editor.press('ControlOrMeta+a');
+  await editorPage.editor.press('ControlOrMeta+Shift+j');
+  await expect(window.getByText('Processed on this Mac.', { exact: true })).toBeVisible();
+});

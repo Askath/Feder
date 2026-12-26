@@ -129,3 +129,95 @@ test('project completion includes only matching saved notes and excludes the ope
     /Project changed/,
   );
 });
+
+test('Apple runs all three features without credentials, keeps follow-ups and fails closed', async (t) => {
+  const { mkdtemp, rm } = require('node:fs/promises');
+  const path = require('node:path');
+  const dir = await mkdtemp(path.join(require('node:os').tmpdir(), 'feder-ai-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const handlers = {};
+  const calls = [];
+  const apple = {
+    available: async () => true,
+    generate: async (_, messages, signal, mode) => {
+      calls.push({ mode, messages });
+      return 'Local response';
+    },
+  };
+  const library = {
+    getProjects: () => ({ lastProjectId: 'p' }),
+    listNotes: () =>
+      Array.from({ length: 12 }, (_, i) => ({ id: String(i), title: 'Launch ' + i })),
+    searchNoteBodies: async () => [],
+    readNote: () => ({ markdown: 'x'.repeat(10000) }),
+  };
+  const runtime = { app: { getPath: () => dir }, safeStorage: {} };
+  require('./ai').registerAI(
+    (name, fn) => (handlers[name] = fn),
+    () => library,
+    runtime,
+    apple,
+  );
+  const settings = { enabled: true, provider: 'apple', engine: 'apple', scope: 'note', key: '' };
+  await handlers['ai-settings'](settings);
+  await assert.rejects(handlers['ai-settings']({ ...settings, engine: 'api' }));
+  const chat = {
+    mode: 'ask',
+    prompt: 'Who owns it?',
+    projectId: 'p',
+    history: [{ question: 'Launch date?', answer: 'Tuesday' }],
+  };
+  assert.equal(await handlers['ai-run'](chat), 'Local response');
+  const { prompt } = require('./apple-completion').payload(calls[0].messages, 'ask');
+  const data = JSON.parse(prompt);
+  assert.equal(data.question, chat.prompt);
+  assert.deepEqual(data.history, chat.history);
+  assert.ok(data.notes.length && data.notes.reduce((n, x) => n + x.text.length, 0) <= 4000);
+  const writing = { mode: 'write', prompt: 'Proofread', text: 'My draft' };
+  assert.equal(await handlers['ai-run'](writing), 'Local response');
+  assert.equal(
+    await handlers['ai-complete']({ ...settings, prefix: 'The next step is ', suffix: '' }),
+    'Local response',
+  );
+  assert.deepEqual(
+    calls.map((c) => c.mode),
+    ['ask', 'write', 'complete'],
+  );
+  assert.match(
+    (await handlers['ai-run']({ ...writing, text: 'x'.repeat(6000) })).error,
+    /shorter/i,
+  );
+  apple.generate = async () => {
+    throw new Error('unavailable');
+  };
+  assert.match((await handlers['ai-run'](chat)).error, /Apple/);
+  await handlers['ai-settings']({ ...settings, enabled: false });
+  assert.deepEqual(await handlers['ai-run'](chat), { error: 'AI is disabled.' });
+});
+
+test('switching to Apple preserves existing credentials only for their original provider', async (t) => {
+  const { mkdtemp, rm, writeFile } = require('node:fs/promises');
+  const path = require('node:path');
+  const dir = await mkdtemp(path.join(require('node:os').tmpdir(), 'feder-ai-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(
+    path.join(dir, 'ai.json'),
+    JSON.stringify({ provider: 'openrouter', encrypted: 'test-ciphertext' }),
+  );
+  const handlers = {};
+  require('./ai').registerAI(
+    (name, fn) => (handlers[name] = fn),
+    () => null,
+    { app: { getPath: () => dir }, safeStorage: {} },
+    { available: async () => true },
+  );
+  const settings = { enabled: true, provider: 'apple', engine: 'off', scope: 'note', key: '' };
+  await handlers['ai-settings'](settings);
+  const config = await handlers['ai-provider']();
+  assert.equal(config.keyProvider, 'openrouter');
+  assert.equal(config.encrypted, undefined);
+  await assert.rejects(handlers['ai-settings']({ ...settings, provider: 'openai' }), /key/);
+  await handlers['ai-settings']({ ...settings, provider: 'openrouter' });
+  await handlers['ai-settings']({ ...settings, provider: 'off' });
+  assert.equal((await handlers['ai-provider']()).keyProvider, undefined);
+});

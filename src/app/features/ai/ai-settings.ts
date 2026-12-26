@@ -23,6 +23,12 @@ export class AISettings {
   async save(config: AIConfig, key: string) {
     if (!this.api) throw new Error();
     await this.api.saveAI({ ...config, key });
-    this.current.set(config);
+    const keyProvider =
+      config.provider === 'off'
+        ? undefined
+        : config.provider === 'apple'
+          ? config.keyProvider
+          : config.provider;
+    this.current.set({ ...config, keyProvider });
   }
 }
