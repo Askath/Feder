@@ -1,16 +1,11 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { resolveLibraryFolder } from './library-folder.mjs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { openLibrary } from '../electron/storage/notes.cjs';
 import type { Note, NoteSummary } from '../src/app/notes.types.ts';
 
-const directory = process.argv[2];
-if (!directory || !existsSync(join(directory, 'notes.sqlite'))) {
-  throw Error('Pass the existing Feder library directory containing notes.sqlite');
-}
-const library = openLibrary(directory);
+const library = openLibrary(resolveLibraryFolder(process.argv[2]));
 const server = new McpServer({ name: 'feder', version: '1.0.0' });
 const scope = { projectId: z.string().regex(/^p[a-f0-9]{12}$/) };
 const reference = { ...scope, noteId: z.string().regex(/^n[a-f0-9]{12}$/) };

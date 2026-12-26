@@ -1,7 +1,7 @@
 import { parse } from 'yaml';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -16,16 +16,20 @@ function setup(t) {
     rmSync(root, { recursive: true, force: true });
   });
   const project = desktop.createProject('Work');
-  async function connectClient() {
+  async function connectClient(args = [root], env) {
     const client = new Client({ name: 'test', version: '1' });
     await client.connect(
-      new StdioClientTransport({ command: process.execPath, args: ['mcp/server.mts', root] }),
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ['mcp/server.mts', ...args],
+        env,
+      }),
     );
     t.after(() => client.close());
     return client;
   }
-  async function connect() {
-    const client = await connectClient();
+  async function connect(...options) {
+    const client = await connectClient(...options);
     return async (name, args = {}) => {
       const result = await client.callTool({ name, arguments: args });
       const text = result.content[0].text;
@@ -35,6 +39,46 @@ function setup(t) {
   }
   return { desktop, project, connect, connectClient };
 }
+
+test('stdio discovers the local library and respects an explicit override', async (t) => {
+  const { connect } = setup(t);
+  const home = mkdtempSync(join(tmpdir(), 'feder home '));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const config = join(home, 'custom config');
+  const env = { HOME: home, USERPROFILE: home, APPDATA: config, XDG_CONFIG_HOME: config };
+  const base =
+    process.platform === 'darwin' ? join(home, 'Library', 'Application Support') : config;
+  for (const profile of ['noteeditor', 'Feder', 'custom']) {
+    const folder = join(base, profile);
+    mkdirSync(folder, { recursive: true });
+    const library = openLibrary(folder);
+    library.createProject(profile);
+    library.close();
+    const call = await connect(profile === 'custom' ? [folder] : [], env);
+    assert.ok((await call('list_projects')).some((p) => p.name === profile));
+  }
+});
+
+test('discovery never creates a database or falls back from an invalid override', async (t) => {
+  const { resolveLibraryFolder } = await import('./library-folder.mjs');
+  const base = mkdtempSync(join(tmpdir(), 'feder-empty-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  assert.throws(() => resolveLibraryFolder(undefined, base), /notes.sqlite/);
+  assert.deepEqual(readdirSync(base), []);
+  const folder = join(base, 'Feder');
+  mkdirSync(folder);
+  openLibrary(folder).close();
+  assert.throws(() => resolveLibraryFolder(join(base, 'missing'), base), /notes.sqlite/);
+});
+
+test('platform defaults follow the desktop application data directories', async () => {
+  const { appDataPath } = await import('./library-folder.mjs');
+  assert.equal(appDataPath('darwin', 'home', {}), join('home', 'Library', 'Application Support'));
+  assert.equal(appDataPath('win32', 'home', {}), join('home', 'AppData', 'Roaming'));
+  assert.equal(appDataPath('win32', 'home', { APPDATA: 'roaming' }), 'roaming');
+  assert.equal(appDataPath('linux', 'home', {}), join('home', '.config'));
+  assert.equal(appDataPath('linux', 'home', { XDG_CONFIG_HOME: 'config' }), 'config');
+});
 
 test('a plan survives concurrent desktop edits and an agent restart', async (t) => {
   const { desktop, project, connect } = setup(t);

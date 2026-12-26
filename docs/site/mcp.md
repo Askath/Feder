@@ -16,26 +16,30 @@ dedicated MCP and skills repository will be needed alongside the installed app.
 
 Open the repository where you want to use Feder in **Codex** or another local
 agent that supports stdio MCP servers and `SKILL.md` files. Run the agent on
-the computer that holds your library. In Feder, choose **File → Open Database Folder** to find the folder
-containing `notes.sqlite`.
+the computer that holds your library. Launch Feder once to initialize your library.
+The server finds it automatically on the same user account.
 
-Paste this prompt into the agent. You can provide the paths when it asks.
+Paste this prompt into the agent. You can provide the source path when it asks.
 
 ```text
 Set up the Feder MCP server and all Feder agent skills for this repository.
 
-1. Ask for the path to the Feder source folder, the folder containing
-   notes.sqlite and my preferred Feder project if you don't have them.
+1. Ask for the path to the Feder source folder and my preferred
+   Feder project if you don't have them.
    If I need the source, download the matching source archive from
    https://github.com/Askath/Feder and extract it outside this repository.
-2. Check for Node.js 24, pnpm, mcp/server.mts and the existing database.
+2. Check for Node.js 24, pnpm and mcp/server.mts. Confirm Feder has run once.
    Run pnpm install --frozen-lockfile in the Feder source folder. Never create
    a new database or copy my notes into the working repository.
 3. Inspect this agent's existing MCP settings. Register a local stdio
-   server named feder with the absolute Node executable and two separate
-   arguments, the absolute path to mcp/server.mts and the absolute library
-   folder. In Codex use codex mcp add feder -- followed by the executable
-   and both arguments. For another harness use its native MCP settings.
+   server named feder with the absolute Node executable and the absolute
+   path to mcp/server.mts as its only argument. In Codex use
+   codex mcp add feder -- "<absolute node path>" "<absolute server path>".
+   For another harness use its native MCP settings. Let the server discover
+   the database automatically. Preserve an existing library override.
+   Only if discovery fails or I use a custom profile, ask for the folder
+   shown by Feder's File → Open Database Folder and append that directory
+   as a separate argument after the server path.
    Keep personal paths out of version control. Reuse matching settings.
 4. Install the feder-* and fill-out-template directories from Feder's
    .agents/skills into this repository's .agents/skills for Codex or the
@@ -66,30 +70,54 @@ in the Markdown header and stay the same when you reopen Feder.
 
 1. Download or clone the [Feder repository](https://github.com/Askath/Feder). Use the version that matches your desktop app.
 2. With Node.js 24 and pnpm installed, run `pnpm install --frozen-lockfile` from the Feder repository root.
-3. Launch Feder and choose **File → Open Database Folder**. Copy the path of the folder containing `notes.sqlite`.
+3. Launch Feder once so its library exists.
 
-For Codex CLI, replace both paths and run these commands. The server
+For Codex CLI, replace the server path and run these commands. The server
 registration is user-wide. Install the agent skills listed below
 separately in each working repository.
 
 ```sh
-codex mcp add feder -- "$(command -v node)" "/path/to/Feder/mcp/server.mts" "/path/to/library"
+codex mcp add feder -- "$(command -v node)" "/path/to/Feder/mcp/server.mts"
 codex mcp get feder
 ```
 
 For clients that use `mcpServers` JSON, add the following entry to the existing
-configuration instead. The client starts the server. Replace both absolute paths.
+configuration instead. The client starts the server. Replace the server path.
 
 ```json
 {
   "mcpServers": {
     "feder": {
       "command": "node",
-      "args": ["/path/to/Feder/mcp/server.mts", "/path/to/library"]
+      "args": ["/path/to/Feder/mcp/server.mts"]
     }
   }
 }
 ```
+
+### Database discovery and optional override
+
+The server looks for `notes.sqlite` in the desktop app's usual folder.
+
+| Platform | Default folder                                |
+| -------- | --------------------------------------------- |
+| macOS    | `~/Library/Application Support/Feder`         |
+| Windows  | `%APPDATA%\Feder`                             |
+| Linux    | `$XDG_CONFIG_HOME/Feder` or `~/.config/Feder` |
+
+If the current database is missing, the server checks the older `noteeditor`
+folder alongside `Feder`. If neither database exists, startup stops.
+
+For a custom profile, choose **File → Open Database Folder** in Feder.
+Pass that folder as a second argument after the server path. An explicit
+folder disables discovery. For example, use this Codex command in place of
+the one above.
+
+```sh
+codex mcp add feder -- "$(command -v node)" "/path/to/Feder/mcp/server.mts" "/path/to/custom library"
+```
+
+For JSON clients, use `"args": ["/path/to/Feder/mcp/server.mts", "/path/to/custom library"]`.
 
 ## Choose a default project
 
