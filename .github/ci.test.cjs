@@ -1,0 +1,31 @@
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { test } = require('node:test');
+const { parse } = require('yaml');
+
+const workflow = () => parse(readFileSync(join(__dirname, 'workflows/ci.yml'), 'utf8'));
+
+test('pull requests run with read-only repository access and no persisted credentials', () => {
+  const ci = workflow();
+  assert.deepEqual(Object.keys(ci.on), ['pull_request']);
+  assert.deepEqual(ci.permissions, { contents: 'read' });
+  for (const job of Object.values(ci.jobs)) {
+    assert.equal(job.permissions, undefined);
+    const checkout = job.steps.find((step) => step.uses?.startsWith('actions/checkout@'));
+    assert.equal(checkout.with['persist-credentials'], false);
+  }
+});
+
+test('desktop checks gate Electron on the fast suites and provide a large virtual display', () => {
+  const { checks, desktop } = workflow().jobs;
+  const commands = checks.steps.map((step) => step.run).join('\n');
+  for (const suite of ['lint', 'test:unit', 'test:storage', 'test:main', 'test:mcp']) {
+    assert.ok(commands.includes('pnpm ' + suite), 'missing ' + suite);
+  }
+  assert.equal(desktop.needs, 'checks');
+  const linux = desktop.steps.find((step) => step.if === "runner.os == 'Linux'");
+  assert.match(linux.run, /xvfb-run .*1920x1080x24.*pnpm test:e2e/);
+  const mac = desktop.steps.find((step) => step.if === "runner.os == 'macOS'");
+  assert.match(mac.run, /pnpm test:e2e .*e2e\/layout\/window/);
+});
