@@ -1,5 +1,6 @@
+import { applySavedMarkdown } from './saved-markdown';
 import { TestBed } from '@angular/core/testing';
-import { EditorView } from '@codemirror/view';
+import { EditorView, keymap } from '@codemirror/view';
 import type { WritableSignal } from '@angular/core';
 import { Editor } from './editor';
 
@@ -72,5 +73,52 @@ it('limits the splitter and only exposes it in split view', () => {
   fixture.componentInstance.viewMode.set('preview');
   fixture.detectChanges();
   expect(host.querySelector('[role=separator]')).toBeNull();
+  fixture.destroy();
+});
+
+it('maps the existing cursor through remote edits without marking the editor dirty', () => {
+  const fixture = TestBed.createComponent(Editor);
+  fixture.detectChanges();
+  const component = fixture.componentInstance;
+  const host = fixture.nativeElement as HTMLElement;
+  const element = host.querySelector<HTMLElement>('.cm-editor');
+  if (!element) throw Error('Editor element not found');
+  const view = EditorView.findFromDOM(element);
+  if (!view) throw Error('Editor not found');
+  component.load('begin middle end');
+  view.dispatch({ selection: { anchor: 12 } });
+  const edited = vi.fn();
+  component.edited.subscribe(edited);
+  component.applySavedMarkdown('new begin middle end', applySavedMarkdown);
+  expect(view.state.selection.main.anchor).toBe(16);
+  expect(component.markdown).toBe('new begin middle end');
+  expect(edited).not.toHaveBeenCalled();
+  fixture.destroy();
+});
+
+it('keeps selection and local undo history between disjoint remote edits', () => {
+  const fixture = TestBed.createComponent(Editor);
+  fixture.detectChanges();
+  const component = fixture.componentInstance;
+  const host = fixture.nativeElement as HTMLElement;
+  const element = host.querySelector<HTMLElement>('.cm-editor');
+  if (!element) throw Error('Editor element not found');
+  const view = EditorView.findFromDOM(element);
+  if (!view) throw Error('Editor not found');
+  component.load('before\nmy local line\nafter');
+  view.dispatch({ changes: { from: 15, insert: ' important' }, userEvent: 'input.type' });
+  const current = component.markdown;
+  const cursor = current.indexOf('important') + 4;
+  view.dispatch({ selection: { anchor: cursor } });
+  const updated = current.replace('before', 'new before').replace('after', 'changed after');
+  component.applySavedMarkdown(updated, applySavedMarkdown);
+  expect(view.state.selection.main.anchor).toBe(cursor + 4);
+  expect(component.markdown).toBe(updated);
+  const undo = view.state
+    .facet(keymap)
+    .flat()
+    .find((binding) => binding.key === 'Mod-z');
+  expect(undo?.run?.(view)).toBe(true);
+  expect(component.markdown).toBe('new before\nmy local line\nchanged after');
   fixture.destroy();
 });

@@ -4,8 +4,13 @@ Connect a coding agent to your local Feder library through the Model Context
 Protocol (MCP). You can look up a note by ID, compare decisions across projects
 or review a plan in Feder while your agent updates it.
 
-**Connect only trusted clients.** The server can read and write every project in
-the selected library. Project IDs select records and do not limit permissions.
+**Connect only trusted clients.** By default the server can read and write every project in the selected library. Restrict its tool access with `FEDER_ALLOWED_PROJECTS` (comma-separated public project IDs) and/or `FEDER_READ_ONLY=1`. For example:
+
+```sh
+codex mcp add feder --env FEDER_ALLOWED_PROJECTS=p7e63b0a829fc --env FEDER_READ_ONLY=1 -- "$(command -v node)" "/path/to/Feder/mcp/server.mts"
+```
+
+For JSON clients set these values in the server's `env` object. Scoped clients cannot create new projects or access templates owned by excluded projects. Read-only mode opens the database read-only and requires the current desktop app to have initialized the schema. These controls restrict MCP tools, not arbitrary software running as your OS user. Use matching desktop and server versions; old pre-versioned clients cannot enforce compatibility.
 
 The server and skills currently ship in the [Feder repository](https://github.com/Askath/Feder).
 Use an existing checkout or download the matching source archive and extract it.
@@ -49,6 +54,9 @@ Set up the Feder MCP server and all Feder agent skills for this repository.
    is needed, tell me how to continue in a new session. Once connected,
    call list_projects, match my chosen project and record its short ID
    in AGENTS.md or the harness equivalent, preserving existing guidance.
+   Offer to restrict the connection to that project with FEDER_ALLOWED_PROJECTS
+   and use FEDER_READ_ONLY=1 for research-only use. Explain that global templates
+   in other projects require explicit access to their owning project.
    Report what changed and any checks still pending. Do not edit notes.
 ```
 
@@ -135,7 +143,7 @@ example and add the instructions to your working repository's `AGENTS.md`.
 > Send the full Markdown and the last read revision as expectedRevision to
 > update_note. On conflict, reread and reconcile changes before retrying.
 
-Feder checks the open note for newer revisions about once per second while idle.
+Feder checks the library and open note for changes about once per second while idle. New projects, folders and notes appear without reopening the app.
 If you have unsaved edits, choose **Save a copy** to keep both versions, or
 **Cancel** to keep editing locally. **Reopen saved version** discards your draft.
 Run `pnpm test:mcp` to type-check the server and exercise the stdio workflow
@@ -171,8 +179,13 @@ The server can find the owner with `list_projects` and `containingNoteId`.
 A full note read still requires the exact project and note IDs. If a pair fails,
 the agent should report the mismatch. Cross-project research uses `search_library`
 with an explicit list of project IDs, optional query and tag, and pages of up to
-100 summaries. These workflows are read-only by instruction. A connected client
-still has write access to the library.
+100 summaries, including short excerpts. For later pages, pass the returned `snapshot` together with `nextOffset` as `offset`, preserving the same project list, query and tag. This is required to detect changes; restart pagination at offset zero on `PAGINATION_CHANGED`. `list_notes` and `search_notes` return up to 100 summaries per call; use `search_library` for complete inventories.
+
+Read-only skills are instructions, not access control; configure `FEDER_READ_ONLY=1` to enforce it.
+
+`patch_note` accepts either one `find`/`replacement` pair or an `edits` array, saved as a single revision only if every match succeeds. Tool results include structured JSON as well as a compatible text representation; errors include a stable code and message.
+
+`attach_image` accepts Base64 `data`, or an absolute `filePath` when explicitly enabled by `FEDER_ATTACHMENT_ROOTS` (a platform path-separated list of canonical allowed directories, `:` on macOS/Linux and `;` on Windows). Supply only one input. Out-of-root paths, symlinks, invalid images, files above 20 MiB and images above the decoded pixel limit are rejected. File import does not enable general file access.
 
 ### Write and organize notes
 

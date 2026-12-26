@@ -7,7 +7,7 @@ description: Create Feder projects and nested folders, inspect folder paths, mov
 
 1. Call `list_projects`. Reuse an existing project when requested. Create a new one with `create_project` and name only on explicit request. Capture the returned projectId. This does not switch the desktop project.
 2. Call `list_folders` with projectId. Resolve names by walking parentId and id, since two parents can have children with the same name. To create a missing folder use `create_folder` with projectId, name and optional parentId. Create parents first. Use null for root.
-3. Identify sources with `list_notes` or `search_notes`. Check each note with `read_note` by its exact pair. Verify ambiguous selections before moving. For each move use `move_note` with the latest revision and observed folder. Example
+3. Identify sources with `list_notes` or `search_notes` (bounded to 100 results per call). For complete batches use `search_library` with the project and all pages; preserve filters and snapshot with each nextOffset and restart on PAGINATION_CHANGED. Check each note with `read_note` by its exact pair. Verify ambiguous selections before moving. For each move use `move_note` with the latest revision and observed folder. Example
 
 ```json
 {

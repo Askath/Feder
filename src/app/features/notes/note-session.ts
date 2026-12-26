@@ -58,18 +58,21 @@ export class NoteSession {
   ): Promise<string | undefined> {
     if (!this.api || !projectId) throw new Error('Project not found');
     const version = this.editVersion;
-    const note = copy ? undefined : this.active();
-    const rename = note && title !== undefined;
-    const result = await this.api.saveNote(
-      note
-        ? {
-            projectId: note.projectId,
-            noteId: note.id,
-            expectedRevision: note.revision,
-            ...(rename ? { title } : { markdown }),
-          }
-        : { projectId, markdown, title: title ?? '' },
-    );
+    const note = this.active();
+    const rename = note && title !== undefined && !copy;
+    const result =
+      copy && note
+        ? await this.api.copyNote(note.projectId, note.id, title ?? note.title, markdown)
+        : await this.api.saveNote(
+            note
+              ? {
+                  projectId: note.projectId,
+                  noteId: note.id,
+                  expectedRevision: note.revision,
+                  ...(rename ? { title } : { markdown }),
+                }
+              : { projectId, markdown, title: title ?? '' },
+          );
     this.active.set(result);
     this.draftTitle.set('');
     if (!rename) this.modified.set(this.editVersion !== version);

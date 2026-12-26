@@ -326,19 +326,20 @@ export class App implements AfterViewInit {
     } catch {
       this.error.set('Could not open the note library. Please restart the app to retry.');
     }
-    if (this.notes?.changedNote) {
-      const { watchNote } = await import('./features/notes/watch-note');
+    if (this.notes?.libraryVersion) {
+      const { watchNote, reloadEditor } = await import('./features/notes/watch-note');
       if (this.lifetime.destroyed) return;
       this.lifetime.onDestroy(
         watchNote(
           this.notes,
           this.session,
           () => this.busy,
-          (note) => this.editor()?.load(note.markdown),
+          reloadEditor(this.editor),
           () => {
             this.conflict.set({});
           },
-          () => this.library.notesChanged(),
+          () => this.library.refresh(true),
+          () => this.lifetime.destroyed || this.operation !== 'idle',
         ),
       );
     }
@@ -683,6 +684,8 @@ export class App implements AfterViewInit {
     if (!editor || this.operation !== 'idle') return;
     const renaming = this.session.id() && title !== undefined && !copy;
     this.operation = 'saving';
+    // While copying, attachment paths and ownership change together.
+    if (copy) editor.setEditable(false);
     let saved = false;
     try {
       // Capture the document and edit version before yielding to the event loop.
@@ -695,8 +698,8 @@ export class App implements AfterViewInit {
         editor,
         this.library,
         section,
-        before,
         canonical,
+        copy,
       );
       if (warning) this.warning.set(warning);
       saved = true;
@@ -709,6 +712,7 @@ export class App implements AfterViewInit {
       this.error.set('Could not save the note. Please try again.');
     } finally {
       this.operation = 'idle';
+      if (copy && !this.lifetime.destroyed) editor.setEditable(true);
       if (!renaming && !this.lifetime.destroyed) this.editor()?.focus();
     }
     if (!this.lifetime.destroyed) await this.resolveSwitch(saved ? 'saved' : 'cancel');

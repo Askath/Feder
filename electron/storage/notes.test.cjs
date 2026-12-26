@@ -331,7 +331,11 @@ test('backfills saved front matter without updating Markdown or revision', (t) =
   t.after(() => library.close());
   assert.deepEqual(library.readNote('default', note.id), {
     ...note,
-    markdown,
+    markdown: require('./identity.cjs').withIdentity(
+      markdown,
+      library.publicProjectId('default'),
+      library.publicNoteId(note.id),
+    ),
     tags: ['Work', 'Ideas'],
   });
 });
@@ -752,4 +756,151 @@ test('all starter guides and templates have unique, resolvable IDs across restar
   library.close();
   library = openLibrary(root);
   assert.deepEqual(snapshot(library), reset);
+});
+
+test('reports library changes made on a separate connection', (t) => {
+  const root = directory(t);
+  const desktop = openLibrary(root);
+  const agent = openLibrary(root);
+  t.after(() => {
+    agent.close();
+    desktop.close();
+  });
+  const before = desktop.libraryVersion();
+  agent.createProject('External');
+  assert.notEqual(desktop.libraryVersion(), before);
+  const next = desktop.libraryVersion();
+  agent.createNote('default', 'External note', 'Body');
+  assert.notEqual(desktop.libraryVersion(), next);
+});
+
+test('copies the local draft and its owned images without affecting the source', async (t) => {
+  const lib = openLibrary(directory(t));
+  t.after(() => lib.close());
+  const source = lib.createNote('default', 'Original', 'Body');
+  const bytes = Buffer.from('image bytes');
+  const image = await lib.addImage('default', source.id, bytes, 'image/png');
+  const copy = await lib.copyNote(
+    'default',
+    source.id,
+    'Copy',
+    `Local draft ![image](attachment/${image})`,
+  );
+  const newImage = /attachment\/([a-f0-9-]+)/.exec(copy.markdown)[1];
+  assert.notEqual(newImage, image);
+  assert.deepEqual((await lib.readImage('default', copy.id, newImage)).bytes, bytes);
+  assert.deepEqual((await lib.readImage('default', source.id, image)).bytes, bytes);
+  assert.equal(await lib.readImage('default', copy.id, image), null);
+  assert.equal(await lib.readImage('default', source.id, newImage), null);
+  assert.match(copy.markdown, /Local draft/);
+});
+
+test('preserves invalid YAML as body text and repairs lost identities on reopening', (t) => {
+  const root = directory(t);
+  let lib = openLibrary(root);
+  const source = lib.createNote('default', 'Original', 'Body');
+  const id = lib.publicNoteId(source.id);
+  const invalid = '---\nnote_id: a\nnote_id: b\n---\nBody';
+  const saved = lib.saveNote({
+    projectId: 'default',
+    noteId: source.id,
+    expectedRevision: 1,
+    markdown: invalid,
+  });
+  assert.equal(withoutIdentity(saved.markdown), invalid);
+  lib.close();
+  const db = new DatabaseSync(join(root, 'notes.sqlite'));
+  db.prepare('UPDATE notes SET markdown=? WHERE id=?').run('Old client body', source.id);
+  db.close();
+  lib = openLibrary(root);
+  t.after(() => lib.close());
+  assert.equal(lib.publicNoteId(source.id), id);
+  assert.ok(lib.readNote('default', source.id).markdown.includes(`note_id: ${id}`));
+  assert.equal(withoutIdentity(lib.readNote('default', source.id).markdown), 'Old client body');
+});
+
+test('rejects a future database schema before writing', (t) => {
+  const root = directory(t);
+  openLibrary(root).close();
+  const db = new DatabaseSync(join(root, 'notes.sqlite'));
+  db.exec('PRAGMA user_version=999');
+  db.close();
+  assert.throws(() => openLibrary(root), /incompatible.*schema/i);
+});
+
+test('does not silently change unrelated YAML alias values while repairing identity fields', (t) => {
+  const lib = openLibrary(directory(t));
+  t.after(() => lib.close());
+  const note = lib.createNote(
+    'default',
+    'Anchor',
+    '---\nproject_id: &original !!int 42\ncustom: *original # preserve\ntags: [wow]\nnote_id: old\n---\nBody',
+  );
+  const fields = require('yaml').parse(note.markdown.split('---')[1]);
+  assert.equal(fields.custom, 42);
+  assert.match(note.markdown, /# preserve/);
+  assert.equal(fields.project_id, lib.publicProjectId('default'));
+  assert.equal(fields.note_id, lib.publicNoteId(note.id));
+  assert.deepEqual(note.tags, ['wow']);
+});
+
+test('repairs wrong front matter even when the expected public IDs appear in body text', (t) => {
+  const root = directory(t);
+  let lib = openLibrary(root);
+  const note = lib.createNote('default', 'Original', 'Body');
+  const noteId = lib.publicNoteId(note.id);
+  const projectId = lib.publicProjectId('default');
+  lib.close();
+  const db = new DatabaseSync(join(root, 'notes.sqlite'));
+  db.prepare('UPDATE notes SET markdown=? WHERE id=?').run(
+    `---\nproject_id: wrong\nnote_id: wrong\n---\nReference ${projectId} ${noteId}`,
+    note.id,
+  );
+  db.close();
+  lib = openLibrary(root);
+  t.after(() => lib.close());
+  const repaired = lib.readNote('default', note.id);
+  const fields = require('yaml').parse(repaired.markdown.split('---')[1]);
+  assert.equal(fields.project_id, projectId);
+  assert.equal(fields.note_id, noteId);
+  assert.equal(repaired.revision, note.revision);
+  assert.match(repaired.markdown, /Reference/);
+});
+
+test('uses FTS match context, ranks title matches first and filters Unicode tags', (t) => {
+  const lib = openLibrary(directory(t));
+  t.after(() => lib.close());
+  const project = lib.createProject('Search');
+  const body = lib.createNote(
+    project.id,
+    'Body',
+    '---\ntags: [Über]\n---\n' + 'before '.repeat(400) + 'target words nearby',
+  );
+  const title = lib.createNote(project.id, 'Target words', '---\ntags: [ÜBER]\n---\nbody only');
+  lib.createNote(project.id, 'No match tag', 'target words');
+  const found = [...lib.publicNotes(project.id, 'target words', 'über')];
+  assert.deepEqual(
+    found.map(({ noteId }) => noteId),
+    [lib.publicNoteId(title.id), lib.publicNoteId(body.id)],
+  );
+  assert.match(found[1].excerpt, /target words nearby/);
+  assert.ok(found[1].excerpt.length <= 201);
+  assert.deepEqual(lib.listPublicTags(project.id), ['ÜBER', 'Über']);
+});
+
+test('schema upgrades cause already-open connections to refuse reads and writes', (t) => {
+  const root = directory(t);
+  const lib = openLibrary(root);
+  t.after(() => lib.close());
+  const note = lib.createNote('default', 'Original', 'Body');
+  const db = new DatabaseSync(join(root, 'notes.sqlite'));
+  db.exec('PRAGMA user_version=999');
+  db.close();
+  assert.throws(() => lib.readNote('default', note.id), /incompatible.*schema/i);
+  assert.throws(() => lib.listPublicProjects(), /incompatible.*schema/i);
+  assert.throws(() => lib.createProject('Forbidden'), /incompatible.*schema/i);
+  assert.throws(
+    () => lib.saveEditorPreferences({ fontFamily: 'default', fontSize: 18 }),
+    /incompatible.*schema/i,
+  );
 });
