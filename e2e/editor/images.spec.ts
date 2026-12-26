@@ -31,7 +31,7 @@ test('Place Image saves first and previews the library copy after reopening', as
   await saveDialog.getByLabel('Note title').fill('Workspace comparison');
   await saveDialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor).toHaveText(
-    /^Feder in light mode: !\[Light theme\]\(attachment\/[a-f0-9-]+\)\.$/,
+    /Feder in light mode: !\[Light theme\]\(attachment\/[a-f0-9-]+\)\.$/,
   );
   const image = window.getByRole('img', { name: 'Light theme' });
   await expect
@@ -61,12 +61,12 @@ test('Place Image saves first and previews the library copy after reopening', as
   await pick('');
   await place();
   await expect(editor).toBeFocused();
-  await expect(editor).toHaveText(markdown);
+  await expect(editor).toHaveText(markdown, { useInnerText: true });
   await writeFile(source, '<svg/>');
   await pick(source);
   await place();
   await expect(window.getByText(/Could not place image/)).toBeVisible();
-  await expect(editor).toHaveText(markdown);
+  await expect(editor).toHaveText(markdown, { useInnerText: true });
   await rm(join(dataDir, 'attachments', markdown.split('attachment/')[1].split(')')[0]));
   await window.reload();
   await expect(window.locator('app-preview')).toContainText('Feder in light mode: Light theme.');

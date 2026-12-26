@@ -79,8 +79,16 @@ export interface NoteLibrary {
   createFolder: (projectId: string, name: string, parentId: string | null) => Promise<Folder>;
   moveNote: (projectId: string, noteId: string, folderId: string | null) => Promise<void>;
   setExplorerSort: (projectId: string, sort: ExplorerSort) => Promise<void>;
+  libraryVersion: () => Promise<string>;
+  copyNote: (
+    projectId: string,
+    sourceNoteId: string,
+    title: string,
+    markdown: string,
+  ) => Promise<Note>;
+  changedNote: (projectId: string, id: string, revision: number) => Promise<Note | null>;
   openNote: (projectId: string, id: string) => Promise<Note>;
-  saveNote: (request: SaveNote) => Promise<NoteSummary>;
+  saveNote: (request: SaveNote) => Promise<Note>;
 }
 
 export interface AIConfig {

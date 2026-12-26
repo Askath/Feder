@@ -39,6 +39,8 @@ export class ProjectLibrary {
   }
 
   async switchProject(action: ProjectAction): Promise<void> {
+    // Invalidate collection snapshots before yielding to the switch IPC.
+    this.load++;
     if (action.kind === 'open-project') {
       const explorer = await this.bridge.openProject(action.projectId);
       this.selected.set(action.projectId);
@@ -46,7 +48,9 @@ export class ProjectLibrary {
     } else {
       const project = await this.bridge.createProject(action.name);
       this.list.update((projects) =>
-        [...projects, project].sort((a, b) => a.name.localeCompare(b.name)),
+        [...projects.filter((item) => item.id !== project.id), project].sort((a, b) =>
+          a.name.localeCompare(b.name),
+        ),
       );
       this.selected.set(project.id);
     }
@@ -54,20 +58,27 @@ export class ProjectLibrary {
     this.load++;
   }
 
-  async refresh(): Promise<void> {
+  async refresh(external = false): Promise<boolean> {
     const projectId = this.projectId();
-    if (!projectId) return;
     const load = ++this.load;
     const current = () => load === this.load && projectId === this.projectId();
     try {
+      if (external) {
+        const { projects } = await this.bridge.getProjects();
+        if (!current()) return false;
+        this.list.set(projects);
+      }
+      if (!projectId) return true;
       const explorer = await this.bridge.getExplorer(projectId);
       if (current()) {
         this.data.set(explorer);
         this.error.set('');
+        return true;
       }
     } catch {
       if (current()) this.error.set('Could not load notes for this project.');
     }
+    return false;
   }
 
   async notesChanged(projectId?: string): Promise<void> {

@@ -19,7 +19,7 @@ import { Sidebar } from './features/layout/sidebar/sidebar';
 import { Footer } from './features/layout/footer/footer';
 import { Toolbar } from './features/layout/toolbar/toolbar';
 import type { ViewMode } from './features/layout/view-switcher/view-switcher';
-import { Dialog } from './features/layout/dialog/dialog';
+import { ConflictDialog } from './features/layout/dialog/conflict-dialog/conflict-dialog';
 import { SaveDialog } from './features/layout/dialog/save-dialog/save-dialog';
 import { UnsavedDialog } from './features/layout/dialog/unsaved-dialog/unsaved-dialog';
 import { resolveTheme } from './themes/themes';
@@ -52,7 +52,7 @@ import {
     Footer,
     Toolbar,
     Editor,
-    Dialog,
+    ConflictDialog,
     SaveDialog,
     UnsavedDialog,
     ImportDialog,
@@ -67,12 +67,26 @@ import {
 })
 export class App implements AfterViewInit {
   protected readonly editor = viewChild(Editor);
-  private readonly conflictDialog = viewChild.required<Dialog>('conflict');
+  protected readonly conflict = signal<object | null>(null);
   private readonly saveDialog = viewChild.required(SaveDialog);
   private readonly unsavedDialog = viewChild.required(UnsavedDialog);
   private readonly importDialog = viewChild.required(ImportDialog);
   protected readonly ai = inject(AISettings);
-  private readonly aiDialog = viewChild.required(AiDialog);
+  private readonly aiDialog = viewChild<AiDialog>('aiDialog');
+  private readonly aiRequested = signal<
+    | { action: 'write'; selection: ReturnType<Editor['captureSelection']> }
+    | { action: 'ask'; projectId: string }
+    | null
+  >(null);
+  private readonly showAIWhenReady = effect(() => {
+    const dialog = this.aiDialog();
+    const request = this.aiRequested();
+    if (dialog && request) {
+      this.aiRequested.set(null);
+      if (request.action === 'write') dialog.showWriting(request.selection);
+      else dialog.showQuestion(request.projectId);
+    }
+  });
   private readonly settingsDialog = viewChild.required(SettingsDialog);
   private readonly openNoteDialog = viewChild<OpenNoteDialog>('quickOpen');
   private imageAfterSave = false;
@@ -243,8 +257,9 @@ export class App implements AfterViewInit {
   protected showAI(action: 'ask' | 'write') {
     if (this.busy || !this.ai.current().enabled) return;
     const projectId = this.library.projectId();
-    if (action === 'write') this.aiDialog().showWriting(this.editor()?.captureSelection());
-    else if (projectId) this.aiDialog().showQuestion(projectId);
+    if (action === 'write')
+      this.aiRequested.set({ action, selection: this.editor()?.captureSelection() });
+    else if (projectId) this.aiRequested.set({ action, projectId });
   }
 
   private readonly handleShortcut = (event: KeyboardEvent): void => {
@@ -293,14 +308,15 @@ export class App implements AfterViewInit {
       this.lifetime.destroyed ||
       this.operation !== 'idle' ||
       this.native.checking ||
-      this.conflictDialog().open ||
+      !!this.conflict() ||
       this.saveDialog().open ||
       this.unsavedDialog().open ||
       this.importDialog().open ||
       this.projectDialog().open ||
       this.openRequested() !== null ||
       (this.openNoteDialog()?.open ?? false) ||
-      this.aiDialog().open ||
+      this.aiRequested() !== null ||
+      (this.aiDialog()?.open ?? false) ||
       this.settingsDialog().open ||
       this.projectExplorer().actionOpen
     );
@@ -325,6 +341,23 @@ export class App implements AfterViewInit {
       lastNoteId = await this.library.initialize();
     } catch {
       this.error.set('Could not open the note library. Please restart the app to retry.');
+    }
+    if (this.notes?.libraryVersion) {
+      const { watchNote, reloadEditor } = await import('./features/notes/watch-note');
+      if (this.lifetime.destroyed) return;
+      this.lifetime.onDestroy(
+        watchNote(
+          this.notes,
+          this.session,
+          () => this.busy,
+          reloadEditor(this.editor),
+          () => {
+            this.conflict.set({});
+          },
+          () => this.library.refresh(true),
+          () => this.lifetime.destroyed || this.operation !== 'idle',
+        ),
+      );
     }
     if (this.lifetime.destroyed) return;
     this.native.listen(
@@ -649,7 +682,7 @@ export class App implements AfterViewInit {
   }
 
   protected async resolveConflict(choice: 'copy' | 'reload' | 'cancel'): Promise<void> {
-    this.conflictDialog().close();
+    this.conflict.set(null);
     if (choice === 'copy') {
       await this.save(this.session.title() + ' (copy)', true);
       return;
@@ -667,34 +700,35 @@ export class App implements AfterViewInit {
     if (!editor || this.operation !== 'idle') return;
     const renaming = this.session.id() && title !== undefined && !copy;
     this.operation = 'saving';
+    // While copying, attachment paths and ownership change together.
+    if (copy) editor.setEditable(false);
     let saved = false;
     try {
-      const projectId = this.library.projectId();
-      const folder =
-        !this.session.id() || copy
-          ? this.library.explorer().folders.find((f) => f.id === this.section())
-          : undefined;
-      await this.session.save(projectId, editor.markdown, title, copy);
-      const noteId = this.session.id();
-      if (folder && projectId && noteId) {
-        try {
-          await this.library.moveNote(projectId, noteId, folder.id);
-        } catch {
-          this.warning.set(
-            'Note saved in the project root. Could not move it to the selected folder.',
-          );
-        }
-      }
+      // Capture the document and edit version before yielding to the event loop.
+      const section = !this.session.id() || copy ? this.section() : undefined;
+      const before = editor.markdown;
+      const canonical = await this.session.save(this.library.projectId(), before, title, copy);
+      const { finishSave } = await import('./features/notes/save-note');
+      const warning = await finishSave(
+        this.session,
+        editor,
+        this.library,
+        section,
+        canonical,
+        copy,
+      );
+      if (warning) this.warning.set(warning);
       saved = true;
       await this.library.notesChanged();
     } catch (error) {
       if (error instanceof Error && error.message.includes('Note revision conflict')) {
-        if (!this.lifetime.destroyed) this.conflictDialog().show();
+        if (!this.lifetime.destroyed) this.conflict.set({});
         return;
       }
       this.error.set('Could not save the note. Please try again.');
     } finally {
       this.operation = 'idle';
+      if (copy && !this.lifetime.destroyed) editor.setEditable(true);
       if (!renaming && !this.lifetime.destroyed) this.editor()?.focus();
     }
     if (!this.lifetime.destroyed) await this.resolveSwitch(saved ? 'saved' : 'cancel');

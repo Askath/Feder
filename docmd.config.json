@@ -26,6 +26,7 @@
       "children": [
         { "title": "Markdown basics", "path": "/markdown" },
         { "title": "AI tools", "path": "/ai" },
+        { "title": "MCP server and agent skills", "path": "/mcp" },
         { "title": "Preview and diagrams", "path": "/preview" },
         { "title": "Saving and recovery", "path": "/saving" }
       ]

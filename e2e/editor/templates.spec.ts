@@ -28,6 +28,8 @@ test('template entry points preserve selection, slash text and note identity', a
           (note) => note.title === 'Destination',
         )?.id,
     );
+  await expect(editor).toContainText('note_id:');
+  const saved = await editor.innerText();
   const id = await destination();
   expect(id).toBeTruthy();
   const picker = window.getByRole('dialog', { name: 'Add template' });
@@ -45,7 +47,7 @@ test('template entry points preserve selection, slash text and note identity', a
   await search.press('Enter');
   await expect(editor).toHaveText('# Discuss');
   await editor.press('ControlOrMeta+z');
-  await expect(editor).toHaveText('Replace');
+  await expect(editor).toHaveText(saved, { useInnerText: true });
   await editor.press('ControlOrMeta+a');
   await window.keyboard.type('/template');
   const slash = window.locator('.slash-menu').getByText('Add template');
@@ -67,9 +69,9 @@ test('template entry points preserve selection, slash text and note identity', a
         id,
       ),
     )
-    .toBe('# Discuss');
+    .toBe(saved.replace('Replace', '# Discuss'));
   await editor.press('ControlOrMeta+z');
-  await expect(editor).toHaveText('/template');
+  await expect(editor).toHaveText(saved.replace('Replace', '/template'), { useInnerText: true });
   await editor.press('ControlOrMeta+k');
   await window.keyboard.type('template');
   await window.getByRole('option', { name: /Add template/ }).click();
@@ -80,7 +82,7 @@ test('template entry points preserve selection, slash text and note identity', a
       async (note) => (await window.electronAPI!.openNote(note.projectId, note.id)).markdown,
       source,
     ),
-  ).toBe('---\ntemplate: yes\nid: source\n---\n# Discuss');
+  ).toBe(source.markdown);
 });
 
 test('browses global templates separately and opens the source in its own project', async ({
@@ -145,11 +147,14 @@ test('browses global templates separately and opens the source in its own projec
 });
 
 test('offers all four starter templates on first launch', async ({ editorPage, window }) => {
+  await expect(window.getByRole('button', { name: /Welcome to Feder/ }).first()).toBeVisible();
   await editorPage.editor.press('ControlOrMeta+t');
   const picker = window.getByRole('dialog', { name: 'Add template' });
   await expect(picker.getByRole('option')).toHaveCount(4);
   await picker.getByRole('option', { name: /Implementation plan/ }).click();
-  await expect(editorPage.editor).toContainText('## Follow-up');
+  const preview = window.getByRole('region', { name: 'Markdown preview' });
+  await expect(preview).toContainText('State: draft');
+  await expect(preview).toContainText('Follow-up');
   await editorPage.editor.press('ControlOrMeta+Home');
   await expect(editorPage.editor).toContainText('## Requirements');
   await expect(editorPage.editor).not.toContainText('template: yes');

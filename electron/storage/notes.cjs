@@ -1,10 +1,12 @@
-const { searchBodies, startSearchWorker } = require('./body-search.cjs');
+const { identities, withIdentity } = require('./identity.cjs');
+const { bodyMatchExpression, searchBodies, startSearchWorker } = require('./body-search.cjs');
 const { randomUUID } = require('node:crypto');
 const { mkdir, readFile, unlink, writeFile } = require('node:fs/promises');
 const { constants, rmSync, readdirSync, readFileSync } = require('node:fs');
 const { extname, join, parse } = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { isScalar, isSeq, parseDocument } = require('yaml');
+const schemaVersion = 1;
 const sampleNotes = require('./sample-notes.cjs');
 
 function parseFrontMatter(markdown) {
@@ -76,11 +78,16 @@ function readMarkdown(filename) {
   return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(filename));
 }
 
-function openLibrary(directory, { backgroundSearch = false } = {}) {
+function openLibrary(directory, { backgroundSearch = false, generateId, readOnly = false } = {}) {
   const filename = join(directory, 'notes.sqlite');
   const attachments = join(directory, 'attachments');
-  const db = new DatabaseSync(filename);
+  const db = new DatabaseSync(filename, { readOnly });
+  db.exec('PRAGMA busy_timeout = 3000');
+  const fold = (value) => value.normalize('NFC').toLowerCase();
+  db.function('feder_fold', { deterministic: true }, fold);
+  const ids = identities(db, generateId);
   let worker;
+  let initializing = true;
   const close = () => {
     db.close();
     return worker?.close();
@@ -89,6 +96,7 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
   function transaction(operation) {
     db.exec('BEGIN IMMEDIATE');
     try {
+      requireCompatibleSchema();
       const result = operation();
       db.exec('COMMIT');
       return result;
@@ -98,7 +106,18 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
     }
   }
 
+  function requireCompatibleSchema() {
+    const version = Number(db.prepare('PRAGMA user_version').get().user_version);
+    if (version !== schemaVersion && !(initializing && !readOnly && version === 0)) {
+      throw Error(
+        `Incompatible library schema ${version}; supported: ${schemaVersion}. Open the matching Feder desktop version.`,
+      );
+    }
+    return version;
+  }
+
   function requireProject(projectId) {
+    requireCompatibleSchema();
     if (
       typeof projectId !== 'string' ||
       !db.prepare('SELECT id FROM projects WHERE id = ?').get(projectId)
@@ -117,6 +136,21 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
       .get(projectId, id);
     if (!note) throw new Error('Note not found');
     return decodeTags(note);
+  }
+
+  function readTemplateNote(id) {
+    requireCompatibleSchema();
+    const note =
+      typeof id === 'string' &&
+      db
+        .prepare(
+          `SELECT ${noteColumns}, ${tagColumn}, markdown FROM notes
+       JOIN note_templates ON note_id = notes.id WHERE notes.id = ?`,
+        )
+        .get(id);
+    if (!note || parseFrontMatter(note.markdown)?.get('template') !== 'yes')
+      throw new Error('Template not found');
+    return { ...decodeTags(note), markdown: markdownBody(note.markdown) };
   }
 
   function indexMetadata({ id, markdown }) {
@@ -148,15 +182,17 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
     }
 
     ensureRootNotebook(projectId);
+    const publicId = ids.allocate('notes');
+    markdown = withIdentity(markdown, ids.project(projectId), publicId);
     const note = db
       .prepare(
         `
-      INSERT INTO notes (id, project_id, notebook_id, title, markdown, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO notes (id, public_id, project_id, notebook_id, title, markdown, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       RETURNING ${noteColumns}, markdown
     `,
       )
-      .get(id, projectId, projectId, title.trim(), markdown, now, now);
+      .get(id, publicId, projectId, projectId, title.trim(), markdown, now, now);
     indexNote(note);
     return { ...note, tags: indexMetadata(note) };
   }
@@ -209,10 +245,12 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
   }
 
   function getSetting(key) {
+    requireCompatibleSchema();
     return db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value;
   }
 
   function setSetting(key, value) {
+    requireCompatibleSchema();
     db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, value);
   }
 
@@ -268,7 +306,10 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
   }
 
   try {
-    db.exec(`
+    requireCompatibleSchema();
+    if (!readOnly)
+      transaction(() => {
+        db.exec(`
       CREATE TABLE IF NOT EXISTS projects (
         id TEXT PRIMARY KEY NOT NULL,
         name TEXT NOT NULL
@@ -309,43 +350,51 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
       CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(note_id UNINDEXED, title, markdown);
     `);
-    transaction(() => {
-      if (
-        !db
-          .prepare('PRAGMA table_info(notebooks)')
-          .all()
-          .some(({ name }) => name === 'parent_id')
-      ) {
-        db.exec('ALTER TABLE notebooks ADD COLUMN parent_id TEXT');
-      }
-      db.prepare('INSERT OR IGNORE INTO projects (id, name) VALUES (?, ?)').run(
-        defaultProjectId,
-        'Default project',
-      );
-      ensureRootNotebook(defaultProjectId);
-      if (!getSetting('note-tags-backfilled') || !getSetting('templates-v1')) {
-        for (const note of db.prepare('SELECT id, markdown FROM notes').iterate())
-          indexMetadata(note);
-        setSetting('note-tags-backfilled', 'true');
-        setSetting('templates-v1', 'true');
-      }
-      if (!getSetting('body-index-v1')) {
-        db.exec('DELETE FROM notes_fts');
-        for (const note of db.prepare('SELECT id, title, markdown FROM notes').iterate())
+        if (
+          !db
+            .prepare('PRAGMA table_info(notebooks)')
+            .all()
+            .some(({ name }) => name === 'parent_id')
+        ) {
+          db.exec('ALTER TABLE notebooks ADD COLUMN parent_id TEXT');
+        }
+        db.prepare('INSERT OR IGNORE INTO projects (id, name) VALUES (?, ?)').run(
+          defaultProjectId,
+          'Default project',
+        );
+        const repaired = ids.migrate();
+        for (const id of repaired) {
+          const note = db.prepare('SELECT id, title, markdown FROM notes WHERE id=?').get(id);
+          db.prepare('DELETE FROM notes_fts WHERE note_id=?').run(id);
           indexNote(note);
-        setSetting('body-index-v1', 'true');
-      }
-      importLegacyNotes();
-      seedSampleNotes();
-    });
+          indexMetadata(note);
+        }
+        db.exec(`PRAGMA user_version = ${schemaVersion}`);
+        ensureRootNotebook(defaultProjectId);
+        if (!getSetting('note-tags-backfilled') || !getSetting('templates-v1')) {
+          for (const note of db.prepare('SELECT id, markdown FROM notes').iterate())
+            indexMetadata(note);
+          setSetting('note-tags-backfilled', 'true');
+          setSetting('templates-v1', 'true');
+        }
+        if (!getSetting('body-index-v1')) {
+          db.exec('DELETE FROM notes_fts');
+          for (const note of db.prepare('SELECT id, title, markdown FROM notes').iterate())
+            indexNote(note);
+          setSetting('body-index-v1', 'true');
+        }
+        importLegacyNotes();
+        seedSampleNotes();
+      });
+    initializing = false;
   } catch (error) {
     close();
     throw error;
   }
 
-  function getExplorer(projectId) {
-    const notes = listNotes(projectId);
-    const folders = db
+  function listFolders(projectId) {
+    requireProject(projectId);
+    return db
       .prepare(
         `
       SELECT id, name, parent_id AS parentId FROM notebooks
@@ -353,27 +402,137 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
     `,
       )
       .all(projectId, projectId);
+  }
+
+  function getExplorer(projectId) {
+    const notes = listNotes(projectId);
+    const folders = listFolders(projectId);
     const sort = getSetting(`explorer-sort:${projectId}`) === 'name' ? 'name' : 'recent';
     return { notes, folders, sort };
   }
 
+  function saveNote({ projectId, title, markdown, noteId, expectedRevision }) {
+    if (noteId === undefined) {
+      const note = createNote(projectId, title, markdown);
+      setSetting(`last-note:${projectId}`, note.id);
+      return note;
+    }
+    requireProject(projectId);
+    const rename = title !== undefined;
+    if (
+      typeof noteId !== 'string' ||
+      (rename
+        ? typeof title !== 'string' || !title.trim() || markdown !== undefined
+        : typeof markdown !== 'string') ||
+      !Number.isSafeInteger(expectedRevision)
+    ) {
+      throw new Error('Invalid update');
+    }
+
+    const column = rename ? 'title' : 'markdown';
+    const current = db
+      .prepare('SELECT public_id FROM notes WHERE id=? AND project_id=? AND revision=?')
+      .get(noteId, projectId, expectedRevision);
+    if (!current) throw new Error('REVISION_CONFLICT: Note revision conflict');
+    const value = rename
+      ? title.trim()
+      : withIdentity(markdown, ids.project(projectId), current.public_id);
+    const note = db
+      .prepare(
+        `
+          UPDATE notes SET ${column} = ?, revision = revision + 1,
+            updated_at = CASE WHEN ${column} <> ? THEN MAX(updated_at + 1, ?) ELSE updated_at END
+          WHERE id = ? AND project_id = ? AND revision = ?
+          RETURNING ${noteColumns}, markdown
+        `,
+      )
+      .get(value, value, Date.now(), noteId, projectId, expectedRevision);
+    if (!note) throw new Error('REVISION_CONFLICT: Note revision conflict');
+    db.prepare('DELETE FROM notes_fts WHERE note_id = ?').run(note.id);
+    indexNote(note);
+    return { ...note, tags: indexMetadata(note) };
+  }
+
+  async function storeImage(projectId, noteId, bytes, mime, onStored) {
+    readNote(projectId, noteId);
+    const id = randomUUID();
+    const file = join(attachments, id);
+    await mkdir(attachments, { recursive: true });
+    await writeFile(file, bytes, { flag: 'wx' });
+    try {
+      return transaction(() => {
+        db.prepare('INSERT INTO images (id, note_id, mime) VALUES (?, ?, ?)').run(id, noteId, mime);
+        return onStored(id);
+      });
+    } catch (error) {
+      await unlink(file);
+      throw error;
+    }
+  }
+
   return {
     close,
-    async addImage(projectId, noteId, bytes, mime) {
-      readNote(projectId, noteId);
-      const id = randomUUID();
-      const file = join(attachments, id);
-      await mkdir(attachments, { recursive: true });
-      await writeFile(file, bytes, { flag: 'wx' });
+    libraryVersion() {
+      requireCompatibleSchema();
+      return `${db.prepare('PRAGMA data_version').get().data_version}:${db.prepare('SELECT total_changes() AS changes').get().changes}`;
+    },
+    async copyNote(projectId, sourceNoteId, title, markdown) {
+      readNote(projectId, sourceNoteId);
+      if (typeof markdown !== 'string') throw Error('Invalid note');
+      const copied = [];
       try {
-        db.prepare('INSERT INTO images (id, note_id, mime) VALUES (?, ?, ?)').run(id, noteId, mime);
-        return id;
+        const { attachmentDestinations } = require('./attachment-markdown.cjs');
+        const destinations = attachmentDestinations(markdown);
+        const references = new Set(destinations.map(({ id }) => id));
+        for (const originalId of references) {
+          const image = db
+            .prepare('SELECT mime FROM images WHERE id=? AND note_id=?')
+            .get(originalId, sourceNoteId);
+          if (!image) continue;
+          const bytes = await readFile(join(attachments, originalId), {
+            flag: constants.O_RDONLY | constants.O_NOFOLLOW,
+          });
+          const id = randomUUID();
+          await writeFile(join(attachments, id), bytes, { flag: 'wx' });
+          copied.push({ id, originalId, mime: image.mime });
+        }
+        const replacements = new Map(copied.map((image) => [image.originalId, image.id]));
+        let body = markdown;
+        for (const { id, from, to } of destinations.sort((a, b) => b.from - a.from)) {
+          if (replacements.has(id))
+            body = body.slice(0, from) + 'attachment/' + replacements.get(id) + body.slice(to);
+        }
+        return transaction(() => {
+          readNote(projectId, sourceNoteId);
+          const note = createNote(projectId, title, body);
+          for (const image of copied)
+            db.prepare('INSERT INTO images (id, note_id, mime) VALUES (?, ?, ?)').run(
+              image.id,
+              note.id,
+              image.mime,
+            );
+          setSetting(`last-note:${projectId}`, note.id);
+          return note;
+        });
       } catch (error) {
-        await unlink(file);
+        await Promise.allSettled(copied.map((image) => unlink(join(attachments, image.id))));
         throw error;
       }
     },
+    addImage(projectId, noteId, bytes, mime) {
+      return storeImage(projectId, noteId, bytes, mime, (id) => id);
+    },
+    appendImage(projectId, noteId, expectedRevision, bytes, mime, alt) {
+      const note = readNote(projectId, noteId);
+      if (note.revision !== expectedRevision)
+        throw new Error('REVISION_CONFLICT: Note revision conflict');
+      return storeImage(projectId, noteId, bytes, mime, (id) => {
+        const markdown = note.markdown + '\n\n![' + alt + '](attachment/' + id + ')';
+        return saveNote({ projectId, noteId, expectedRevision, markdown });
+      });
+    },
     async readImage(projectId, noteId, id) {
+      requireCompatibleSchema();
       if (
         ![projectId, noteId, id].every((value) => typeof value === 'string') ||
         !/^[a-f0-9-]{36}$/.test(id)
@@ -441,6 +600,7 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
       setSetting('editor-preferences', JSON.stringify({ fontFamily, fontSize, theme }));
     },
     getProjects() {
+      requireCompatibleSchema();
       const projects = db.prepare('SELECT id, name FROM projects ORDER BY name, id').all();
       const last = getSetting('last-project');
       const lastProjectId = projects.some(({ id }) => id === last) ? last : defaultProjectId;
@@ -450,8 +610,119 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
         lastNoteId: getSetting(`last-note:${lastProjectId}`) ?? null,
       };
     },
+    // Keep candidate selection, tag filtering and relevance ranking in SQLite.
+    // Never materialize whole Markdown bodies for every candidate in a search.
+    *publicNotes(projectId, query = '', tag = '', { limit = -1, offset = 0 } = {}) {
+      requireProject(projectId);
+      const match = bodyMatchExpression(query);
+      const hits = match
+        ? `SELECT note_id, notes_fts.rowid AS hitRowId, rank AS relevance
+           FROM notes_fts JOIN notes ON notes.id=note_id
+           WHERE notes_fts.markdown MATCH ? AND notes.project_id=?`
+        : `SELECT NULL AS note_id, NULL AS hitRowId, NULL AS relevance WHERE 0`;
+      const rows = db
+        .prepare(
+          `WITH hits AS MATERIALIZED (${hits})
+        SELECT notes.id, public_id AS noteId, NULLIF(notebook_id,project_id) AS folderId,
+          notes.title, revision, updated_at AS updatedAt, ${tagColumn}, hits.hitRowId,
+          CASE WHEN instr(feder_fold(notes.title), ?) > 0 THEN 0 ELSE 1 END AS titleRank
+        FROM notes LEFT JOIN hits ON hits.note_id=notes.id
+        WHERE project_id=? AND (titleRank=0 OR hits.note_id IS NOT NULL)
+          AND (?='' OR EXISTS (SELECT 1 FROM note_tags WHERE note_id=notes.id AND feder_fold(name)=?))
+        ORDER BY titleRank, hits.relevance NULLS LAST, updated_at DESC, notes.title COLLATE NOCASE, notes.id
+        LIMIT ? OFFSET ?
+      `,
+        )
+        .iterate(
+          ...(match ? [match, projectId] : []),
+          fold(query),
+          projectId,
+          fold(tag),
+          fold(tag),
+          limit,
+          offset,
+        );
+      const owner = ids.project(projectId);
+      const readBody = db.prepare('SELECT markdown FROM notes WHERE id=?');
+      const readSnippet = db.prepare(
+        `SELECT snippet(notes_fts, 2, '', '', '…', 24) AS matched
+         FROM notes_fts WHERE notes_fts.markdown MATCH ? AND rowid=?`,
+      );
+      for (const row of rows) {
+        const { id, hitRowId, titleRank, ...note } = decodeTags(row);
+        // Fetch snippets or Markdown only after SQL has selected this page.
+        const body =
+          hitRowId === null
+            ? markdownBody(readBody.get(id).markdown)
+            : readSnippet.get(match, hitRowId).matched;
+        const excerpt = body.slice(0, 200) + (body.length > 200 ? '…' : '');
+        yield { ...note, projectId: owner, excerpt };
+      }
+    },
+    countPublicNotes(projectId, query = '', tag = '') {
+      requireProject(projectId);
+      const match = bodyMatchExpression(query);
+      const bodyPredicate = match
+        ? 'OR notes.id IN (SELECT note_id FROM notes_fts WHERE notes_fts.markdown MATCH ?)'
+        : '';
+      const { count } = db
+        .prepare(
+          `SELECT count(*) AS count FROM notes
+           WHERE project_id=? AND (instr(feder_fold(title), ?) > 0 ${bodyPredicate})
+             AND (?='' OR EXISTS (SELECT 1 FROM note_tags WHERE note_id=notes.id AND feder_fold(name)=?))`,
+        )
+        .get(projectId, fold(query), ...(match ? [match] : []), fold(tag), fold(tag));
+      return Number(count);
+    },
+    listPublicTags(projectId) {
+      requireProject(projectId);
+      return db
+        .prepare(
+          `SELECT DISTINCT name FROM note_tags JOIN notes ON notes.id=note_id
+        WHERE project_id=? ORDER BY name`,
+        )
+        .all(projectId)
+        .map(({ name }) => name)
+        .sort();
+    },
+    listPublicProjects(containingNoteId) {
+      requireCompatibleSchema();
+      return db
+        .prepare(
+          `SELECT public_id AS projectId, name FROM projects
+        WHERE ? IS NULL OR id = (SELECT project_id FROM notes WHERE public_id = ?)
+        ORDER BY name,id`,
+        )
+        .all(containingNoteId ?? null, containingNoteId ?? null);
+    },
+    resolveProject(id) {
+      requireCompatibleSchema();
+      return ids.resolveProject(id);
+    },
+    resolveNote(projectId, id) {
+      requireCompatibleSchema();
+      return ids.resolveNote(projectId, id);
+    },
+    publicProjectId(id) {
+      requireCompatibleSchema();
+      return ids.project(id);
+    },
+    publicNoteId(id) {
+      requireCompatibleSchema();
+      return ids.note(id);
+    },
+    createNote: (projectId, title, markdown) =>
+      transaction(() => createNote(projectId, title, markdown)),
+    changedNote(projectId, id, revision) {
+      requireCompatibleSchema();
+      const changed = db
+        .prepare('SELECT 1 FROM notes WHERE project_id=? AND id=? AND revision > ?')
+        .get(projectId, id, revision);
+      return changed ? readNote(projectId, id) : null;
+    },
     listNotes,
     listTemplates() {
+      requireCompatibleSchema();
       return db
         .prepare(
           `
@@ -464,17 +735,9 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
         .all()
         .map(decodeTags);
     },
-    readTemplate(id) {
-      const note =
-        typeof id === 'string' &&
-        db
-          .prepare('SELECT markdown FROM notes JOIN note_templates ON note_id = id WHERE id = ?')
-          .get(id);
-      if (!note || parseFrontMatter(note.markdown)?.get('template') !== 'yes')
-        throw new Error('Template not found');
-      return markdownBody(note.markdown);
-    },
-    createProject(name) {
+    readTemplate: (id) => readTemplateNote(id).markdown,
+    readTemplateNote,
+    createProject(name, { activate = true } = {}) {
       if (typeof name !== 'string' || !name.trim()) throw new Error('Project name is required');
       const trimmed = name.trim().normalize('NFC');
       return transaction(() => {
@@ -487,9 +750,13 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
           throw new Error('A project with that name already exists');
         }
         const id = randomUUID();
-        db.prepare('INSERT INTO projects (id, name) VALUES (?, ?)').run(id, trimmed);
+        db.prepare('INSERT INTO projects (id, name, public_id) VALUES (?, ?, ?)').run(
+          id,
+          trimmed,
+          ids.allocate('projects'),
+        );
         ensureRootNotebook(id);
-        setSetting('last-project', id);
+        if (activate) setSetting('last-project', id);
         return { id, name: trimmed };
       });
     },
@@ -501,6 +768,7 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
       });
     },
     getExplorer,
+    listFolders,
     async searchNoteBodies({ projectId, query }) {
       requireProject(projectId);
       if (typeof query !== 'string') throw new Error('Invalid search');
@@ -534,20 +802,32 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
           .get(randomUUID(), projectId, trimmed, parentId);
       });
     },
-    moveNote(projectId, noteId, folderId) {
+    /** @param {{expectedRevision:number, fromFolderId:string|null}|null} guard */
+    moveNote(projectId, noteId, folderId, guard = null) {
       requireProject(projectId);
       if (typeof noteId !== 'string') throw new Error('Invalid note ID');
       return transaction(() => {
+        // Desktop moves can change the folder without editing the Markdown.
+        // Compare both values while holding the same write lock as the move.
+        if (guard) {
+          const note = readNote(projectId, noteId);
+          if (
+            note.revision !== guard.expectedRevision ||
+            note.notebookId !== (guard.fromFolderId ?? projectId)
+          )
+            throw new Error('Note revision or folder conflict');
+        }
         if (folderId === null) ensureRootNotebook(projectId);
         else requireFolder(projectId, folderId);
         const result = db
           .prepare(
             `
-          UPDATE notes SET notebook_id = ? WHERE project_id = ? AND id = ?
+          UPDATE notes SET notebook_id = ?, revision = revision + ? WHERE project_id = ? AND id = ?
         `,
           )
-          .run(folderId ?? projectId, projectId, noteId);
+          .run(folderId ?? projectId, guard ? 1 : 0, projectId, noteId);
         if (!result.changes) throw new Error('Note not found');
+        if (guard) return readNote(projectId, noteId);
       });
     },
     setExplorerSort(projectId, sort) {
@@ -561,42 +841,8 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
       setSetting(`last-note:${projectId}`, note.id);
       return note;
     },
-    saveNote({ projectId, title, markdown, noteId, expectedRevision }) {
-      return transaction(() => {
-        if (noteId === undefined) {
-          const note = createNote(projectId, title, markdown);
-          setSetting(`last-note:${projectId}`, note.id);
-          return note;
-        }
-        requireProject(projectId);
-        const rename = title !== undefined;
-        if (
-          typeof noteId !== 'string' ||
-          (rename
-            ? typeof title !== 'string' || !title.trim() || markdown !== undefined
-            : typeof markdown !== 'string') ||
-          !Number.isSafeInteger(expectedRevision)
-        ) {
-          throw new Error('Invalid update');
-        }
-
-        const column = rename ? 'title' : 'markdown';
-        const value = rename ? title.trim() : markdown;
-        const note = db
-          .prepare(
-            `
-          UPDATE notes SET ${column} = ?, revision = revision + 1,
-            updated_at = CASE WHEN ${column} <> ? THEN MAX(updated_at + 1, ?) ELSE updated_at END
-          WHERE id = ? AND project_id = ? AND revision = ?
-          RETURNING ${noteColumns}, markdown
-        `,
-          )
-          .get(value, value, Date.now(), noteId, projectId, expectedRevision);
-        if (!note) throw new Error('Note revision conflict');
-        db.prepare('DELETE FROM notes_fts WHERE note_id = ?').run(note.id);
-        indexNote(note);
-        return { ...note, tags: indexMetadata(note) };
-      });
+    saveNote(request) {
+      return transaction(() => saveNote(request));
     },
     importNote(projectId, title, markdown) {
       return transaction(() => {

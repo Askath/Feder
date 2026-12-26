@@ -1,10 +1,14 @@
 const { Worker, parentPort, workerData } = require('node:worker_threads');
 const { DatabaseSync } = require('node:sqlite');
 
-function searchBodies(db, projectId, query) {
+function bodyMatchExpression(query) {
   const terms = query.normalize('NFC').match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu);
-  if (!terms) return [];
-  const match = terms.map((term) => `"${term}"*`).join(' AND ');
+  return terms?.map((term) => `"${term}"*`).join(' AND ') ?? '';
+}
+
+function searchBodies(db, projectId, query) {
+  const match = bodyMatchExpression(query);
+  if (!match) return [];
   return db
     .prepare(
       `
@@ -58,4 +62,4 @@ function startSearchWorker(filename) {
   };
 }
 
-module.exports = { searchBodies, startSearchWorker };
+module.exports = { bodyMatchExpression, searchBodies, startSearchWorker };

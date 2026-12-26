@@ -27,6 +27,7 @@ Insert a block with `/` and preview code, tasks and diagrams as you type.
 
 - [Markdown basics](markdown.md)
 - [AI tools](ai.md)
+- [MCP server and agent skills](mcp.md)
 - [Preview and diagrams](preview.md)
 - [Saving and recovery](saving.md)
 

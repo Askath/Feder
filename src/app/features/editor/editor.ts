@@ -17,6 +17,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { markdown } from '@codemirror/lang-markdown';
+import type { applySavedMarkdown } from './saved-markdown';
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
@@ -205,7 +206,16 @@ export class Editor implements AfterViewInit, OnDestroy {
   }
 
   setEditable(enabled: boolean): void {
-    this.editor?.dispatch({ effects: this.editable.reconfigure(EditorView.editable.of(enabled)) });
+    this.editor?.dispatch({
+      effects: this.editable.reconfigure([
+        EditorView.editable.of(enabled),
+        EditorState.readOnly.of(!enabled),
+      ]),
+    });
+  }
+
+  applySavedMarkdown(markdownText: string, apply: typeof applySavedMarkdown): void {
+    if (this.editor) apply(this.editor, markdownText);
   }
 
   load(markdownText = ''): void {
@@ -368,7 +378,8 @@ export class Editor implements AfterViewInit, OnDestroy {
             );
           }
           if (update.docChanged) {
-            this.edited.emit();
+            if (update.transactions.some((t) => t.docChanged && !t.isUserEvent('saved')))
+              this.edited.emit();
             this.previewTimer ??= setTimeout(() => {
               this.previewTimer = undefined;
               this.previewMarkdown.set(this.markdown);
