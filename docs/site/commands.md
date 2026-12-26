@@ -44,7 +44,9 @@ template: yes
 
 Anyone using this library can find the template from every project. Remove the marker and save to stop sharing it across projects.
 
-In the editor, press **⌘T** (**Ctrl+T** on Windows or Linux), type `/template` at the start of a line and choose **Add template**, or run `> template`. Search by title or project. Use **↑** and **↓** to choose, then press **Return**.
+To organize a template, open the original note and choose **Move note**. You can store it in a folder or subfolder in its project. It stays available across projects.
+
+Choose **Templates** above **Tags** in the sidebar to open the picker. In the editor, press **⌘T** (**Ctrl+T** on Windows or Linux), type `/template` at the start of a line and choose **Add template**, or run `> template`. Search by title or project. Use **↑** and **↓** to choose, then press **Return**.
 
 ![Add template picker showing the Agenda template from the Planning project](/assets/guide/templates.png)
 

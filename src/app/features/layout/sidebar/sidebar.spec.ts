@@ -15,6 +15,19 @@ function note(title: string, updatedAt: number, tags: string[] = []): NoteSummar
 }
 
 describe('Sidebar', () => {
+  it('places Templates directly above Tags', () => {
+    const fixture = TestBed.createComponent(Sidebar);
+    fixture.componentRef.setInput('expanded', true);
+    fixture.componentRef.setInput('notes', [note('Plan', 1, ['Work'])]);
+    fixture.detectChanges();
+    const sidebar = fixture.nativeElement as HTMLElement;
+    const button = sidebar.querySelector(
+      'section[aria-labelledby="common-tags-heading"]',
+    )?.previousElementSibling;
+    expect(button?.tagName).toBe('BUTTON');
+    expect(button?.textContent).toContain('Templates');
+  });
+
   it('uses a stable tag color even when frequency changes', () => {
     const fixture = TestBed.createComponent(Sidebar);
     fixture.componentRef.setInput('expanded', true);

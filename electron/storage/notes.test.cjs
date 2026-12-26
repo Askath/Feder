@@ -494,6 +494,9 @@ test('global templates survive upgrades and recheck front matter on read', (t) =
   const work = library.createProject('Work').id;
   const markdown = '---\r\ntemplate: yes\r\nid: source\r\nprojectId: work\r\n---\r\n# Plan';
   const saved = library.saveNote({ projectId: work, title: 'Plan', markdown });
+  const plans = library.createFolder(work, 'Plans', null);
+  const drafts = library.createFolder(work, 'Drafts', plans.id);
+  library.moveNote(work, saved.id, drafts.id);
   const imported = library.importNote('default', 'Agenda', '---\ntemplate: yes\n---\nDiscuss');
   for (const text of [
     'Body\ntemplate: yes',
@@ -517,6 +520,7 @@ test('global templates survive upgrades and recheck front matter on read', (t) =
     library.close();
   });
   assert.deepEqual(library.listTemplates(), expected);
+  assert.equal(library.readNote(work, saved.id).notebookId, drafts.id);
   assert.equal(library.readTemplate(saved.id), '# Plan');
   assert.equal(library.readNote(work, saved.id).markdown, markdown);
   library.saveNote({ projectId: work, noteId: saved.id, expectedRevision: 1, markdown: 'Private' });

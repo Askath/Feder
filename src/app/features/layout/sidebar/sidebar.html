@@ -62,6 +62,10 @@
         <svg class="nb"><use href="#nb-folder" /></svg>New folder
       </button>
     }
+    <button class="mt-4" aria-haspopup="dialog" (click)="templatesRequested.emit()">
+      <svg class="nb"><use href="#nb-file-text" /></svg>Templates
+      <kbd aria-hidden="true">{{ isMac() ? '⌘' : 'Ctrl' }} T</kbd>
+    </button>
     <section aria-labelledby="common-tags-heading">
       @if (commonTags().length) {
         <div id="common-tags-heading" class="nb-heading">Tags</div>

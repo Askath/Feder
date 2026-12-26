@@ -82,3 +82,29 @@ test('template entry points preserve selection, slash text and note identity', a
     ),
   ).toBe('---\ntemplate: yes\nid: source\n---\n# Discuss');
 });
+
+test('opens the global picker from the sidebar for a template in another project folder', async ({
+  window,
+  editorPage,
+}, testInfo) => {
+  const button = editorPage.library.getByRole('button', { name: 'Templates', exact: true });
+  await expect(button).toBeVisible();
+  await window.evaluate(async () => {
+    const api = window.electronAPI!;
+    const project = await api.createProject('Research');
+    const folder = await api.createFolder(project.id, 'Reports', null);
+    const note = await api.saveNote({
+      projectId: project.id,
+      title: 'Weekly report',
+      markdown: '---\ntemplate: yes\n---\n# Summary',
+    });
+    await api.moveNote(project.id, note.id, folder.id);
+  });
+  await editorPage.library.screenshot({ path: testInfo.outputPath('sidebar.png') });
+  await button.press('Enter');
+  const picker = window.getByRole('dialog', { name: 'Add template' });
+  await expect(picker.getByRole('combobox')).toBeFocused();
+  await picker.getByRole('option', { name: /Weekly report.*Research/ }).click();
+  await expect(editorPage.editor).toHaveText('# Summary');
+  await expect(editorPage.editor).toBeFocused();
+});
