@@ -4,6 +4,14 @@ on:
   push:
     tags: ['v[0-9][0-9].[0-9][0-9].[0-9][0-9]']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (vYY.MM.DD)
+        required: true
+        type: string
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: read
@@ -11,8 +19,8 @@ permissions:
 jobs:
   build:
     if: >-
-      github.ref_type == 'tag' &&
-      (github.event_name == 'workflow_dispatch' || (github.event.created && !github.event.deleted))
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.created && !github.event.deleted)
     strategy:
       matrix:
         include:
@@ -29,11 +37,10 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      ASSET: Feder-${{ github.ref_name }}-${{ matrix.suffix }}
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
 
       - uses: actions/setup-node@v6
@@ -43,8 +50,9 @@ jobs:
       - name: Validate release date and set app version
         run: |
           node --test .github/release-version.test.cjs
-          version=$(node .github/release-version.cjs "$GITHUB_REF_NAME")
+          version=$(node .github/release-version.cjs "$TAG")
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "ASSET=Feder-$TAG-${{ matrix.suffix }}" >> "$GITHUB_ENV"
 
       - uses: pnpm/action-setup@v4
         with:
@@ -104,4 +112,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" packages/* --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" packages/*
+          else
+            gh release create "$TAG" packages/* --verify-tag --generate-notes --title "$TAG"
+          fi
