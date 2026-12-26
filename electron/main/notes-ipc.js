@@ -39,6 +39,13 @@ function senderWindow(event) {
 function handle(channel, operation) {
   ipcMain.handle(channel, (event, ...args) => {
     senderWindow(event);
+    if (channel === 'ai-complete') {
+      const [request] = args;
+      return operation(request, (text) => {
+        if (!event.sender.isDestroyed())
+          event.senderFrame?.send('ai-preview', request.streamId, text);
+      });
+    }
     return operation(...args);
   });
 }

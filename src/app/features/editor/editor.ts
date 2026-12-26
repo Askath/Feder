@@ -341,7 +341,7 @@ export class Editor implements AfterViewInit, OnDestroy {
           this.ai.current,
           this.projectId,
           this.noteId,
-          async (request) => this.api?.completeAI(request) ?? '',
+          async (request, preview) => this.api?.completeAI(request, preview) ?? '',
           (message) => {
             this.completionError.emit(message);
           },

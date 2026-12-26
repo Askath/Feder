@@ -138,7 +138,9 @@ test('Apple runs all three features without credentials, keeps follow-ups and fa
   t.after(() => rm(dir, { recursive: true, force: true }));
   const handlers = {};
   const calls = [];
+  const prepared = [];
   const apple = {
+    prepare: (_, instructions) => prepared.push(instructions),
     available: async () => true,
     generate: async (_, messages, signal, mode) => {
       calls.push({ mode, messages });
@@ -192,7 +194,9 @@ test('Apple runs all three features without credentials, keeps follow-ups and fa
     throw new Error('unavailable');
   };
   assert.match((await handlers['ai-run'](chat)).error, /Apple/);
+  assert.deepEqual(prepared, [calls[2].messages[0].content]);
   await handlers['ai-settings']({ ...settings, enabled: false });
+  assert.equal(prepared.at(-1), null);
   assert.deepEqual(await handlers['ai-run'](chat), { error: 'AI is disabled.' });
 });
 
@@ -361,4 +365,64 @@ test('a fresh inline request cancels stale generation without waiting for it', a
   assert.equal(await complete('second '), 'a short useful phrase');
   assert.equal(signal.aborted, true);
   assert.equal(await stale, '');
+});
+
+test('Apple helper stays warm, streams snapshots and ignores cancelled replies', async (t) => {
+  const { PassThrough } = require('node:stream');
+  const { EventEmitter } = require('node:events');
+  const child = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+    kill: () => child.emit('exit'),
+  });
+  const commands = [];
+  child.stdin.on('data', (data) => commands.push(JSON.parse(data)));
+  let launches = 0;
+  const worker = require('./apple-completion').createWorker(() => {
+    launches++;
+    return child;
+  });
+  t.after(() => worker.stop());
+  worker.warm('instructions');
+  assert.deepEqual(commands[0], { instructions: 'instructions' });
+  const controller = new AbortController();
+  const updates = [];
+  const request = { instructions: 'instructions', prompt: 'private note' };
+  const first = worker.generate(request, controller.signal, (text) => updates.push(text));
+  const reply = (id, text, done = false) =>
+    child.stdout.write(JSON.stringify({ id, text, done }) + '\n');
+  reply(commands[1].id, 'müde nach');
+  controller.abort();
+  await assert.rejects(first);
+  const second = worker.generate(request, new AbortController().signal, (text) =>
+    updates.push(text),
+  );
+  const id = commands.at(-1).id;
+  reply(commands[1].id, 'obsolete', true);
+  reply(id, 'another');
+  reply(id, 'another phrase', true);
+  assert.equal(await second, 'another phrase');
+  assert.deepEqual(updates, ['müde nach', 'another']);
+  assert.equal(launches, 1);
+});
+
+test('Apple previews apply the fill guards and wait for complete words', async () => {
+  const previews = [];
+  const result = await require('./ai').suggest(
+    null,
+    { prefix: 'Ich bin mü', suffix: '' },
+    { engine: 'apple', scope: 'note' },
+    async (_, preview) => {
+      preview('Ich bin');
+      preview('Ich bin mü');
+      preview('mü');
+      preview('müde nach');
+      preview('<foobar');
+      return 'müde nach dem langen Tag.';
+    },
+    null,
+    (text) => previews.push(text),
+  );
+  assert.deepEqual(previews, ['de']);
+  assert.equal(result, 'de nach dem langen Tag.');
 });

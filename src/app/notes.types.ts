@@ -114,7 +114,10 @@ declare global {
       readonly isMac: boolean;
       onAIAction?: (callback: (action: 'ask' | 'write') => void) => () => void;
       aiProvider?: () => Promise<AIConfig>;
-      completeAI: (request: InlineRequest) => Promise<string | { error: string }>;
+      completeAI: (
+        request: InlineRequest,
+        preview?: (text: string) => void,
+      ) => Promise<string | { error: string }>;
       saveAI: (settings: AIConfig & { key: string }) => Promise<void>;
       runAI: (
         request:

@@ -7,7 +7,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('ai-action', listener);
     return () => ipcRenderer.removeListener('ai-action', listener);
   },
-  completeAI: (request) => ipcRenderer.invoke('ai-complete', request),
+  completeAI: async (request, preview) => {
+    if (!preview || request.engine !== 'apple') return ipcRenderer.invoke('ai-complete', request);
+    const streamId = crypto.randomUUID();
+    const listener = (_, id, text) => {
+      if (id === streamId) preview(text);
+    };
+    ipcRenderer.on('ai-preview', listener);
+    try {
+      return await ipcRenderer.invoke('ai-complete', { ...request, streamId });
+    } finally {
+      ipcRenderer.removeListener('ai-preview', listener);
+    }
+  },
   aiProvider: () => ipcRenderer.invoke('ai-provider'),
   saveAI: (settings) => ipcRenderer.invoke('ai-settings', settings),
   runAI: (request) => ipcRenderer.invoke('ai-run', request),

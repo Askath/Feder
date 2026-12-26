@@ -1,3 +1,4 @@
+import type { AIConfig, InlineRequest } from '../../../src/app/notes.types';
 import { expect, test } from '../../fixtures';
 import { expectNoAccessibilityViolations } from '../../utils/accessibility';
 
@@ -16,10 +17,10 @@ test('inline suggestions are opt-in, dismissible and undoable', async ({
       apple: false,
     }));
     let enabled = false;
-    ipcMain.handle('ai-settings', (_, settings) => {
+    ipcMain.handle('ai-settings', (_, settings: AIConfig & { key: string }) => {
       enabled = settings.scope === 'project' && settings.engine === 'api' && !settings.key;
     });
-    ipcMain.handle('ai-complete', (_, request) =>
+    ipcMain.handle('ai-complete', (_, request: InlineRequest) =>
       enabled && request.projectId && request.prefix.endsWith('The next step is ')
         ? 'to review the launch plan.'
         : '',
@@ -60,13 +61,13 @@ test('inline suggestions are opt-in, dismissible and undoable', async ({
 });
 
 test('the master switch persists and blocks all AI entry points', async ({
-  window,
+  window: page,
   editorPage,
 }) => {
-  const settings = window.getByRole('dialog', { name: 'Settings' });
+  const settings = page.getByRole('dialog', { name: 'Settings' });
   const master = settings.getByLabel('Enable AI');
   const open = async () => {
-    await window.keyboard.press('ControlOrMeta+,');
+    await page.keyboard.press('ControlOrMeta+,');
     await settings.getByRole('button', { name: 'AI', exact: true }).click();
   };
   await editorPage.editor.click();
@@ -74,18 +75,18 @@ test('the master switch persists and blocks all AI entry points', async ({
   await expect(master).not.toBeChecked();
   await master.check();
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
-  await window.keyboard.press('ControlOrMeta+Shift+a');
-  await expect(window.getByLabel('Question', { exact: true })).toBeVisible();
-  await window.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+Shift+a');
+  await expect(page.getByLabel('Question', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   await open();
   await master.uncheck();
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
-  await window.reload();
+  await page.reload();
   await editorPage.editor.click();
-  await window.keyboard.press('ControlOrMeta+Shift+a');
-  await window.keyboard.press('ControlOrMeta+Shift+j');
-  await expect(window.getByRole('dialog')).toHaveCount(0);
-  const results = await window.evaluate(async () => {
+  await page.keyboard.press('ControlOrMeta+Shift+a');
+  await page.keyboard.press('ControlOrMeta+Shift+j');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const results = await page.evaluate(async () => {
     const api = window.electronAPI;
     return [
       await api?.runAI({ mode: 'write', prompt: 'Change', text: 'Note' }),
@@ -94,4 +95,52 @@ test('the master switch persists and blocks all AI entry points', async ({
     ];
   });
   expect(results).toEqual([{ error: 'AI is disabled.' }, { error: 'AI is disabled.' }, '']);
+});
+
+test('Tab accepts the visible Apple preview and ignores late snapshots', async ({
+  app,
+  window,
+  editorPage,
+}) => {
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('ai-provider');
+    ipcMain.handle('ai-provider', () => ({
+      provider: 'apple',
+      enabled: true,
+      engine: 'apple',
+      scope: 'note',
+      apple: true,
+    }));
+    ipcMain.removeHandler('ai-complete');
+    ipcMain.handle('ai-complete', async (event, request: InlineRequest & { streamId: string }) => {
+      event.senderFrame?.send('ai-preview', request.streamId, 'de');
+      await new Promise<void>((resolve) =>
+        ipcMain.once('continue-test-stream', () => {
+          resolve();
+        }),
+      );
+      event.senderFrame?.send('ai-preview', request.streamId, 'de nach');
+      await new Promise<void>((resolve) =>
+        ipcMain.once('finish-test-stream', () => {
+          resolve();
+        }),
+      );
+      event.senderFrame?.send('ai-preview', request.streamId, 'de nach dem');
+      return 'de nach dem langen Tag.';
+    });
+  });
+  await window.reload();
+  const editor = editorPage.editor;
+  await editor.click();
+  await window.keyboard.type('Ich bin mü');
+  const hint = editor.locator('.cm-ai-suggestion');
+  await expect(hint).toHaveText('de');
+  await window.keyboard.type('d');
+  await expect(hint).toHaveText('e');
+  await app.evaluate(({ ipcMain }) => ipcMain.emit('continue-test-stream'));
+  await expect(hint).toHaveText('e nach');
+  await window.keyboard.press('Tab');
+  await app.evaluate(({ ipcMain }) => ipcMain.emit('finish-test-stream'));
+  await expect(editor).toHaveText('Ich bin müde nach');
+  await expect(hint).toHaveCount(0);
 });

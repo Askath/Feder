@@ -30,7 +30,10 @@ export function inlineCompletion(
   settings: () => AIConfig,
   project: () => string | undefined,
   note: () => string | undefined,
-  complete: (request: InlineRequest) => Promise<string | { error: string }>,
+  complete: (
+    request: InlineRequest,
+    preview: (text: string) => void,
+  ) => Promise<string | { error: string }>,
   warn: (message: string) => void,
 ) {
   const plugin = ViewPlugin.fromClass(
@@ -39,6 +42,7 @@ export function inlineCompletion(
       text = '';
       private timer?: ReturnType<typeof setTimeout>;
       private revision = 0;
+      private consumed = '';
       private retryAfter = 0;
 
       destroy() {
@@ -46,6 +50,7 @@ export function inlineCompletion(
       }
       invalidate() {
         this.revision++;
+        this.consumed = '';
         clearTimeout(this.timer);
       }
 
@@ -69,7 +74,6 @@ export function inlineCompletion(
           completionStatus(state) === 'active' ||
           !state.facet(EditorView.editable)
         ) {
-          this.invalidate();
           const typed =
             update.docChanged && update.transactions.some((t) => t.isUserEvent('input.type'));
           // Consume matching keystrokes locally instead of regenerating a
@@ -84,10 +88,12 @@ export function inlineCompletion(
               update.changes.newLength - update.changes.length === count &&
               state.sliceDoc(pos, end) === this.text.slice(0, count)
             ) {
+              this.consumed += this.text.slice(0, count);
               this.show(view, this.text.slice(count));
               return;
             }
           }
+          this.invalidate();
           this.show(view, '');
           const config = settings();
           if (typed && config.enabled && config.engine !== 'off') {
@@ -131,27 +137,34 @@ export function inlineCompletion(
         const projectId = project();
         const noteId = note();
         if (config.scope === 'project' && !projectId) return;
+        const current = () =>
+          version === this.revision &&
+          this.eligible(view) &&
+          settings() === config &&
+          project() === projectId &&
+          note() === noteId;
+        const show = (text: string) => {
+          if (!current()) return;
+          const remaining = text.startsWith(this.consumed) ? text.slice(this.consumed.length) : '';
+          if (this.text !== remaining) view.dispatch({ effects: display.of(remaining) });
+        };
         try {
-          const answer = await complete({
-            prefix,
-            suffix: state.sliceDoc(pos, pos + 600),
-            projectId,
-            noteId,
-            engine: config.engine,
-            scope: config.scope,
-          });
-          if (
-            version !== this.revision ||
-            !this.eligible(view) ||
-            settings() !== config ||
-            project() !== projectId ||
-            note() !== noteId
-          )
-            return;
+          const answer = await complete(
+            {
+              prefix,
+              suffix: state.sliceDoc(pos, pos + 600),
+              projectId,
+              noteId,
+              engine: config.engine,
+              scope: config.scope,
+            },
+            show,
+          );
           if (typeof answer !== 'string') throw new Error();
-          if (answer) view.dispatch({ effects: display.of(answer) });
+          show(answer);
         } catch {
-          if (version === this.revision) {
+          if (current()) {
+            show('');
             this.retryAfter = Date.now() + 30000;
             warn('Inline completion unavailable. Check AI settings.');
           }
