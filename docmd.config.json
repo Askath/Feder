@@ -1,5 +1,6 @@
 {
   "title": "Feder",
+  "favicon": "assets/feder.svg",
   "src": "docs/site",
   "out": "guide-site",
   "engine": "js",

@@ -34,3 +34,13 @@ body:has(#feder-for-mac) .main-content h1 {
     0 0 0 1px rgb(125 125 150 / 24%),
     0 0.5rem 1.5rem rgb(20 20 40 / 8%);
 }
+
+.sidebar-header h1 a::before {
+  content: '';
+  display: inline-block;
+  width: 1.4em;
+  height: 1.4em;
+  margin-right: 0.4em;
+  vertical-align: middle;
+  background: url('../feder.svg') center / contain no-repeat;
+}

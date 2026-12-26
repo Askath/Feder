@@ -109,6 +109,7 @@
       }
     ],
     "mac": {
+      "icon": "build/Feder.icns",
       "extendInfo": {
         "CFBundleDocumentTypes": [
           {

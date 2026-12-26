@@ -1,5 +1,6 @@
 {
   "title": "Feder specs",
+  "favicon": "assets/feder.svg",
   "src": "docs/spec",
   "out": "spec-site",
   "engine": "js",

@@ -14,6 +14,7 @@ if [ ! -d "$app" ]; then
   plutil -replace CFBundleName -string Feder "$plist"
   plutil -replace CFBundleDisplayName -string Feder "$plist"
   plutil -replace CFBundleIdentifier -string com.askath.feder.dev "$plist"
+  cp build/Feder.icns "$app/Contents/Resources/electron.icns"
   codesign --force --sign - "$app"
 fi
 exec "$app/Contents/MacOS/Electron" "$@"

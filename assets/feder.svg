@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <title>Feder</title>
+  <defs>
+    <radialGradient id="lilac" cx="44%" cy="28%" r="80%">
+      <stop stop-color="#f0ddff"/>
+      <stop offset=".68" stop-color="#dfc4fa"/>
+      <stop offset="1" stop-color="#cba9ef"/>
+    </radialGradient>
+    <linearGradient id="rim" x2=".28" y2="1">
+      <stop stop-color="#fcf5ff"/>
+      <stop offset=".48" stop-color="#e4ccff"/>
+      <stop offset="1" stop-color="#b58ade"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#373149"/>
+      <stop offset=".62" stop-color="#1b1b2a"/>
+      <stop offset="1" stop-color="#100e1a"/>
+    </linearGradient>
+    <radialGradient id="sheen" gradientTransform="translate(420 166) rotate(-32) scale(178 77)" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1">
+      <stop stop-color="#7042a5"/>
+      <stop offset="1" stop-color="#372056" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="600" height="600" rx="136" fill="url(#rim)"/>
+  <rect x="4" y="4" width="592" height="592" rx="132" fill="url(#lilac)"/>
+  <path fill="url(#ink)" d="M66 550 Q79 496 112 435 C121 331 171 240 253 181 Q245 210 246 239 C300 77 474 174 528 48 C543 158 490 291 369 307 Q415 312 463 303 C411 386 353 389 267 391 L335 405 C208 459 153 389 66 550Z"/>
+  <path fill="url(#sheen)" d="M246 239 C300 77 474 174 528 48 C495 203 312 201 161 355Z"/>
+  <path fill="#ebd6ff" d="M79 525 Q177 321 371 229 Q201 322 79 525Z"/>
+</svg>
