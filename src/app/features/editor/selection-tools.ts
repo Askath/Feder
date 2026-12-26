@@ -79,8 +79,12 @@ function toolbar(view: EditorView) {
   writing.type = 'button';
   writing.className = 'selection-writing';
   writing.setAttribute('aria-label', 'Writing tools');
-  writing.title = 'Writing tools · ' + (formatModifier === 'Meta' ? '⌘⇧J' : 'Ctrl+Shift+J');
-  writing.textContent = '✦ AI';
+  const isMac = formatModifier === 'Meta';
+  const hint = document.createElement('small');
+  hint.textContent = isMac ? '⌘⇧J' : 'Ctrl+Shift+J';
+  writing.setAttribute('aria-keyshortcuts', isMac ? 'Meta+Shift+J' : 'Control+Shift+J');
+  writing.title = 'Writing tools · ' + hint.textContent;
+  writing.append('✦ AI', hint);
   writing.onmousedown = (event) => {
     event.preventDefault();
   };
@@ -90,9 +94,9 @@ function toolbar(view: EditorView) {
     view.focus();
     view.state.facet(writingAction)[0]?.();
   };
-  dom.append(writing);
   const update = () => {
-    writing.hidden = view.state.selection.main.empty;
+    if (view.state.selection.main.empty) writing.remove();
+    else if (!writing.parentNode) dom.append(writing);
   };
   update();
   dom.onkeydown = (event) => {

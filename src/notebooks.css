@@ -559,8 +559,7 @@ app-editor .cm-editor .cm-tooltip.selection-tools {
   font-weight: 600;
   white-space: nowrap;
 }
-app-editor:not(.ai-enabled) .selection-writing,
-.selection-tools .selection-writing[hidden] {
+app-editor:not(.ai-enabled) .selection-writing {
   display: none;
 }
 .selection-tools small {

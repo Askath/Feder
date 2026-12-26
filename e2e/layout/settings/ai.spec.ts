@@ -166,8 +166,12 @@ test('AI menu and formatter preserve selections and response language', async ({
   for (let i = 0; i < 7; i++) await editor.press('Shift+ArrowLeft');
   const toolbar = window.getByRole('toolbar', { name: 'Format selection' });
   await expect(toolbar).toBeVisible();
+  const ai = toolbar.getByRole('button', { name: 'Writing tools' });
+  const shortcut = ai.locator('small');
+  await expect(shortcut).toBeVisible();
+  await expect(shortcut).toHaveText(process.platform === 'darwin' ? '⌘⇧J' : 'Ctrl+Shift+J');
   await window.screenshot({ path: info.outputPath('formatter.png') });
-  await toolbar.getByRole('button', { name: 'Writing tools' }).click();
+  await ai.click();
   const writing = window.getByRole('dialog', { name: 'Writing tools' });
   await expect(writing).toBeVisible();
   await window.keyboard.press('Escape');

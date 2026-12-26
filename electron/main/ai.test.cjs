@@ -76,11 +76,11 @@ test('current-note completion needs no library and local failures never use the 
   const settings = { engine: 'apple', scope: 'note' };
   const remote = () => assert.fail('unexpected API request');
   const local = async (messages) => {
-    assert.deepEqual(JSON.parse(messages[1].content), {
-      prefix: request.prefix,
-      suffix: '.',
-      notes: [],
-    });
+    assert.equal(messages[1].content, 'Text with one gap:\nThe next step is <FILL>.');
+    assert.equal(
+      require('./apple-completion').payload(messages, 'complete').prompt,
+      messages[1].content,
+    );
     return 'review\nmore';
   };
   assert.equal(await suggest(null, request, settings, local, remote), 'review');
@@ -118,9 +118,10 @@ test('project completion includes only matching saved notes and excludes the ope
   const request = { projectId: 'p', noteId: '1', prefix: 'Launch ', suffix: '' };
   const settings = { engine: 'api', scope: 'project' };
   const remote = async (messages) => {
-    assert.deepEqual(JSON.parse(messages[1].content).notes, [
-      { title: 'Launch plan', text: 'May 12' },
-    ]);
+    assert.equal(
+      messages[1].content,
+      'Reference only:\nLaunch plan\nMay 12\n\nText with one gap:\nLaunch <FILL>',
+    );
     return 'May 12';
   };
   assert.equal(await suggest(library, request, settings, null, remote), 'May 12');
@@ -262,4 +263,33 @@ test('language instructions apply to chat, edits and both completion engines', a
     assert.match(messages[0].content, /language of the sentence at the cursor/);
     return 'weiter';
   });
+});
+
+test('inline generation returns just the gap or nothing for echoed notes', async () => {
+  const { suggest } = require('./ai');
+  for (const engine of ['apple', 'api']) {
+    for (const [prefix, suffix, output, expected] of [
+      ['Das ist wirklich ', '', 'Das ist wirklich. # Another document\\n\\nPrivate text', ''],
+      ['Das ist wirklich', '', 'Das ist wirklich', ''],
+      ['Das ist wirklich ', '', 'Das ist wirklich.', ''],
+      ['Vorher.\nDas ist wirklich ', '', 'das ist wirklich schön.', 'schön.'],
+      ['Vorher.\nDas ist wirklich', '', 'ist wirklich schön.', ' schön.'],
+      ['Wir prüfen ', ' morgen.', 'Wir prüfen den Plan morgen.', 'den Plan'],
+      ['Wir prüfen ', ' morgen.', 'den Plan morgen', 'den Plan'],
+      ['Wir sehen ', ' an', 'den Plan', 'den Plan'],
+      ['Wir prüfen ', '.', 'den Plan.', 'den Plan'],
+      ['Das ist wun', '', 'wunderbar', 'derbar'],
+      ['Das ist ', '', 'schön\\n\\nWeitere Notizen', ''],
+      ['Das ist ', '', 'schön. # Another note', ''],
+      ['Das ist ', '', '{"prefix":"Das ist "}', ''],
+      ['Das ist ', '', 'a'.repeat(160), ''],
+    ]) {
+      const generate = async () => output;
+      assert.equal(
+        await suggest(null, { prefix, suffix }, { engine, scope: 'note' }, generate, generate),
+        expected,
+        engine + ' ' + output,
+      );
+    }
+  }
 });

@@ -30,6 +30,8 @@ async function available(app) {
 // Each helper invocation starts a new session. Keep the latest question and its
 // note evidence together and pass prior exchanges as context, never instructions.
 function payload(messages, mode) {
+  if (mode === 'complete')
+    return { instructions: messages[0].content, prompt: messages[1].content, inline: true };
   const input = JSON.parse(messages.at(-1).content);
   if (mode === 'ask') {
     input.history = [];
@@ -40,7 +42,7 @@ function payload(messages, mode) {
   return {
     instructions: messages[0].content,
     prompt: JSON.stringify(input),
-    inline: mode === 'complete',
+    inline: false,
   };
 }
 
