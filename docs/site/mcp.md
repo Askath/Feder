@@ -7,7 +7,54 @@ or review a plan in Feder while your agent updates it.
 **Connect only trusted clients.** The server can read and write every project in
 the selected library. Project IDs select records and do not limit permissions.
 
-## Connect an MCP client
+## Set up both with one prompt
+
+Open the repository where you want to use Feder in **Codex** or another local
+agent that supports stdio MCP servers and `SKILL.md` files. Run the agent on
+the computer that holds your library. Back up your library before upgrading
+Feder. In Feder, choose **File → Open Database Folder** to find the folder
+containing `notes.sqlite`.
+
+Paste this prompt into the agent. You can provide the paths when it asks.
+
+```text
+Set up the Feder MCP server and all Feder agent skills for this repository.
+
+1. Ask for the path to my Feder source checkout, the folder containing
+   notes.sqlite and my preferred Feder project if you don't have them.
+   If I need a checkout, use https://github.com/Askath/Feder and choose
+   a version matching my desktop app. Keep it outside this repository.
+2. Check for Node.js 24, pnpm, mcp/server.mts and the existing database.
+   Run pnpm install --frozen-lockfile in the Feder checkout. Never create
+   a new database or copy my notes into the working repository.
+3. Inspect this agent's existing MCP settings. Register a local stdio
+   server named feder with the absolute Node executable and two separate
+   arguments, the absolute path to mcp/server.mts and the absolute library
+   folder. In Codex use codex mcp add feder -- followed by the executable
+   and both arguments. For another harness use its native MCP settings.
+   Keep personal paths out of version control. Reuse matching settings.
+4. Install the feder-* and fill-out-template directories from Feder's
+   .agents/skills into this repository's .agents/skills for Codex or the
+   equivalent skills directory for this harness. Include supporting files.
+   Preserve unrelated settings and ask before replacing customized files.
+5. Check the server registration and all ten SKILL.md files. If a restart
+   is needed, tell me how to continue in a new session. Once connected,
+   call list_projects, match my chosen project and record its short ID
+   in AGENTS.md or the harness equivalent, preserving existing guidance.
+   Report what changed and any checks still pending. Do not edit notes.
+```
+
+If you need to restart, open the same repository in a fresh session and send
+this verification prompt.
+
+```text
+Finish Feder setup. Verify that the Feder skills are available, call
+list_projects and confirm which short project ID belongs in this repository's
+agent instructions. Save that setting if missing. Use feder-library to
+summarize the selected project's folders and tags without changing notes.
+```
+
+## Manual setup
 
 Back up your library before upgrading. The first time you open it with the new
 version, Feder adds short IDs to saved notes. Imported source files stay unchanged.
@@ -16,10 +63,17 @@ version, Feder adds short IDs to saved notes. Imported source files stay unchang
 2. With Node.js 24 and pnpm installed, run `pnpm install --frozen-lockfile` from the Feder repository root.
 3. Launch Feder and choose **File → Open Database Folder**. Copy the path of the folder containing `notes.sqlite`.
 
-Add this stdio entry to your client's MCP configuration, replacing both absolute
-paths. The client starts the server. You can also run the same command directly
-with `node /path/to/Feder/mcp/server.mts "/path/to/library"` (it waits for MCP
-messages on stdin).
+For Codex CLI, replace both paths and run these commands. The server
+registration is user-wide. Install the [agent skills](#feder-agent-skills)
+separately in each working repository.
+
+```sh
+codex mcp add feder -- "$(command -v node)" "/path/to/Feder/mcp/server.mts" "/path/to/library"
+codex mcp get feder
+```
+
+For clients that use `mcpServers` JSON, add the following entry to the existing
+configuration instead. The client starts the server. Replace both absolute paths.
 
 ```json
 {
@@ -56,7 +110,7 @@ against a temporary library.
 
 ## Feder agent skills
 
-[Connect the MCP server](#connect-an-mcp-client) and set your default project ID
+[Connect the MCP server](#manual-setup) and set your default project ID
 in the target repository's `AGENTS.md`. The Feder repository includes the skills under
 `.agents/skills`. To install the set in another Codex repository, run the following
 from that repository's root. Replace the source path and review any local
