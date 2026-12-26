@@ -13,6 +13,7 @@ describe('slash commands', () => {
     expect(options('/head')?.options.map((item) => item.label)).toContain('Heading 2');
     expect(options('/todo')?.options.map((item) => item.label)).toContain('Task List');
     expect(options('/yaml')?.options.map((item) => item.label)).toContain('Front Matter');
+    expect(options('/template')?.options.map((item) => item.label)).toContain('Add template');
   });
   it('ignores paths, ordinary text and fenced code', () => {
     expect(options('path/to')).toBeNull();

@@ -69,6 +69,7 @@ export class App implements AfterViewInit {
   private readonly importDialog = viewChild.required(ImportDialog);
   private readonly settingsDialog = viewChild.required(SettingsDialog);
   private readonly openNoteDialog = viewChild<OpenNoteDialog>('quickOpen');
+  private templateRange?: { from: number; to: number };
   private initialSearch = '';
   private readonly openRequested = signal(false);
   private readonly showWhenReady = effect(() => {
@@ -221,6 +222,11 @@ export class App implements AfterViewInit {
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) this.requestSave();
+      return;
+    }
+    if (key === 't' && event.target instanceof Element && event.target.closest('.cm-content')) {
+      event.preventDefault();
+      if (!event.repeat) this.showTemplates();
       return;
     }
     if (['k', 'n', ','].includes(key) && !event.repeat && !this.busy) {
@@ -418,9 +424,8 @@ export class App implements AfterViewInit {
         this.toggleFavorite('pins');
         break;
       case 'template':
-        this.viewMode.set('split');
-        this.editor()?.insertTemplate();
-        break;
+        this.showTemplates();
+        return;
       case 'favorite':
         this.toggleFavorite();
         break;
@@ -453,6 +458,18 @@ export class App implements AfterViewInit {
     }
     void this.offerFileRequest();
   }
+  protected showTemplates(range?: { from: number; to: number }): void {
+    if (this.busy) return;
+    this.templateRange = range;
+    void this.openNoteDialog()?.showTemplates();
+  }
+
+  protected applyTemplate(body: string): void {
+    if (this.viewMode() === 'preview') this.viewMode.set('split');
+    this.editor()?.insertTemplate(body, this.templateRange);
+    void this.offerFileRequest();
+  }
+
   protected showOpenNote(initial = ''): void {
     if (!this.library.projectId() || this.native.deferOpen() || this.busy) return;
     this.initialSearch = initial;

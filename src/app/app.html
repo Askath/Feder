@@ -163,6 +163,7 @@
       [preferences]="settings.current()"
       [(viewMode)]="viewMode"
       (edited)="session.edit()"
+      (templateRequested)="showTemplates($event)"
     />
   </div>
   <app-footer
@@ -207,6 +208,7 @@
   <app-open-note-dialog
     #quickOpen
     [hasNote]="!!session.id()"
+    (templateSelected)="applyTemplate($event)"
     (commandSelected)="runCommand($event)"
     [projectId]="library.projectId()"
     [explorer]="library.explorer()"

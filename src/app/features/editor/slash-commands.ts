@@ -1,5 +1,6 @@
 import {
   type IconDefinition,
+  faFileLines,
   faParagraph,
   faMinus,
   faSliders,
@@ -62,6 +63,14 @@ const commands: Command[] = [
     insert: '---\n\n---\n',
     cursor: 4,
     icon: faSliders,
+  },
+  {
+    label: 'Add template',
+    section: 'BASIC BLOCKS',
+    keywords: 'template insert',
+    insert: '',
+    cursor: 0,
+    icon: faFileLines,
   },
   ...Array.from({ length: 6 }, (_, index) => ({
     label: `Heading ${String(index + 1)}`,
@@ -143,7 +152,12 @@ function score(query: string, command: Command): number {
   return total;
 }
 
-export function slashCompletion(context: CompletionContext): CompletionResult | null {
+type RequestTemplate = (from: number, to: number) => void;
+
+export function slashCompletion(
+  context: CompletionContext,
+  requestTemplate?: RequestTemplate,
+): CompletionResult | null {
   const line = context.state.doc.lineAt(context.pos);
   const prefix = context.state.sliceDoc(line.from, context.pos);
   const match = /^\s*\/([\w ]*)$/.exec(prefix);
@@ -171,6 +185,10 @@ export function slashCompletion(context: CompletionContext): CompletionResult | 
       rank: ['BASIC BLOCKS', 'HEADINGS', 'LISTS', 'FORMATTING'].indexOf(command.section),
     },
     apply(view, _completion, from, to) {
+      if (command.label === 'Add template') {
+        requestTemplate?.(from, to);
+        return;
+      }
       if (command.label === 'Front Matter' && from > 0) {
         view.dispatch({
           changes: [
@@ -273,9 +291,9 @@ const searchPlaceholder = ViewPlugin.fromClass(
   { decorations: (plugin) => plugin.decorations },
 );
 
-export const slashCommands = [
+export const slashCommands = (requestTemplate: RequestTemplate) => [
   autocompletion({
-    override: [slashCompletion],
+    override: [(context) => slashCompletion(context, requestTemplate)],
     activateOnTypingDelay: 0,
     selectOnOpen: true,
     icons: false,

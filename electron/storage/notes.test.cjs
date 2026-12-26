@@ -487,3 +487,41 @@ test('renames in place and preserves the folder, tags and Markdown after restart
   assert.equal(search.get('Oldtitle'), undefined);
   assert.equal(search.get('Newtitle').note_id, note.id);
 });
+
+test('global templates survive upgrades and recheck front matter on read', (t) => {
+  const root = directory(t);
+  let library = openLibrary(root);
+  const work = library.createProject('Work').id;
+  const markdown = '---\r\ntemplate: yes\r\nid: source\r\nprojectId: work\r\n---\r\n# Plan';
+  const saved = library.saveNote({ projectId: work, title: 'Plan', markdown });
+  const imported = library.importNote('default', 'Agenda', '---\ntemplate: yes\n---\nDiscuss');
+  for (const text of [
+    'Body\ntemplate: yes',
+    '---\ntemplate: no\n---',
+    '---\ntemplate: yes\nx: [\n---',
+  ]) {
+    const ordinary = library.importNote(work, 'Private', text);
+    assert.throws(() => library.readTemplate(ordinary.id));
+  }
+  const expected = [
+    { id: imported.id, title: 'Agenda', project: 'Default project' },
+    { id: saved.id, title: 'Plan', project: 'Work' },
+  ];
+  assert.deepEqual(library.listTemplates(), expected);
+  library.close();
+  const db = new DatabaseSync(join(root, 'notes.sqlite'));
+  db.exec("DROP TABLE note_templates; DELETE FROM settings WHERE key = 'templates-v1'");
+  library = openLibrary(root);
+  t.after(() => {
+    db.close();
+    library.close();
+  });
+  assert.deepEqual(library.listTemplates(), expected);
+  assert.equal(library.readTemplate(saved.id), '# Plan');
+  assert.equal(library.readNote(work, saved.id).markdown, markdown);
+  library.saveNote({ projectId: work, noteId: saved.id, expectedRevision: 1, markdown: 'Private' });
+  assert.deepEqual(library.listTemplates(), expected.slice(0, 1));
+  assert.throws(() => library.readTemplate(saved.id));
+  db.prepare("UPDATE notes SET markdown = 'Private' WHERE id = ?").run(imported.id);
+  assert.throws(() => library.readTemplate(imported.id));
+});

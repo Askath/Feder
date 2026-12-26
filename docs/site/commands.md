@@ -20,8 +20,32 @@ Clicking a result also runs it. Press **Esc** to leave without running anything.
 | `> side`           | Choose **Side-by-side view** to bring the editor and preview together. |
 | `> folder`         | Create a folder or move a saved note.                                  |
 | `> theme`          | Switch between light and dark mode.                                    |
-| `> template`       | Insert meeting notes with sections for discussion and next steps.      |
-
-The meeting template replaces selected text. Place the cursor where you want the template first, or press **⌘Z** to undo the insertion.
+| `> template`       | Choose a saved template from any project.                              |
 
 Remove the leading `>` to [search saved notes](search.md). To insert a Markdown block while writing, type `/` at the start of an empty line in the [editor](markdown.md).
+
+## Reuse a note as a template
+
+Start a note with this YAML front matter and save it with a descriptive title.
+
+```markdown
+---
+template: yes
+---
+
+## Discussion
+
+- Agenda item
+
+## Next steps
+
+- [ ] Follow up
+```
+
+Anyone using this library can find the template from every project. Remove the marker and save to stop sharing it across projects.
+
+In the editor, press **⌘T** (**Ctrl+T** on Windows or Linux), type `/template` at the start of a line and choose **Add template**, or run `> template`. Search by title or project. Use **↑** and **↓** to choose, then press **Return**.
+
+![Add template picker showing the Agenda template from the Planning project](/assets/guide/templates.png)
+
+Feder inserts the body without the YAML front matter. It replaces the selection or slash command and leaves the source note unchanged. Press **Esc** to cancel or **⌘Z** to undo.

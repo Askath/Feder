@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     };
   },
   getExplorer: (projectId) => ipcRenderer.invoke('get-explorer', projectId),
+  listTemplates: () => ipcRenderer.invoke('list-templates'),
+  readTemplate: (id) => ipcRenderer.invoke('read-template', id),
   searchNoteBodies: (request) => ipcRenderer.invoke('search-note-bodies', request),
   createFolder: (projectId, name, parentId) =>
     ipcRenderer.invoke('create-folder', projectId, name, parentId),

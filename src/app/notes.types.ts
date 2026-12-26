@@ -52,6 +52,12 @@ export type SaveNote = { projectId: string } & (
   | ({ noteId: string; expectedRevision: number } & ({ markdown: string } | { title: string }))
 );
 
+export interface TemplateSummary {
+  id: string;
+  title: string;
+  project: string;
+}
+
 export interface NoteLibrary {
   getProjects: () => Promise<{
     projects: Project[];
@@ -61,6 +67,8 @@ export interface NoteLibrary {
   createProject: (name: string) => Promise<Project>;
   openProject: (projectId: string) => Promise<Explorer>;
   getExplorer: (projectId: string) => Promise<Explorer>;
+  listTemplates: () => Promise<TemplateSummary[]>;
+  readTemplate: (id: string) => Promise<string>;
   searchNoteBodies: (request: { projectId: string; query: string }) => Promise<BodyMatch[]>;
   createFolder: (projectId: string, name: string, parentId: string | null) => Promise<Folder>;
   moveNote: (projectId: string, noteId: string, folderId: string | null) => Promise<void>;

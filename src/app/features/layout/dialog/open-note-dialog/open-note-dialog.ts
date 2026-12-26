@@ -20,7 +20,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import type { Explorer, BodyMatch } from '../../../../notes.types';
+import type { Explorer, BodyMatch, TemplateSummary, NoteLibrary } from '../../../../notes.types';
 import { Dialog } from '../dialog';
 import { rankNotes } from '../../../notes/note-search';
 
@@ -32,13 +32,17 @@ import { rankNotes } from '../../../notes/note-search';
 export class OpenNoteDialog {
   readonly commandSelected = output<string>();
   readonly hasNote = input(false);
-  protected readonly commanding = computed(() => this.query().trimStart().startsWith('>'));
+  readonly templateSelected = output<string>();
+  protected readonly templates = signal<TemplateSummary[] | null>(null);
+  protected readonly commanding = computed(
+    () => !this.templates() && this.query().trimStart().startsWith('>'),
+  );
   private readonly commands = [
     ['new', 'Create note', 'Ctrl / ⌘ N'],
     ['save', 'Save note', 'Ctrl / ⌘ S'],
     ['move', 'Move note to folder', ''],
     ['pin', 'Toggle pinned note', ''],
-    ['template', 'Insert meeting notes template', ''],
+    ['template', 'Add template', 'Ctrl / ⌘ T'],
     ['favorite', 'Toggle favorite', ''],
     ['split', 'Side-by-side view', ''],
     ['preview', 'Preview only', ''],
@@ -109,8 +113,15 @@ export class OpenNoteDialog {
   protected readonly paths = computed(() => folderPaths(groupFolders(this.explorer().folders)));
 
   protected readonly results = computed<
-    { id: string; title: string; notebookId: string; shortcut?: string }[]
+    { id: string; title: string; notebookId?: string; shortcut?: string; project?: string }[]
   >(() => {
+    const templates = this.templates();
+    if (templates) {
+      const query = this.query().trim().toLowerCase();
+      return templates.filter(({ title, project }) =>
+        (title + ' ' + project).toLowerCase().includes(query),
+      );
+    }
     if (!this.commanding()) return rankNotes(this.notes(), this.hits(), this.query());
     const words = this.query().trimStart().slice(1).trim().toLowerCase().split(/\s+/);
     return this.commands.filter(
@@ -124,6 +135,36 @@ export class OpenNoteDialog {
     return this.dialog().open;
   }
 
+  async showTemplates(): Promise<void> {
+    this.stopSearch();
+    this.templates.set([]);
+    this.show();
+    await this.loadTemplateData(
+      (library) => library.listTemplates(),
+      (templates) => {
+        this.templates.set(templates);
+      },
+    );
+  }
+
+  private async loadTemplateData<T>(
+    load: (library: NoteLibrary) => Promise<T>,
+    apply: (data: T) => void,
+  ): Promise<void> {
+    const generation = this.generation;
+    this.failed.set(false);
+    this.pending.set(true);
+    try {
+      if (!this.library) throw new Error('Library unavailable');
+      const data = await load(this.library);
+      if (generation === this.generation) apply(data);
+    } catch {
+      if (generation === this.generation) this.failed.set(true);
+    } finally {
+      if (generation === this.generation) this.pending.set(false);
+    }
+  }
+
   show(initial = ''): void {
     this.updateQuery(initial);
     this.dialog().show();
@@ -132,12 +173,13 @@ export class OpenNoteDialog {
   }
 
   protected updateQuery(query: string): void {
-    this.stopSearch();
-    this.failed.set(false);
-    this.hits.set([]);
     if (this.viewport()?.measureScrollOffset()) this.viewport()?.scrollToIndex(0);
     this.query.set(query);
     this.requestedIndex.set(0);
+    if (this.templates()) return;
+    this.stopSearch();
+    this.failed.set(false);
+    this.hits.set([]);
     const projectId = this.projectId();
     if (this.commanding()) return;
     const text = parseTagQuery(query).text;
@@ -162,7 +204,19 @@ export class OpenNoteDialog {
     }, 75);
   }
 
-  protected choose(id: string): void {
+  protected async choose(id: string): Promise<void> {
+    if (this.templates()) {
+      if (this.pending()) return;
+      await this.loadTemplateData(
+        (library) => library.readTemplate(id),
+        (body) => {
+          this.dialog().close();
+          this.templates.set(null);
+          this.templateSelected.emit(body);
+        },
+      );
+      return;
+    }
     this.stopSearch();
     this.dialog().close();
     if (this.commanding()) this.commandSelected.emit(id);
@@ -172,6 +226,7 @@ export class OpenNoteDialog {
   protected cancel(): void {
     this.stopSearch();
     this.dialog().close();
+    this.templates.set(null);
     this.canceled.emit();
   }
 
@@ -184,7 +239,7 @@ export class OpenNoteDialog {
 
     if (event.key === 'Enter' && results[index]) {
       event.preventDefault();
-      this.choose(results[index].id);
+      void this.choose(results[index].id);
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       const direction = event.key === 'ArrowDown' ? 1 : -1;
