@@ -154,3 +154,38 @@ test('distinguishes hovered, selected and focused Settings pages in both themes'
     if (theme === 'dark') await window.getByRole('button', { name: 'Dark mode' }).click();
   }
 });
+
+test('imports a GitHub theme into the draft and saves an offline copy', async ({
+  window,
+}, info) => {
+  const raw = 'https://raw.githubusercontent.com/owner/repo/main/theme.css';
+  const css = '.sidebar { letter-spacing: 2px; }';
+  let requests = 0;
+  await window.route(raw, async (route) => {
+    requests++;
+    await route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      contentType: 'text/plain',
+      body: requests === 1 ? '@import "remote.css";' : css,
+    });
+  });
+  const { dialog } = await openSettings(window);
+  await dialog.getByRole('button', { name: 'Custom CSS' }).click();
+  const draft = dialog.getByLabel('Workspace stylesheet');
+  await draft.fill('.preview { color: red; }');
+  const link = dialog.getByLabel('GitHub Raw URL');
+  await link.fill(raw);
+  await link.press('Enter');
+  await expect(dialog.getByRole('alert')).toContainText('plain CSS');
+  await expect(draft).toHaveValue('.preview { color: red; }');
+  await dialog.getByRole('button', { name: 'Load URL' }).click();
+  await expect(draft).toHaveValue(css);
+  await expect(window.locator('.sidebar')).not.toHaveCSS('letter-spacing', '2px');
+  await expectNoAccessibilityViolations(window);
+  await dialog.screenshot({ path: info.outputPath('github-css.png') });
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(window.locator('.sidebar')).toHaveCSS('letter-spacing', '2px');
+  await window.reload();
+  await expect(window.locator('.sidebar')).toHaveCSS('letter-spacing', '2px');
+  expect(requests).toBe(2);
+});

@@ -1,0 +1,98 @@
+/* Firefly — a Monokai-inspired palette for Feder.
+   Each pair follows the app's light and dark modes. */
+.navigation-pane,
+main {
+  --canvas: light-dark(#fffdf5, #272822);
+  --sidebar: light-dark(#f2f1e7, #1d1e19);
+  --panel: light-dark(#faf8ef, #22231e);
+  --surface: light-dark(#ffffff, #34352e);
+  --ink: light-dark(#272822, #f8f8f2);
+  --body-text: light-dark(#414238, #e8e8de);
+  --muted: light-dark(#606153, #b5b6a5);
+  --accent: light-dark(#446600, #a6e22e);
+  --on-accent: light-dark(#ffffff, #1d1e19);
+  --link: light-dark(#006779, #66d9ef);
+  --line: light-dark(#d5d5c6, #48493e);
+  --danger: light-dark(#af144c, #ff739e);
+  --syntax-keyword: light-dark(#b30e53, #ff6196);
+  --syntax-string: light-dark(#805900, #e6db74);
+  --syntax-number: light-dark(#6937b0, #bd99ff);
+  --wash: color-mix(in srgb, var(--accent) 12%, transparent);
+  --hover: color-mix(in srgb, var(--ink) 7%, transparent);
+  --edge: 1px solid var(--line);
+
+  /* Tag colors also supply the dots in the sidebar. */
+  --tag-rose-text: var(--syntax-keyword);
+  --tag-amber-text: var(--syntax-string);
+  --tag-teal-text: var(--accent);
+  --tag-blue-text: var(--link);
+  --tag-violet-text: var(--syntax-number);
+  --tag-orange-text: light-dark(#994800, #fd971f);
+  --tag-rose-fill: light-dark(#ffe5ee, #492637);
+  --tag-amber-fill: light-dark(#fff2c2, #403b23);
+  --tag-teal-fill: light-dark(#edf7d4, #303d20);
+  --tag-blue-fill: light-dark(#dcf6fc, #203b42);
+  --tag-violet-fill: light-dark(#f1eaff, #382d4c);
+  --tag-orange-fill: light-dark(#ffecd9, #442e1c);
+  --tag-rose-border: light-dark(#d88aa9, #a64b71);
+  --tag-amber-border: light-dark(#c1a356, #928744);
+  --tag-teal-border: light-dark(#90ae53, #688f2d);
+  --tag-blue-border: light-dark(#68acbb, #44899a);
+  --tag-violet-border: light-dark(#ae8fd8, #8160b4);
+  --tag-orange-border: light-dark(#d29455, #a86224);
+
+  background-color: var(--canvas);
+  color: var(--ink);
+}
+
+.sidebar button[aria-pressed='true'],
+.note-entry[aria-current='true'] {
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+app-tag-pill {
+  border-color: var(--pill-border);
+  border-radius: 999px;
+}
+
+.note-header h2,
+.preview h1 {
+  color: var(--syntax-string);
+  letter-spacing: -0.025em;
+}
+
+.preview h2,
+.source .cm-activeLineGutter {
+  color: var(--accent);
+}
+
+.preview h3,
+.preview :not(pre) > code {
+  color: var(--tag-orange-text);
+}
+
+.preview blockquote {
+  border-left: 3px solid var(--link);
+  background: color-mix(in srgb, var(--link) 7%, transparent);
+  padding: 0.6em 1em;
+}
+
+.preview pre,
+.preview th,
+app-footer footer {
+  background: var(--sidebar);
+}
+
+.preview pre {
+  border: var(--edge);
+  border-radius: 8px;
+}
+
+.source .cm-activeLine,
+.source .cm-activeLineGutter {
+  background-color: var(--wash);
+}
+
+.source .cm-cursor {
+  border-left-color: var(--syntax-keyword);
+}

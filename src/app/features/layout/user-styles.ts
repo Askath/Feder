@@ -6,7 +6,46 @@ export const cssExample =
   '.preview h1 { color: var(--accent); }\n.source .cm-content { line-height: 1.8; }';
 const invalid = 'Use plain CSS rules with no imports, nesting, escapes or external resources.';
 
-// Only user-selected local styles are accepted. Note content never enters this parser.
+export async function fetchGitHubCSS(value: string, signal: AbortSignal): Promise<string> {
+  const url = URL.parse(value);
+  if (
+    url?.protocol !== 'https:' ||
+    url.host !== 'raw.githubusercontent.com' ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.pathname.split('/').filter(Boolean).length < 4
+  ) {
+    throw new Error(
+      'Enter a public GitHub Raw URL starting with https://raw.githubusercontent.com/.',
+    );
+  }
+
+  const response = await fetch(url.href, {
+    credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+  });
+  if (!response.ok || !response.body) throw new Error('Could not load the GitHub file.');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let css = '';
+  for (;;) {
+    const { done, value: chunk } = await reader.read();
+    if (done) return css + decoder.decode();
+    bytes += chunk.byteLength;
+    if (bytes > 100000) {
+      await reader.cancel();
+      throw new Error('Choose a stylesheet up to 100 KB.');
+    }
+    css += decoder.decode(chunk, { stream: true });
+  }
+}
+
+// Only user-selected styles are accepted. Note content never enters this parser.
 export function compileStyles(text: string): CSSStyleSheet {
   if (text.length > 100000) throw new Error('Choose a stylesheet under 100,000 characters.');
   const source = text.replace(/\\?\/\*[\s\S]*?\*\//g, '');

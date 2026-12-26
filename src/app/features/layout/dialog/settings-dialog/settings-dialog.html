@@ -1,4 +1,4 @@
-<app-dialog labelledBy="settings-title" [cancelable]="!saving()" (canceled)="dismissed.emit()">
+<app-dialog labelledBy="settings-title" [cancelable]="!saving()" (canceled)="cancel()">
   <form (submit)="save($event)">
     <h2 id="settings-title" class="text-lg font-semibold">Settings</h2>
     <div role="group" aria-label="Settings pages" class="mt-3 flex gap-2 border-b border-line pb-2">
@@ -89,11 +89,34 @@
       } @else if (page() === 'css') {
         <h3 id="settings-page-title" class="font-semibold">Custom CSS</h3>
         <p class="my-2 text-sm text-muted">
-          Use trusted local styles. Recover through View → Disable Custom CSS.
+          Only load styles you trust. Recover through View → Disable Custom CSS.
         </p>
+        <label for="github-css" class="block text-sm font-medium">GitHub Raw URL</label>
+        <div class="mt-1 mb-3 flex gap-2">
+          <input
+            #url
+            id="github-css"
+            inputmode="url"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="https://raw.githubusercontent.com/…"
+            class="min-w-0 flex-1 rounded border border-line px-2 text-sm"
+            [disabled]="!!importing() || saving()"
+            (keydown.enter)="$event.preventDefault(); loadURL(url.value)"
+          />
+          <button
+            type="button"
+            class="rounded border border-line p-2"
+            [disabled]="!!importing() || saving()"
+            (click)="loadURL(url.value)"
+          >
+            {{ importing() ? 'Loading…' : 'Load URL' }}
+          </button>
+        </div>
         <label class="flex gap-2 items-center"
           ><input
             #active
+            [disabled]="!!importing()"
             type="checkbox"
             [checked]="enabled()"
             (change)="enabled.set(active.checked)"
@@ -101,6 +124,7 @@
         >
         <textarea
           #css
+          [readonly]="!!importing()"
           aria-label="Workspace stylesheet"
           spellcheck="false"
           class="my-3 w-full p-3 font-mono text-sm"
@@ -111,7 +135,12 @@
         ></textarea>
         <div class="flex gap-2 flex-wrap">
           <input hidden #file type="file" accept=".css" (change)="loadCSS(file)" />
-          <button type="button" class="rounded border border-line p-2" (click)="file.click()">
+          <button
+            type="button"
+            class="rounded border border-line p-2"
+            [disabled]="!!importing()"
+            (click)="file.click()"
+          >
             Load CSS
           </button>
           <button
@@ -122,7 +151,12 @@
           >
             Save a copy
           </button>
-          <button type="button" class="rounded border border-line p-2" (click)="disable()">
+          <button
+            type="button"
+            class="rounded border border-line p-2"
+            [disabled]="!!importing()"
+            (click)="disable()"
+          >
             Disable
           </button>
         </div>
@@ -173,7 +207,7 @@
       </button>
       <button
         type="submit"
-        [disabled]="saving() || !validSize()"
+        [disabled]="saving() || !!importing() || !validSize()"
         class="rounded bg-accent px-3 py-1.5 text-on-accent focus-visible:outline-2 disabled:bg-surface"
       >
         Save

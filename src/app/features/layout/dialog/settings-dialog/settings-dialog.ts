@@ -1,4 +1,4 @@
-import { cssExample, compileStyles, UserStyles } from '../../user-styles';
+import { cssExample, compileStyles, fetchGitHubCSS, UserStyles } from '../../user-styles';
 import { ELECTRON_API } from '../../../../electron-api';
 import { themes } from '../../../../themes/themes';
 import { Component, inject, computed, ElementRef, output, signal, viewChild } from '@angular/core';
@@ -41,6 +41,32 @@ export class SettingsDialog {
     [',', 'Settings'],
     ['P', 'Side-by-side view'],
   ];
+  protected readonly importing = signal<AbortController | null>(null);
+
+  protected async loadURL(value: string): Promise<void> {
+    if (this.importing() || this.saving()) return;
+    const controller = new AbortController();
+    this.importing.set(controller);
+    this.error.set('');
+    try {
+      const css = await fetchGitHubCSS(value, controller.signal);
+      if (controller.signal.aborted) return;
+      compileStyles(css);
+      this.draft.set(css);
+      this.enabled.set(true);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        this.error.set(
+          error instanceof Error && error.name === 'Error'
+            ? error.message
+            : 'Could not load the stylesheet. Check the URL and your connection.',
+        );
+      }
+    } finally {
+      if (!controller.signal.aborted) this.importing.set(null);
+    }
+  }
+
   protected async loadCSS(input: HTMLInputElement): Promise<void> {
     const file = input.files?.[0];
     if (!file) return;
@@ -110,13 +136,15 @@ export class SettingsDialog {
   }
 
   protected cancel(): void {
+    this.importing()?.abort();
+    this.importing.set(null);
     this.dialog().close();
     this.dismissed.emit();
   }
 
   protected async save(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    if (this.saving() || !this.validSize()) return;
+    if (this.saving() || this.importing() || !this.validSize()) return;
     const preferences: EditorPreferences = {
       fontFamily: this.fontFamily() ? `local:${this.fontFamily()}` : 'default',
       fontSize: Number(this.fontSize()),
