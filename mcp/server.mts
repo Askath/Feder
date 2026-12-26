@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { createHash, randomUUID } from 'node:crypto';
 import { openLibrary } from '../electron/storage/notes.cjs';
 import { validateImage } from '../electron/storage/image-validation.cjs';
+import { withIdentity } from '../electron/storage/identity.cjs';
 import type { Note, NoteSummary } from '../src/app/notes.types.ts';
 
 const rawAllowed = process.env['FEDER_ALLOWED_PROJECTS'];
@@ -141,18 +142,6 @@ function registerTool<Input extends z.ZodRawShape, Output extends z.ZodRawShape 
     },
   );
 }
-function collectPage<T>(items: Iterable<T>, limit: number, offset: number): T[] {
-  const result: T[] = [];
-  for (const item of items) {
-    if (offset > 0) {
-      offset--;
-      continue;
-    }
-    result.push(item);
-    if (result.length === limit) break;
-  }
-  return result;
-}
 function summary(note: NoteSummary) {
   return {
     projectId: library.publicProjectId(note.projectId),
@@ -190,7 +179,7 @@ registerTool(
     outputSchema: { items: z.array(summarySchema) },
   },
   ({ projectId, limit, offset }) =>
-    response(collectPage(library.publicNotes(resolveProject(projectId)), limit, offset)),
+    response([...library.publicNotes(resolveProject(projectId), '', '', { limit, offset })]),
 );
 registerTool(
   'search_notes',
@@ -202,7 +191,7 @@ registerTool(
     inputSchema: { ...scope, query: z.string().trim().min(1), ...page },
   },
   ({ projectId, query, limit, offset }) =>
-    response(collectPage(library.publicNotes(resolveProject(projectId), query), limit, offset)),
+    response([...library.publicNotes(resolveProject(projectId), query, '', { limit, offset })]),
 );
 
 registerTool(
@@ -243,14 +232,23 @@ registerTool(
     }
     let skip = offset;
     for (const project of projects) {
-      for (const note of library.publicNotes(project, query, tag)) {
-        if (skip > 0) {
-          skip--;
+      // Count only when continuing across projects; do not generate excerpts
+      // for earlier pages or even open their Markdown bodies.
+      if (skip > 0) {
+        const count = library.countPublicNotes(project, query, tag);
+        if (skip >= count) {
+          skip -= count;
           continue;
         }
+      }
+      for (const note of library.publicNotes(project, query, tag, {
+        limit: limit - notes.length + 1,
+        offset: skip,
+      })) {
         if (notes.length === limit) return finish(offset + limit);
         notes.push(note);
       }
+      skip = 0;
     }
     return finish(null);
   },
@@ -470,6 +468,10 @@ registerTool(
         throw Error('AMBIGUOUS_MATCH: Expected a unique literal match');
       markdown = markdown.replace(patch.find, () => patch.replacement);
     }
+    // A targeted patch promises exactly the requested replacements. Reject
+    // candidates whose identity repair would modify other text or undo an edit.
+    if (withIdentity(markdown, projectId, noteId) !== markdown)
+      throw Error('INVALID_PATCH: Preserve the managed identity and valid front matter');
     return full(
       library.saveNote({
         projectId: project,

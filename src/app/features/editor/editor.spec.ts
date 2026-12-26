@@ -1,3 +1,4 @@
+import { isolateHistory, redo, undo, undoDepth } from '@codemirror/commands';
 import { applySavedMarkdown } from './saved-markdown';
 import { TestBed } from '@angular/core/testing';
 import { EditorView, keymap } from '@codemirror/view';
@@ -120,5 +121,76 @@ it('keeps selection and local undo history between disjoint remote edits', () =>
     .find((binding) => binding.key === 'Mod-z');
   expect(undo?.run?.(view)).toBe(true);
   expect(component.markdown).toBe('new before\nmy local line\nchanged after');
+  fixture.destroy();
+});
+
+it('drops overlapping undo history without changing the saved remote text or cursor', () => {
+  const fixture = TestBed.createComponent(Editor);
+  fixture.detectChanges();
+  const component = fixture.componentInstance;
+  const host = fixture.nativeElement as HTMLElement;
+  const element = host.querySelector<HTMLElement>('.cm-editor');
+  if (!element) throw Error('Editor element not found');
+  const view = EditorView.findFromDOM(element);
+  if (!view) throw Error('Editor not found');
+  component.load('line old end');
+  view.dispatch({ changes: { from: 5, to: 8, insert: 'local' }, userEvent: 'input.type' });
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  component.applySavedMarkdown('line remotely replaced end', applySavedMarkdown);
+  expect(view.state.selection.main.anchor).toBe(view.state.doc.length);
+  expect(undo(view)).toBe(false);
+  expect(component.markdown).toBe('line remotely replaced end');
+  view.dispatch({ changes: { from: 0, insert: 'new ' }, userEvent: 'input.type' });
+  expect(undo(view)).toBe(true);
+  expect(component.markdown).toBe('line remotely replaced end');
+  // The next overlapping update also resets history, not just the first one.
+  view.dispatch({ changes: { from: 5, to: 13, insert: 'local' }, userEvent: 'input.type' });
+  component.applySavedMarkdown('line changed replaced end', applySavedMarkdown);
+  expect(undoDepth(view.state)).toBe(0);
+  fixture.destroy();
+});
+
+it('drops overlapping redo history and retains disjoint redo history', () => {
+  const fixture = TestBed.createComponent(Editor);
+  fixture.detectChanges();
+  const component = fixture.componentInstance;
+  const host = fixture.nativeElement as HTMLElement;
+  const element = host.querySelector<HTMLElement>('.cm-editor');
+  if (!element) throw Error('Editor element not found');
+  const view = EditorView.findFromDOM(element);
+  if (!view) throw Error('Editor not found');
+  component.load('line old end');
+  view.dispatch({ changes: { from: 5, to: 8, insert: 'local' }, userEvent: 'input.type' });
+  expect(undo(view)).toBe(true);
+  component.applySavedMarkdown('prefix line old end', applySavedMarkdown);
+  expect(redo(view)).toBe(true);
+  expect(component.markdown).toBe('prefix line local end');
+  expect(undo(view)).toBe(true);
+  component.applySavedMarkdown('prefix line remote end', applySavedMarkdown);
+  expect(redo(view)).toBe(false);
+  expect(component.markdown).toBe('prefix line remote end');
+  fixture.destroy();
+});
+
+it('detects an overlapping older undo event behind a disjoint edit', () => {
+  const fixture = TestBed.createComponent(Editor);
+  fixture.detectChanges();
+  const component = fixture.componentInstance;
+  const host = fixture.nativeElement as HTMLElement;
+  const element = host.querySelector<HTMLElement>('.cm-editor');
+  if (!element) throw Error('Editor element not found');
+  const view = EditorView.findFromDOM(element);
+  if (!view) throw Error('Editor not found');
+  component.load('line old end');
+  view.dispatch({ changes: { from: 5, to: 8, insert: 'local' }, userEvent: 'input.type' });
+  view.dispatch({
+    changes: { from: 0, insert: 'prefix ' },
+    annotations: isolateHistory.of('full'),
+    userEvent: 'input.type',
+  });
+  expect(undoDepth(view.state)).toBe(2);
+  component.applySavedMarkdown('prefix line remote end', applySavedMarkdown);
+  expect(undo(view)).toBe(false);
+  expect(component.markdown).toBe('prefix line remote end');
   fixture.destroy();
 });

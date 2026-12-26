@@ -1,8 +1,10 @@
 const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
-const { readFile, stat } = require('node:fs/promises');
+const { open } = require('node:fs/promises');
+const { constants } = require('node:fs');
 const path = require('node:path');
 const { openLibrary, isMarkdown, readMarkdown } = require('../storage/notes.cjs');
 const { validateImage, MAX_IMAGE_BYTES } = require('../storage/image-validation.cjs');
+const { readBoundedFile } = require('../storage/bounded-file.cjs');
 const { peekImport, takeImport } = require('./markdown-import');
 
 const activeDialogs = new WeakMap();
@@ -136,9 +138,13 @@ function registerNoteHandlers() {
     });
     if (canceled) return null;
     const file = filePaths[0];
-    const info = await stat(file);
-    if (!info.isFile() || info.size > MAX_IMAGE_BYTES) throw new Error('Invalid image size');
-    const bytes = await readFile(file);
+    const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
+    let bytes;
+    try {
+      bytes = await readBoundedFile(handle, MAX_IMAGE_BYTES);
+    } finally {
+      await handle.close();
+    }
     const mime = validateImage(bytes);
     const id = await library.addImage(projectId, noteId, bytes, mime);
     return { id, name: path.parse(file).name };

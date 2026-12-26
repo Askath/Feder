@@ -18,6 +18,7 @@ import {
   input,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import type { Explorer, BodyMatch, TemplateSummary, NoteLibrary } from '../../../../notes.types';
@@ -79,6 +80,7 @@ export class OpenNoteDialog {
   );
   private timer?: ReturnType<typeof setTimeout>;
   private generation = 0;
+  private readingTemplate = false;
   private readonly hits = linkedSignal<BodyMatch[]>(() => {
     this.projectId();
     return [];
@@ -96,6 +98,17 @@ export class OpenNoteDialog {
       else if (top + this.rowHeight > offset + viewport.getViewportSize())
         viewport.scrollToOffset(top + this.rowHeight - viewport.getViewportSize());
     });
+    effect(() => {
+      this.explorer();
+      untracked(() => {
+        if (!this.open) return;
+        if (this.templates()) {
+          if (!this.readingTemplate) void this.refreshTemplates();
+        } else {
+          this.searchBodies(this.query(), false);
+        }
+      });
+    });
     inject(DestroyRef).onDestroy(() => {
       this.stopSearch();
     });
@@ -104,6 +117,7 @@ export class OpenNoteDialog {
   private stopSearch(): void {
     clearTimeout(this.timer);
     this.generation++;
+    this.readingTemplate = false;
     this.pending.set(false);
   }
 
@@ -140,6 +154,11 @@ export class OpenNoteDialog {
     this.stopSearch();
     this.templates.set([]);
     this.show();
+    await this.refreshTemplates();
+  }
+
+  private async refreshTemplates(): Promise<void> {
+    this.stopSearch();
     await this.loadTemplateData(
       (library) => library.listTemplates(),
       (templates) => {
@@ -178,9 +197,13 @@ export class OpenNoteDialog {
     this.query.set(query);
     this.requestedIndex.set(0);
     if (this.templates()) return;
+    this.searchBodies(query);
+  }
+
+  private searchBodies(query: string, clear = true): void {
     this.stopSearch();
     this.failed.set(false);
-    this.hits.set([]);
+    if (clear) this.hits.set([]);
     const projectId = this.projectId();
     if (this.commanding()) return;
     const text = parseTagQuery(query).text;
@@ -196,7 +219,10 @@ export class OpenNoteDialog {
             if (current()) this.hits.set(hits);
           },
           () => {
-            if (current()) this.failed.set(true);
+            if (current()) {
+              this.hits.set([]);
+              this.failed.set(true);
+            }
           },
         )
         .finally(() => {
@@ -208,6 +234,8 @@ export class OpenNoteDialog {
   protected async choose(id: string): Promise<void> {
     if (this.templates()) {
       if (this.pending()) return;
+      this.readingTemplate = true;
+      const generation = this.generation;
       await this.loadTemplateData(
         (library) => library.readTemplate(id),
         (body) => {
@@ -216,6 +244,7 @@ export class OpenNoteDialog {
           this.templateSelected.emit(body);
         },
       );
+      if (generation === this.generation) this.readingTemplate = false;
       return;
     }
     this.stopSearch();

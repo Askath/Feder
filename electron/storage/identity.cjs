@@ -29,8 +29,24 @@ function withIdentity(markdown, projectId, noteId) {
   const missing = [];
   const edits = [];
   const reserved = Object.keys(fields).map((key) => doc.get(key, true));
+  const isCanonical = (value, id) =>
+    isScalar(value) && value.value === id && (!value.tag || value.tag === 'tag:yaml.org,2002:str');
+  const changedNodes = reserved.filter(
+    (value, index) => !isCanonical(value, Object.values(fields)[index]),
+  );
+  if (!changedNodes.length) return markdown;
   // Alias values outside these managed keys must not change when an identity
   // is replaced. Preserve their original resolved values in place.
+  // Only edits of anchored identity values can affect unrelated custom YAML.
+  // Don't expand a potentially enormous alias graph just to insert or replace
+  // a standalone identity scalar.
+  let checkMetadata = false;
+  for (const value of changedNodes) {
+    if (!value) continue;
+    visit(value, (_, node) => {
+      if (node?.anchor) checkMetadata = true;
+    });
+  }
   let originalMetadata;
   function customMetadata(document) {
     const result = document.toJS();
@@ -40,14 +56,14 @@ function withIdentity(markdown, projectId, noteId) {
     return result ?? {};
   }
   try {
-    originalMetadata = customMetadata(doc);
+    if (checkMetadata) originalMetadata = customMetadata(doc);
   } catch {
     return prepend();
   }
   for (const [key, id] of Object.entries(fields)) {
     const value = doc.get(key, true);
     if (!value?.range) missing.push(key + ': ' + id);
-    else if (value.value !== id || (value.tag && value.tag !== 'tag:yaml.org,2002:str')) {
+    else if (!isCanonical(value, id)) {
       if (value.anchor) {
         let oldValue;
         try {
@@ -107,8 +123,8 @@ function withIdentity(markdown, projectId, noteId) {
     if (
       validated &&
       !validated.errors.length &&
-      Object.entries(fields).every(([key, id]) => validated.get(key) === id) &&
-      isDeepStrictEqual(originalMetadata, customMetadata(validated))
+      Object.entries(fields).every(([key, id]) => isCanonical(validated.get(key, true), id)) &&
+      (!checkMetadata || isDeepStrictEqual(originalMetadata, customMetadata(validated)))
     )
       return markdown;
   } catch {
@@ -148,7 +164,9 @@ function identities(db, generate = generateId) {
     for (const { id } of db.prepare('SELECT id FROM projects WHERE public_id IS NULL').all()) {
       db.prepare('UPDATE projects SET public_id=? WHERE id=?').run(allocate('projects'), id);
     }
-    const update = db.prepare('UPDATE notes SET public_id=?, markdown=? WHERE id=?');
+    const update = db.prepare(
+      'UPDATE notes SET public_id=?, markdown=?, revision=revision+? WHERE id=?',
+    );
     const changed = [];
     // A pre-versioned client can still overwrite Markdown even if both IDs
     // appear in body text. Validate real front matter, not arbitrary substrings.
@@ -162,7 +180,11 @@ function identities(db, generate = generateId) {
       const noteId = row.public_id ?? allocate('notes');
       const markdown = withIdentity(row.markdown, row.owner, noteId);
       if (row.public_id !== noteId || row.markdown !== markdown) {
-        update.run(noteId, markdown, row.id);
+        // Initial migration is not an edit. Repairing an already-addressable
+        // note, however, must invalidate clients holding its previous revision.
+        // Leave updated_at unchanged so repairs do not reorder the library.
+        const revisionDelta = row.public_id !== null && row.markdown !== markdown ? 1 : 0;
+        update.run(noteId, markdown, revisionDelta, row.id);
         changed.push(row.id);
       }
     }

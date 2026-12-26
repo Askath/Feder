@@ -222,6 +222,8 @@ test('refreshes clean notes and offers to recover dirty edits', async ({
     await expect(editor).toContainText('Local requirement');
     await expect(window.getByRole('heading', { name: 'Agent plan (copy)' })).toBeVisible();
     expect((await read()).markdown).toContain('Remote');
+    await expect(editor).not.toContainText('attachment/' + originalImage);
+    await expect(editor).not.toContainText('note_id: ' + ref.noteId);
     const copyMarkdown = await editor.innerText();
     const copyNoteId = /note_id: (n\w+)/.exec(copyMarkdown)?.[1];
     const copyImage = /attachment\/([a-f0-9-]+)/.exec(copyMarkdown)?.[1];
