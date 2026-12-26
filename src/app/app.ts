@@ -109,7 +109,7 @@ export class App implements AfterViewInit {
     const explorer = this.library.explorer();
     if (this.section() === 'templates')
       return { ...explorer, notes: this.templates.hasValue() ? this.templates.value() : [] };
-    if (this.section() === 'all')
+    if (this.section() === 'all' && this.sidebarOpen())
       return { ...explorer, notes: explorer.notes.filter((note) => !note.isTemplate) };
     return explorer;
   });

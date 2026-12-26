@@ -131,6 +131,11 @@ test('browses global templates separately and opens the source in its own projec
   await expect(button).toHaveAttribute('aria-pressed', 'true');
   await editorPage.library.getByRole('button', { name: 'All notes 0' }).click();
   await expect(explorer.locator('.note-entry')).toHaveCount(0);
+  await editorPage.sidebarToggle.click();
+  await explorer.getByRole('button', { name: 'Reports', exact: true }).click();
+  await expect(report).toBeVisible();
+  await editorPage.sidebarToggle.click();
+  await expect(report).toHaveCount(0);
   await editorPage.library.getByRole('button', { name: 'Reports 1' }).click();
   await expect(explorer.getByText('Weekly report')).toBeVisible();
   await editorPage.editor.fill('Ordinary note');
