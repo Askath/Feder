@@ -81,7 +81,21 @@
   />
   <header class="note-header">
     <div class="flex items-center gap-2">
-      <h2 class="truncate">{{ session.title() }}</h2>
+      <h2 class="min-w-0" [attr.aria-label]="session.title()">
+        @if (session.id()) {
+          <button
+            class="block max-w-full truncate hover:underline focus-visible:-outline-offset-2"
+            title="Rename note"
+            aria-label="Rename note {{ session.title() }}"
+            aria-haspopup="dialog"
+            (click)="requestRename()"
+          >
+            {{ session.title() }}
+          </button>
+        } @else {
+          {{ session.title() }}
+        }
+      </h2>
       <span class="flex-1"></span>
       @if (session.id()) {
         <button

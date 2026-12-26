@@ -49,18 +49,24 @@ export class NoteSession {
   async save(
     projectId: string | undefined,
     markdown: string,
-    title = '',
+    title?: string,
     copy = false,
   ): Promise<void> {
     if (!this.api || !projectId) throw new Error('Project not found');
     const version = this.editVersion;
     const note = copy ? undefined : this.active();
+    const rename = note && title !== undefined;
     const result = await this.api.saveNote(
       note
-        ? { projectId: note.projectId, markdown, noteId: note.id, expectedRevision: note.revision }
-        : { projectId, markdown, title },
+        ? {
+            projectId: note.projectId,
+            noteId: note.id,
+            expectedRevision: note.revision,
+            ...(rename ? { title } : { markdown }),
+          }
+        : { projectId, markdown, title: title ?? '' },
     );
     this.active.set(result);
-    this.modified.set(this.editVersion !== version);
+    if (!rename) this.modified.set(this.editVersion !== version);
   }
 }

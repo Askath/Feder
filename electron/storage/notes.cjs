@@ -468,24 +468,29 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
           return note;
         }
         requireProject(projectId);
+        const rename = title !== undefined;
         if (
           typeof noteId !== 'string' ||
-          typeof markdown !== 'string' ||
+          (rename
+            ? typeof title !== 'string' || !title.trim() || markdown !== undefined
+            : typeof markdown !== 'string') ||
           !Number.isSafeInteger(expectedRevision)
         ) {
           throw new Error('Invalid update');
         }
 
+        const column = rename ? 'title' : 'markdown';
+        const value = rename ? title.trim() : markdown;
         const note = db
           .prepare(
             `
-          UPDATE notes SET markdown = ?, revision = revision + 1,
-            updated_at = CASE WHEN markdown <> ? THEN MAX(updated_at + 1, ?) ELSE updated_at END
+          UPDATE notes SET ${column} = ?, revision = revision + 1,
+            updated_at = CASE WHEN ${column} <> ? THEN MAX(updated_at + 1, ?) ELSE updated_at END
           WHERE id = ? AND project_id = ? AND revision = ?
           RETURNING ${noteColumns}, markdown
         `,
           )
-          .get(markdown, markdown, Date.now(), noteId, projectId, expectedRevision);
+          .get(value, value, Date.now(), noteId, projectId, expectedRevision);
         if (!note) throw new Error('Note revision conflict');
         db.prepare('DELETE FROM notes_fts WHERE note_id = ?').run(note.id);
         indexNote(note);

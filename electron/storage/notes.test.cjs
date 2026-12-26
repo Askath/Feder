@@ -457,3 +457,33 @@ test('resets the library to the three original guides across restarts', (t) => {
     0,
   );
 });
+
+test('renames in place and preserves the folder, tags and Markdown after restart', (t) => {
+  const root = directory(t);
+  let library = openLibrary(root);
+  t.after(() => library.close());
+  const projectId = 'default';
+  const folder = library.createFolder(projectId, 'Drafts', null);
+  const markdown = '---\ntags: ideas\n---\n# Original body';
+  const note = library.saveNote({ projectId, title: 'Oldtitle', markdown });
+  library.moveNote(projectId, note.id, folder.id);
+  const update = { projectId, noteId: note.id, expectedRevision: note.revision };
+  assert.throws(() => library.saveNote({ ...update, title: '   ' }));
+  const renamed = library.saveNote({ ...update, title: '  Newtitle  ' });
+  assert.throws(() => library.saveNote({ ...update, title: 'Stale' }), /revision conflict/);
+  assert.ok(renamed.updatedAt > note.updatedAt);
+  library.close();
+  library = openLibrary(root);
+  assert.deepEqual(library.readNote(projectId, note.id), {
+    ...note,
+    notebookId: folder.id,
+    title: 'Newtitle',
+    updatedAt: renamed.updatedAt,
+    revision: note.revision + 1,
+  });
+  const db = new DatabaseSync(join(root, 'notes.sqlite'));
+  t.after(() => db.close());
+  const search = db.prepare('SELECT note_id FROM notes_fts WHERE notes_fts MATCH ?');
+  assert.equal(search.get('Oldtitle'), undefined);
+  assert.equal(search.get('Newtitle').note_id, note.id);
+});

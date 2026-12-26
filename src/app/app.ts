@@ -373,6 +373,12 @@ export class App implements AfterViewInit {
     if (discarded) await this.offerFileRequest();
   }
 
+  protected requestRename(): void {
+    if (this.busy || !this.session.id()) return;
+    this.error.set('');
+    this.saveDialog().show(this.session.title());
+  }
+
   protected requestSave(): void {
     if (this.busy) return;
     this.error.set('');

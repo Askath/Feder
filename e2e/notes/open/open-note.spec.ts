@@ -225,3 +225,53 @@ test('keeps arrow selection while waiting for body matches', async ({
   await search.press('Enter');
   await expect(window.getByRole('heading', { name: title, exact: true, level: 2 })).toBeVisible();
 });
+
+test('renames from the heading and restores the title in Recent and search', async ({
+  dataDir,
+}) => {
+  const launch = () => electron.launch({ args: ['.', `--user-data-dir=${dataDir}`] });
+  let app = await launch();
+  try {
+    let window = await app.firstWindow();
+    const page = new EditorPage(window);
+    await expect(page.project).toHaveText('Default project');
+    await page.editor.fill('Saved body');
+    await page.editor.press('ControlOrMeta+s');
+    await page.saveDialog.getByLabel('Note title').fill('Before rename');
+    await page.saveDialog.getByRole('button', { name: 'Save' }).click();
+    const heading = window.getByRole('heading', { name: 'Before rename', exact: true });
+    await heading.getByRole('button').click();
+    const dialog = window.getByRole('dialog', { name: 'Rename note' });
+    const input = dialog.getByLabel('Note title');
+    await expect(input).toHaveValue('Before rename');
+    await expectNoAccessibilityViolations(window);
+    await window.screenshot({ path: test.info().outputPath('rename.png') });
+    await input.fill('   ');
+    await input.press('Enter');
+    await expect(dialog).toBeVisible();
+    await input.press('Escape');
+    await heading.getByRole('button').click();
+    await expect(input).toHaveValue('Before rename');
+    await input.fill('  Revised title  ');
+    await input.press('Enter');
+    const explorer = window.getByRole('complementary', { name: 'Project explorer' });
+    await expect(explorer.getByRole('button', { name: 'Revised title' })).toBeVisible();
+    await app.close();
+
+    app = await launch();
+    window = await app.firstWindow();
+    await expect(window.getByRole('heading', { name: 'Revised title', level: 2 })).toBeVisible();
+    await expect(new EditorPage(window).editor).toContainText('Saved body');
+    await window.getByRole('button', { name: 'Recent', exact: true }).click();
+    await expect(
+      window
+        .getByRole('complementary', { name: 'Project explorer' })
+        .getByRole('button', { name: 'Revised title' }),
+    ).toBeVisible();
+    await openNoteMenu(app);
+    await window.getByRole('combobox').fill('Revised title');
+    await expect(window.getByRole('option', { name: /Revised title/ })).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
