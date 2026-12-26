@@ -1,4 +1,4 @@
-import { Component, ElementRef, output, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, output, viewChild } from '@angular/core';
 import { Dialog } from '../dialog';
 
 @Component({
@@ -8,7 +8,6 @@ import { Dialog } from '../dialog';
 })
 export class SaveDialog {
   private readonly dialog = viewChild.required(Dialog);
-  protected readonly renaming = signal(false);
   private readonly titleInput = viewChild.required<ElementRef<HTMLInputElement>>('title');
   readonly submitted = output<string>();
   readonly canceled = output();
@@ -17,13 +16,11 @@ export class SaveDialog {
     return this.dialog().open;
   }
 
-  show(title?: string): void {
-    this.renaming.set(title !== undefined);
+  show(): void {
     const input = this.titleInput().nativeElement;
-    input.value = title ?? '';
+    input.value = '';
     this.dialog().show();
     input.focus();
-    input.select();
   }
 
   protected submit(event: Event, title: string): void {
