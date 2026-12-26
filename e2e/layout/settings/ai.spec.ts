@@ -9,7 +9,15 @@ test('AI settings, project questions and selection tools', async ({
   await app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler('ai-run');
     ipcMain.handle('ai-run', (_, request) => {
-      if (request.mode === 'ask' && request.projectId && !request.text)
+      if (
+        request.mode === 'ask' &&
+        request.prompt === 'Who sends it?' &&
+        request.history.length === 1 &&
+        request.history[0].question === 'When do we launch?' &&
+        request.history[0].answer.includes('Maya')
+      )
+        return 'Maya sends the announcement after QA signs off. (Launch plan)';
+      if (request.mode === 'ask' && request.projectId && !request.text && !request.history.length)
         return 'The launch is set for Tuesday, May 12. Maya will send the announcement after the final QA check on Monday.\n\nSources: Launch plan · Team sync, May 6';
       if (request.mode === 'write' && request.text === 'Original draft') return 'Edited draft';
       throw new Error('Unexpected request');
@@ -35,15 +43,30 @@ test('AI settings, project questions and selection tools', async ({
   await expect(answer).toContainText('Launch plan');
   await expect(window.getByRole('button', { name: 'Apply' })).toHaveCount(0);
   await window.screenshot({ path: info.outputPath('answer.png') });
+  const followup = window.getByPlaceholder('Ask a follow-up…');
+  await expect(followup).toBeFocused();
+  await followup.fill('Who sends it?');
+  await expect(answer).toContainText('Tuesday, May 12');
+  await followup.press('Enter');
+  await expect(answer).toContainText('Maya sends the announcement');
+  await expect(answer).toContainText('Tuesday, May 12');
+  await window.screenshot({ path: info.outputPath('follow-up.png') });
   await expectNoAccessibilityViolations(window);
   await window.keyboard.press('Escape');
   await expect(editor).toHaveText('Original draft');
+  await window.keyboard.press('ControlOrMeta+Shift+a');
+  await expect(answer).toHaveCount(0);
+  await expect(window.getByLabel('Question', { exact: true })).toHaveValue('');
+  await window.keyboard.press('Escape');
   await editor.press('ControlOrMeta+a');
   await editor.press('ControlOrMeta+Shift+j');
   await expect(window.getByRole('dialog', { name: 'Writing tools' })).toBeVisible();
   await expectNoAccessibilityViolations(window);
   await window.screenshot({ path: info.outputPath('writing-tools.png') });
-  await window.getByRole('button', { name: 'Proofread' }).click();
+  for (const name of ['Checklist', 'Numbered', 'Table', 'Headings', 'Summarize', 'Rewrite']) {
+    await expect(window.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+  await window.getByRole('button', { name: 'Checklist' }).click();
   await expect(window.getByRole('region', { name: 'Suggested Markdown' })).toHaveText(
     'Edited draft',
   );

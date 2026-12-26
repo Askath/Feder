@@ -83,6 +83,11 @@ export interface NoteLibrary {
   saveNote: (request: SaveNote) => Promise<NoteSummary>;
 }
 
+export interface ProjectExchange {
+  question: string;
+  answer: string;
+}
+
 declare global {
   interface Window {
     electronAPI?: NoteLibrary & {
@@ -91,7 +96,7 @@ declare global {
       saveAI: (settings: { provider: string; key: string }) => Promise<void>;
       runAI: (
         request:
-          | { mode: 'ask'; projectId: string; prompt: string }
+          | { mode: 'ask'; projectId: string; prompt: string; history: ProjectExchange[] }
           | { mode: 'write'; text: string; prompt: string },
       ) => Promise<string | { error: string }>;
       exportUserCSS?: (css: string) => Promise<void>;

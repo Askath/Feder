@@ -1,6 +1,17 @@
-import { Component, ElementRef, inject, output, signal, viewChild } from '@angular/core';
+import {
+  afterNextRender,
+  Injector,
+  Component,
+  ElementRef,
+  inject,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { ELECTRON_API } from '../../electron-api';
 import { Dialog } from '../layout/dialog/dialog';
+
+import type { ProjectExchange } from '../../notes.types';
 
 interface SelectionEdit {
   text: string;
@@ -16,6 +27,9 @@ export class AiDialog {
   private readonly api = inject(ELECTRON_API);
   private readonly dialog = viewChild.required(Dialog);
   private readonly field = viewChild.required<ElementRef<HTMLInputElement>>('field');
+  private readonly injector = inject(Injector);
+  private readonly transcript = viewChild<ElementRef<HTMLElement>>('transcript');
+  protected readonly history = signal<ProjectExchange[]>([]);
   readonly dismissed = output();
   protected readonly writing = signal(false);
   protected readonly waiting = signal(false);
@@ -28,6 +42,36 @@ export class AiDialog {
       label: 'Bullets',
       prompt: 'Turn into bullets',
       path: 'M2 4h1m4 0h9M2 9h1m4 0h9M2 14h1m4 0h9',
+    },
+    {
+      label: 'Checklist',
+      prompt: 'Format as a Markdown task list with unchecked boxes',
+      path: 'M2 4l1 1 2-3M8 4h8M2 13l1 1 2-3M8 13h8',
+    },
+    {
+      label: 'Numbered',
+      prompt: 'Format as a numbered Markdown list',
+      path: 'M2 3l2-1v5M2 7h4M2 12q2-3 3 0l-3 4h4M9 5h7M9 14h7',
+    },
+    {
+      label: 'Table',
+      prompt: 'Organize into a Markdown table with column headers',
+      path: 'M2 3h14v12H2zM2 7h14M2 11h14M8 7v8',
+    },
+    {
+      label: 'Headings',
+      prompt: 'Organize into sections with descriptive Markdown headings',
+      path: 'M3 3v12M13 3v12M3 9h10',
+    },
+    {
+      label: 'Summarize',
+      prompt: 'Summarize the key points in a short paragraph',
+      path: 'M2 3h14M2 7h14M2 11h14M2 15h7',
+    },
+    {
+      label: 'Rewrite',
+      prompt: 'Rewrite for clarity and flow, preserving the original tone',
+      path: 'M3 12l9-9 3 3-9 9-4 1zM10 5l3 3',
     },
   ];
   private projectId = '';
@@ -63,6 +107,8 @@ export class AiDialog {
     this.generation++;
     this.waiting.set(false);
     this.selection = undefined;
+    this.history.set([]);
+    this.field().nativeElement.value = '';
     this.dialog().close();
     this.dismissed.emit();
   }
@@ -79,11 +125,26 @@ export class AiDialog {
       const response = await this.api?.runAI(
         this.selection
           ? { mode: 'write', prompt, text: this.selection.text }
-          : { mode: 'ask', prompt, projectId: this.projectId },
+          : { mode: 'ask', prompt, projectId: this.projectId, history: this.history().slice(-6) },
       );
       if (generation !== this.generation) return;
-      if (typeof response === 'string') this.result.set(response);
-      else this.error.set(response?.error ?? 'AI requires the Feder desktop app.');
+      if (typeof response !== 'string') {
+        this.error.set(response?.error ?? 'AI requires the Feder desktop app.');
+      } else if (this.writing()) {
+        this.result.set(response);
+      } else {
+        this.history.update((turns) => [...turns, { question: prompt, answer: response }]);
+        const field = this.field().nativeElement;
+        field.value = '';
+        field.focus();
+        afterNextRender(
+          () => {
+            if (generation === this.generation)
+              this.transcript()?.nativeElement.lastElementChild?.scrollIntoView({ block: 'start' });
+          },
+          { injector: this.injector },
+        );
+      }
     } catch {
       if (generation === this.generation) this.error.set('Could not reach the AI provider.');
     } finally {

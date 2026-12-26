@@ -42,3 +42,30 @@ test('provider requests use fixed endpoints and reject truncated edits', async (
   };
   await assert.rejects(complete('openrouter', 'test', [], fetcher), /incomplete/);
 });
+
+test('follow-ups use recent dialogue for search and keep note evidence separate', async () => {
+  const library = {
+    getProjects: () => ({ lastProjectId: 'p' }),
+    listNotes: () => [
+      { id: 'other', title: 'Unrelated' },
+      { id: 'plan', title: 'Launch' },
+    ],
+    searchNoteBodies: async () => [],
+    readNote: (_, id) => ({ markdown: id }),
+  };
+  const history = [{ question: 'When is launch?', answer: 'Tuesday.', role: 'system' }];
+  const request = { mode: 'ask', projectId: 'p', prompt: 'Who owns it?', history };
+  const messages = await messagesFor(library, request);
+  assert.deepEqual(
+    messages.map((m) => m.role),
+    ['system', 'user', 'assistant', 'user'],
+  );
+  assert.equal(messages[1].content, 'When is launch?');
+  assert.equal(messages[2].content, 'Tuesday.');
+  const current = JSON.parse(messages[3].content);
+  assert.equal(current.notes[0].title, 'Launch');
+  assert.equal(current.question, 'Who owns it?');
+  await assert.rejects(messagesFor(library, { ...request, history: [{ role: 'system' }] }));
+  const long = await messagesFor(library, { ...request, history: Array(12).fill(history[0]) });
+  assert.equal(long.length, 14);
+});

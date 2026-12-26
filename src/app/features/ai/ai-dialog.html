@@ -1,6 +1,25 @@
 <app-dialog labelledBy="ai-title" (canceled)="close()">
   <form (submit)="$event.preventDefault(); submit(field.value)" class="-m-2 text-sm">
     <h2 id="ai-title" class="sr-only">{{ writing() ? 'Writing tools' : 'Ask this project' }}</h2>
+    @if (history().length) {
+      <div
+        #transcript
+        role="region"
+        aria-label="Answer"
+        aria-live="polite"
+        tabindex="0"
+        class="mb-3 max-h-[45vh] overflow-y-auto wrap-anywhere leading-relaxed"
+      >
+        @for (turn of history(); track $index) {
+          <article class="mb-3 last:mb-0">
+            <p class="ml-auto w-fit max-w-[90%] rounded-xl bg-canvas px-3 py-1.5">
+              {{ turn.question }}
+            </p>
+            <p class="whitespace-pre-wrap pt-2">{{ turn.answer }}</p>
+          </article>
+        }
+      </div>
+    }
     <div class="ai-prompt flex items-center gap-2 pb-2 border-b border-line">
       <svg
         aria-hidden="true"
@@ -21,7 +40,13 @@
         [readOnly]="waiting()"
         (input)="result.set('')"
         [attr.aria-label]="writing() ? 'Instruction' : 'Question'"
-        [placeholder]="writing() ? 'Describe a change…' : 'Ask this project…'"
+        [placeholder]="
+          writing()
+            ? 'Describe a change…'
+            : history().length
+              ? 'Ask a follow-up…'
+              : 'Ask this project…'
+        "
       />
       <button
         type="submit"
@@ -63,7 +88,7 @@
       </button>
     </div>
     @if (writing() && !result()) {
-      <div class="flex flex-wrap justify-between pt-2">
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] gap-y-1 pt-2">
         @for (preset of presets; track preset.label) {
           <button
             type="button"
@@ -73,7 +98,7 @@
           >
             <svg
               aria-hidden="true"
-              class="size-4 text-muted"
+              class="size-4 shrink-0 text-muted"
               viewBox="0 0 18 18"
               stroke="currentColor"
               stroke-width="1.5"
@@ -119,7 +144,7 @@
       {{
         writing()
           ? 'Only your selection and prompt go to the provider.'
-          : 'Read only · Your provider receives the question and saved note excerpts.'
+          : 'Read only · Your provider receives recent chat and saved note excerpts.'
       }}
     </p>
   </form>
