@@ -235,12 +235,25 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
   }
 
   function seedSampleNotes() {
-    if (getSetting('sample-notes-seeded')) return;
+    const notes = getSetting('sample-notes-seeded') ? [] : [...sampleNotes];
+    if (!getSetting('starter-templates-seeded')) {
+      const templates = join(__dirname, 'templates');
+      for (const file of readdirSync(templates).filter(isMarkdown).sort()) {
+        const markdown = readMarkdown(join(templates, file));
+        notes.push({
+          id: 'template-' + parse(file).name,
+          title: parseFrontMatter(markdown).get('title'),
+          markdown,
+        });
+      }
+      setSetting('starter-templates-seeded', 'true');
+    }
+    if (!notes.length) return;
     const { oldest } = db
       .prepare('SELECT MIN(updated_at) AS oldest FROM notes WHERE project_id = ?')
       .get(defaultProjectId);
     const firstSampleTime = (oldest ?? Date.now()) - 1;
-    sampleNotes.forEach((note, index) => {
+    notes.forEach((note, index) => {
       createNote(defaultProjectId, note.title, note.markdown, {
         id: note.id,
         now: firstSampleTime - index,
@@ -342,7 +355,7 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
           DELETE FROM notes_fts;
           DELETE FROM notes;
           DELETE FROM settings WHERE key GLOB 'last-note:*'
-            OR key GLOB 'explorer-sort:*' OR key = 'sample-notes-seeded';
+            OR key GLOB 'explorer-sort:*' OR key IN ('sample-notes-seeded', 'starter-templates-seeded');
         `);
         db.prepare('DELETE FROM notebooks WHERE project_id != ? OR id != ?').run(
           defaultProjectId,

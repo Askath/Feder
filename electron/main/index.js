@@ -49,7 +49,7 @@ function confirmLibraryReset() {
     type: 'warning',
     message: 'Reset the entire note library?',
     detail:
-      'This permanently deletes all projects, folders, notes and unsaved edits. The Default project will be recreated with the three starter notes. Editor preferences will be kept.',
+      'This permanently deletes all projects, folders, notes and unsaved edits. The Default project will be recreated with three starter notes and four templates. Editor preferences will be kept.',
     buttons: ['Cancel', 'Reset Library'],
     defaultId: 0,
     cancelId: 0,

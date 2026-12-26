@@ -26,7 +26,9 @@ Remove the leading `>` to [search saved notes](search.md). To insert a Markdown 
 
 ## Reuse a note as a template
 
-Start a note with this YAML front matter and save it with a descriptive title.
+Feder includes **Bug fix**, **Codebase exploration**, **Implementation plan** and **Refactoring plan** at the top level of the Default project. Your edits survive restarts. Reset Library deletes your notes and restores the original templates and starter notes.
+
+To create your own template, start a note with this YAML front matter and save it with a descriptive title.
 
 ```markdown
 ---

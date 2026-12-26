@@ -56,7 +56,7 @@ test('template entry points preserve selection, slash text and note identity', a
   await editor.press('Backspace');
   await window.keyboard.type('e');
   await slash.click();
-  await picker.getByRole('option').click();
+  await picker.getByRole('option', { name: /Agenda/ }).click();
   await expect(editor).toHaveText('# Discuss');
   await editor.press('ControlOrMeta+s');
   await expect.poll(destination).toBe(id);
@@ -107,4 +107,15 @@ test('opens the global picker from the sidebar for a template in another project
   await picker.getByRole('option', { name: /Weekly report.*Research/ }).click();
   await expect(editorPage.editor).toHaveText('# Summary');
   await expect(editorPage.editor).toBeFocused();
+});
+
+test('offers all four starter templates on first launch', async ({ editorPage, window }) => {
+  await editorPage.library.getByRole('button', { name: 'Templates', exact: true }).click();
+  const picker = window.getByRole('dialog', { name: 'Add template' });
+  await expect(picker.getByRole('option')).toHaveCount(4);
+  await picker.getByRole('option', { name: /Implementation plan/ }).click();
+  await expect(editorPage.editor).toContainText('## Follow-up');
+  await editorPage.editor.press('ControlOrMeta+Home');
+  await expect(editorPage.editor).toContainText('## Requirements');
+  await expect(editorPage.editor).not.toContainText('template: yes');
 });
