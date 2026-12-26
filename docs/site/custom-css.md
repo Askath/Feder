@@ -1,8 +1,14 @@
 # Custom CSS
 
-Use a local stylesheet to change how your workspace looks. The rules apply across projects on this device and leave the Markdown in your notes unchanged.
+Use a stylesheet to change how your workspace looks. The rules apply across projects on this device and leave the Markdown in your notes unchanged.
 
 <a href="/assets/guide/example.css" download="example.css">Download Firefly, a Monokai-inspired theme (example.css)</a>
+
+## Load a theme from GitHub
+
+Open a public CSS file on GitHub and select **Raw**. Copy the address starting with `https://raw.githubusercontent.com/`. In **Settings → Custom CSS**, paste it into **GitHub Raw URL** and select **Load URL**.
+
+Review the stylesheet and select **Save** to apply it. Feder keeps a local copy that works offline. Load the URL again to get updates. Only use themes you trust. The same 100,000-byte limit and CSS restrictions apply.
 
 ## Try a heading style
 
