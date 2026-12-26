@@ -67,6 +67,12 @@ export interface NoteLibrary {
   createProject: (name: string) => Promise<Project>;
   openProject: (projectId: string) => Promise<Explorer>;
   getExplorer: (projectId: string) => Promise<Explorer>;
+  placeImage: (projectId: string, noteId: string) => Promise<{ id: string; name: string } | null>;
+  readImage: (
+    projectId: string,
+    noteId: string,
+    id: string,
+  ) => Promise<{ bytes: Uint8Array<ArrayBuffer>; mime: string } | null>;
   listTemplates: () => Promise<TemplateSummary[]>;
   readTemplate: (id: string) => Promise<string>;
   searchNoteBodies: (request: { projectId: string; query: string }) => Promise<BodyMatch[]>;

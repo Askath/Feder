@@ -208,3 +208,19 @@ it('only consumes Command-wheel and clamps zoom to a readable range', () => {
   expect(fixture.componentInstance.zoom.value()).toBe(50);
   fixture.destroy();
 });
+
+it('never loads local paths or malformed attachment references as images', async () => {
+  const fixture = TestBed.createComponent(Preview);
+  fixture.componentRef.setInput(
+    'markdown',
+    '![bad](attachment/../../notes.sqlite) ![local](file:///tmp/x) ![relative](../secret.png)',
+  );
+  fixture.detectChanges();
+  await vi.waitFor(() => {
+    expect(fixture.componentInstance.html()).not.toBeNull();
+  });
+  fixture.detectChanges();
+  const host = fixture.nativeElement as HTMLElement;
+  expect(host.querySelector('img')).toBeNull();
+  expect(host.textContent).toContain('bad local relative');
+});

@@ -144,7 +144,7 @@ export class Editor implements AfterViewInit, OnDestroy {
     }
   }
 
-  insertTemplate(body: string, range?: { from: number; to: number }): void {
+  insertMarkdown(body: string, range?: { from: number; to: number }): void {
     const view = this.editor;
     if (!view?.state.facet(EditorView.editable) || !body) return;
     const insert = view.state.toText(body);
@@ -156,7 +156,7 @@ export class Editor implements AfterViewInit, OnDestroy {
           }
         : view.state.replaceSelection(insert)),
       scrollIntoView: true,
-      userEvent: 'input.template',
+      userEvent: 'input.insert',
     });
     view.focus();
   }

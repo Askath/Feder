@@ -14,7 +14,7 @@ const markdownToHtml = unified()
 
 const decoratePreview: Plugin<[], ReturnType<typeof markdownToHtml.runSync>> = () => (tree) => {
   for (const node of tree.children) {
-    labelTaskCheckboxes(node);
+    decorateElement(node);
     if (node.type !== 'element' || !node.position) continue;
     node.properties['dataSourceLine'] = node.position.start.line;
     if (node.tagName === 'pre') node.properties.className = ['code-block'];
@@ -23,18 +23,30 @@ const decoratePreview: Plugin<[], ReturnType<typeof markdownToHtml.runSync>> = (
 
 type HtmlNode = ReturnType<typeof markdownToHtml.runSync>['children'][number];
 
-function labelTaskCheckboxes(node: HtmlNode): void {
+function decorateElement(node: HtmlNode): void {
   if (node.type !== 'element') return;
+  if (node.tagName === 'img') {
+    const src = node.properties.src ?? '';
+    if (!/^https?:\/\//i.test(src)) {
+      delete node.properties.src;
+      const match = /^attachment\/([a-f0-9-]{36})$/.exec(src);
+      if (match) node.properties['dataAttachment'] = match[1];
+    }
+  }
   if (node.tagName === 'input' && node.properties.type === 'checkbox') {
     node.properties.ariaLabel = 'Task';
   }
-  node.children.forEach(labelTaskCheckboxes);
+  node.children.forEach(decorateElement);
 }
 
 const processor = markdownToHtml().use(decoratePreview).use(rehypeStringify);
 let nextDiagramId = 0;
 
-export async function renderMarkdown(md: string, theme: string): Promise<string> {
+export async function renderMarkdown(
+  md: string,
+  theme: string,
+  resolveImage?: (id: string) => Promise<string | null>,
+): Promise<string> {
   // Preserve source line numbers for scroll sync while excluding YAML from Markdown.
   const block = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)(?<=\n)---[ \t]*(?=\r?\n|$)/.exec(md);
   const body = block ? block[0].replace(/[^\n]/g, '') + md.slice(block[0].length) : md;
@@ -42,6 +54,14 @@ export async function renderMarkdown(md: string, theme: string): Promise<string>
   const yaml = block?.[1].replace(/\r?\n$/, '');
   const content = String(file);
   const document = new DOMParser().parseFromString(content, 'text/html');
+  await Promise.all(
+    [...document.querySelectorAll('img:not([src])')].map(async (image) => {
+      const id = image.getAttribute('data-attachment');
+      const url = id && (await resolveImage?.(id));
+      if (url) image.setAttribute('src', url);
+      else image.replaceWith(image.getAttribute('alt') ?? '');
+    }),
+  );
   if (yaml !== undefined) {
     const pre = document.createElement('pre');
     pre.className = 'code-block front-matter';

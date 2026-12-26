@@ -70,6 +70,7 @@ export class App implements AfterViewInit {
   private readonly importDialog = viewChild.required(ImportDialog);
   private readonly settingsDialog = viewChild.required(SettingsDialog);
   private readonly openNoteDialog = viewChild<OpenNoteDialog>('quickOpen');
+  private imageAfterSave = false;
   private templateRange?: { from: number; to: number };
   private readonly openRequested = signal<{ search: string } | 'templates' | null>(null);
   private readonly showWhenReady = effect(() => {
@@ -92,7 +93,7 @@ export class App implements AfterViewInit {
   private readonly native = inject(NativeRequests);
   private readonly lifetime = inject(DestroyRef);
   protected readonly session = inject(NoteSession);
-  private operation: 'idle' | 'saving' | 'switching' = 'idle';
+  private operation: 'idle' | 'placing' | 'saving' | 'switching' = 'idle';
   private readonly notes = inject(NOTE_LIBRARY);
   private pendingAction?: EditorAction;
   protected readonly library = inject(ProjectLibrary);
@@ -438,6 +439,13 @@ export class App implements AfterViewInit {
       case 'pin':
         this.toggleFavorite('pins');
         break;
+      case 'image':
+        if (this.session.id()) void this.placeImage();
+        else {
+          this.imageAfterSave = true;
+          this.requestSave();
+        }
+        return;
       case 'template':
         this.showTemplates();
         return;
@@ -473,6 +481,30 @@ export class App implements AfterViewInit {
     }
     void this.offerFileRequest();
   }
+
+  private async placeImage(): Promise<void> {
+    const projectId = this.session.projectId();
+    const noteId = this.session.id();
+    if (!projectId || !noteId || !this.notes || this.busy) return;
+    this.operation = 'placing';
+    this.error.set('');
+    try {
+      const image = await this.notes.placeImage(projectId, noteId);
+      if (!image || this.lifetime.destroyed) return;
+      const alt = image.name.replace(/[\r\n]/g, ' ').replace(/[\\[\]]/g, '\\$&');
+      if (this.viewMode() === 'preview') this.viewMode.set('split');
+      this.editor()?.insertMarkdown(`![${alt}](attachment/${image.id})`);
+    } catch {
+      this.error.set('Could not place image. Choose a PNG or JPEG up to 20 MB.');
+    } finally {
+      this.operation = 'idle';
+      if (!this.lifetime.destroyed) {
+        this.editor()?.focus();
+        await this.offerFileRequest();
+      }
+    }
+  }
+
   protected showTemplates(range?: { from: number; to: number }): void {
     if (this.busy) return;
     this.templateRange = range;
@@ -481,7 +513,7 @@ export class App implements AfterViewInit {
 
   protected applyTemplate(body: string): void {
     if (this.viewMode() === 'preview') this.viewMode.set('split');
-    this.editor()?.insertTemplate(body, this.templateRange);
+    this.editor()?.insertMarkdown(body, this.templateRange);
     void this.offerFileRequest();
   }
 
@@ -513,6 +545,10 @@ export class App implements AfterViewInit {
   }
 
   protected async resolveSwitch(event: SwitchEvent, action = this.pendingAction): Promise<void> {
+    if (this.imageAfterSave) {
+      this.imageAfterSave = false;
+      if (event === 'saved') return this.placeImage();
+    }
     const decision = decideSwitch(action, this.session.dirty(), event);
     this.pendingAction = undefined;
     switch (decision.kind) {

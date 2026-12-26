@@ -1,7 +1,14 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { DatabaseSync } = require('node:sqlite');
-const { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } = require('node:fs');
+const {
+  symlinkSync,
+  mkdtempSync,
+  mkdirSync,
+  rmSync,
+  writeFileSync,
+  readFileSync,
+} = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { openLibrary } = require('./notes.cjs');
@@ -595,4 +602,28 @@ test('global templates survive upgrades and recheck front matter on read', (t) =
   assert.throws(() => library.readTemplate(saved.id));
   db.prepare("UPDATE notes SET markdown = 'Private' WHERE id = ?").run(imported.id);
   assert.throws(() => library.readTemplate(imported.id));
+});
+
+test('images belong to one project and note across library restarts', async (t) => {
+  const root = directory(t);
+  let library = openLibrary(root);
+  const other = library.createProject('Other');
+  const bytes = Buffer.from('image bytes');
+  const id = await library.addImage('default', 'sample-welcome', bytes, 'image/png');
+  library.close();
+  library = openLibrary(root);
+  t.after(() => library.close());
+  const read = (key) => library.readImage('default', 'sample-welcome', key);
+  assert.deepEqual(await read(id), { bytes, mime: 'image/png' });
+  assert.equal(await library.readImage(other.id, 'sample-welcome', id), null);
+  const sibling = library.saveNote({ projectId: 'default', title: 'Sibling', markdown: '' });
+  assert.equal(await library.readImage('default', sibling.id, id), null);
+  assert.equal(await read('../notes.sqlite'), null);
+  const file = join(root, 'attachments', id);
+  rmSync(file);
+  symlinkSync(join(root, 'notes.sqlite'), file);
+  assert.ok((await read(id)) === null);
+  library.resetLibrary();
+  assert.equal(await read(id), null);
+  assert.throws(() => readFileSync(join(root, 'attachments', id)), { code: 'ENOENT' });
 });

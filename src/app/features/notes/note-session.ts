@@ -31,6 +31,7 @@ export class NoteSession {
   private editVersion = 0;
   private readonly modified = signal(false);
   readonly dirty = this.modified.asReadonly();
+  readonly projectId = computed(() => this.active()?.projectId);
   readonly id = computed(() => this.active()?.id);
   readonly tags = computed(() => this.active()?.tags ?? []);
   readonly title = computed(() => this.active()?.title ?? 'Untitled');

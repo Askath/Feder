@@ -1,3 +1,5 @@
+import { NoteSession } from '../notes/note-session';
+import { NOTE_LIBRARY } from '../../electron-api';
 import { PreviewZoom } from './preview-zoom';
 import { renderMarkdown } from './render-markdown';
 import { Component, effect, inject, input, signal } from '@angular/core';
@@ -29,6 +31,20 @@ export class Preview {
   readonly html = signal<SafeHtml | null>(null);
 
   constructor() {
+    const session = inject(NoteSession);
+    const library = inject(NOTE_LIBRARY);
+    const images = new Map<string, Promise<string | null>>();
+    effect((onCleanup) => {
+      session.id();
+      onCleanup(() => {
+        for (const url of images.values()) {
+          void url.then((value) => {
+            if (value) URL.revokeObjectURL(value);
+          });
+        }
+        images.clear();
+      });
+    });
     effect((onCleanup) => {
       const md = this.markdown();
       const theme = this.theme();
@@ -43,7 +59,23 @@ export class Preview {
         return;
       }
 
-      void renderMarkdown(md, theme)
+      const projectId = session.projectId();
+      const noteId = session.id();
+      const resolveImage = async (id: string) => {
+        if (cancelled || !projectId || !noteId || !library) return null;
+        let url = images.get(id);
+        if (!url) {
+          url = library
+            .readImage(projectId, noteId, id)
+            .then((image) =>
+              image ? URL.createObjectURL(new Blob([image.bytes], { type: image.mime })) : null,
+            )
+            .catch(() => null);
+          images.set(id, url);
+        }
+        return url;
+      };
+      void renderMarkdown(md, theme, resolveImage)
         .then((rendered) => {
           if (!cancelled) this.html.set(this.sanitizer.bypassSecurityTrustHtml(rendered));
         })

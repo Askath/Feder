@@ -42,6 +42,7 @@ export class OpenNoteDialog {
     ['save', 'Save note', 'Ctrl / ⌘ S'],
     ['move', 'Move note to folder', ''],
     ['pin', 'Toggle pinned note', ''],
+    ['image', 'Place Image', ''],
     ['template', 'Add template', 'Ctrl / ⌘ T'],
     ['favorite', 'Toggle favorite', ''],
     ['split', 'Side-by-side view', ''],
