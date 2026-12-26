@@ -35,6 +35,7 @@ export class Editor implements AfterViewInit, OnDestroy {
   readonly preferences = input(defaultEditorPreferences);
   readonly viewMode = model<ViewMode>('split');
   readonly edited = output();
+  readonly templateRequested = output<{ from: number; to: number }>();
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly preferredWidth = signal(50);
@@ -143,14 +144,17 @@ export class Editor implements AfterViewInit, OnDestroy {
     }
   }
 
-  insertTemplate(): void {
+  insertTemplate(body: string, range?: { from: number; to: number }): void {
     const view = this.editor;
-    if (!view?.state.facet(EditorView.editable)) return;
-    const insert =
-      (view.state.doc.length ? '\n\n' : '') +
-      '## Meeting notes\n\n### Discussion\n\n- \n\n### Next steps\n\n- [ ] ';
+    if (!view?.state.facet(EditorView.editable) || !body) return;
+    const insert = view.state.toText(body);
     view.dispatch({
-      ...view.state.replaceSelection(insert),
+      ...(range
+        ? {
+            changes: { ...range, insert },
+            selection: { anchor: range.from + insert.length },
+          }
+        : view.state.replaceSelection(insert)),
       scrollIntoView: true,
       userEvent: 'input.template',
     });
@@ -300,7 +304,9 @@ export class Editor implements AfterViewInit, OnDestroy {
         selectionTools,
         basicSetup,
         markdown(),
-        slashCommands,
+        slashCommands((from, to) => {
+          this.templateRequested.emit({ from, to });
+        }),
         this.themeCompartment.of(resolveTheme(this.preferences().theme).editor),
         this.editable.of(EditorView.editable.of(true)),
         EditorView.lineWrapping,

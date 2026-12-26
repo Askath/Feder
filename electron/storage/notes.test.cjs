@@ -414,7 +414,52 @@ test('routes concurrent worker searches to the right caller and rejects invalid 
   await assert.rejects(search(42));
 });
 
-test('resets the library to the three original guides across restarts', (t) => {
+const starterTitles = [
+  'Bug fix',
+  'Codebase exploration',
+  'Implementation plan',
+  'Refactoring plan',
+];
+
+test('adds starter templates once to existing libraries and preserves edits until reset', (t) => {
+  const root = directory(t);
+  let library = openLibrary(root);
+  const originals = library.listTemplates();
+  assert.deepEqual(
+    originals.map(({ title }) => title),
+    starterTitles,
+  );
+  library.close();
+
+  // Simulate a library that already received the welcome guides.
+  const db = new DatabaseSync(join(root, 'notes.sqlite'));
+  db.exec(`
+    DELETE FROM notes_fts WHERE note_id IN (SELECT note_id FROM note_templates);
+    DELETE FROM notes WHERE id IN (SELECT note_id FROM note_templates);
+    DELETE FROM settings WHERE key = 'starter-templates-seeded';
+  `);
+  db.close();
+  library = openLibrary(root);
+  assert.deepEqual(library.listTemplates(), originals);
+  const original = library.readNote('default', originals[0].id);
+  library.saveNote({
+    projectId: 'default',
+    noteId: original.id,
+    expectedRevision: original.revision,
+    markdown: 'My custom version',
+  });
+  library.close();
+
+  library = openLibrary(root);
+  t.after(() => library.close());
+  assert.equal(library.readNote('default', original.id).markdown, 'My custom version');
+  assert.deepEqual(library.listTemplates(), originals.slice(1));
+  library.resetLibrary();
+  assert.deepEqual(library.listTemplates(), originals);
+  assert.equal(library.readNote('default', original.id).markdown, original.markdown);
+});
+
+test('resets the library to the original guides and root templates across restarts', (t) => {
   const root = directory(t);
   let library = openLibrary(root);
   library.saveEditorPreferences({ fontFamily: 'menlo', fontSize: 18 });
@@ -441,9 +486,18 @@ test('resets the library to the three original guides across restarts', (t) => {
   assert.equal(lastNoteId, 'sample-welcome');
   assert.deepEqual(library.getExplorer('default').folders, []);
   const guides = require('./sample-notes.cjs');
+  const templates = library.listTemplates();
+  assert.deepEqual(
+    templates.map(({ title }) => title),
+    starterTitles,
+  );
+  for (const { id } of templates) {
+    assert.equal(library.readNote('default', id).notebookId, 'default');
+    assert.match(library.readTemplate(id), /^## /);
+  }
   assert.deepEqual(
     library.listNotes('default').map(({ id }) => id),
-    guides.map(({ id }) => id),
+    [...guides, ...templates].map(({ id }) => id),
   );
   for (const guide of guides) {
     assert.equal(library.readNote('default', guide.id).markdown, guide.markdown);
@@ -451,7 +505,10 @@ test('resets the library to the three original guides across restarts', (t) => {
   assert.equal(library.getEditorPreferences().fontSize, 18);
   const db = new DatabaseSync(join(root, 'notes.sqlite'));
   t.after(() => db.close());
-  assert.equal(db.prepare('SELECT count(*) AS n FROM notes_fts').get().n, 3);
+  assert.equal(
+    db.prepare('SELECT count(*) AS n FROM notes_fts').get().n,
+    guides.length + templates.length,
+  );
   assert.equal(
     db.prepare("SELECT count(*) AS n FROM note_tags WHERE name = 'Temporary'").get().n,
     0,
@@ -486,4 +543,49 @@ test('renames in place and preserves the folder, tags and Markdown after restart
   const search = db.prepare('SELECT note_id FROM notes_fts WHERE notes_fts MATCH ?');
   assert.equal(search.get('Oldtitle'), undefined);
   assert.equal(search.get('Newtitle').note_id, note.id);
+});
+
+test('global templates survive upgrades and recheck front matter on read', (t) => {
+  const root = directory(t);
+  let library = openLibrary(root);
+  const starters = library.listTemplates();
+  const work = library.createProject('Work').id;
+  const markdown = '---\r\ntemplate: yes\r\nid: source\r\nprojectId: work\r\n---\r\n# Plan';
+  const saved = library.saveNote({ projectId: work, title: 'Plan', markdown });
+  const plans = library.createFolder(work, 'Plans', null);
+  const drafts = library.createFolder(work, 'Drafts', plans.id);
+  library.moveNote(work, saved.id, drafts.id);
+  const imported = library.importNote('default', 'Agenda', '---\ntemplate: yes\n---\nDiscuss');
+  for (const text of [
+    'Body\ntemplate: yes',
+    '---\ntemplate: no\n---',
+    '---\ntemplate: yes\nx: [\n---',
+  ]) {
+    const ordinary = library.importNote(work, 'Private', text);
+    assert.throws(() => library.readTemplate(ordinary.id));
+  }
+  const expected = [
+    { id: imported.id, title: 'Agenda', project: 'Default project' },
+    { id: saved.id, title: 'Plan', project: 'Work' },
+  ];
+  const customTemplates = () =>
+    library.listTemplates().filter((note) => !starters.some((starter) => starter.id === note.id));
+  assert.deepEqual(customTemplates(), expected);
+  library.close();
+  const db = new DatabaseSync(join(root, 'notes.sqlite'));
+  db.exec("DROP TABLE note_templates; DELETE FROM settings WHERE key = 'templates-v1'");
+  library = openLibrary(root);
+  t.after(() => {
+    db.close();
+    library.close();
+  });
+  assert.deepEqual(customTemplates(), expected);
+  assert.equal(library.readNote(work, saved.id).notebookId, drafts.id);
+  assert.equal(library.readTemplate(saved.id), '# Plan');
+  assert.equal(library.readNote(work, saved.id).markdown, markdown);
+  library.saveNote({ projectId: work, noteId: saved.id, expectedRevision: 1, markdown: 'Private' });
+  assert.deepEqual(customTemplates(), expected.slice(0, 1));
+  assert.throws(() => library.readTemplate(saved.id));
+  db.prepare("UPDATE notes SET markdown = 'Private' WHERE id = ?").run(imported.id);
+  assert.throws(() => library.readTemplate(imported.id));
 });

@@ -6,11 +6,15 @@ const { DatabaseSync } = require('node:sqlite');
 const { isScalar, isSeq, parseDocument } = require('yaml');
 const sampleNotes = require('./sample-notes.cjs');
 
-function parseTags(markdown) {
+function parseFrontMatter(markdown) {
   const frontMatter = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)(?<=\n)---[ \t]*(?=\r?\n|$)/.exec(markdown);
-  if (!frontMatter) return [];
+  if (!frontMatter) return;
   const document = parseDocument(frontMatter[1]);
-  if (document.errors.length) return [];
+  if (!document.errors.length) return document;
+}
+
+function parseTags(document) {
+  if (!document) return [];
   const field = document.get('tags', true);
   const values = isSeq(field)
     ? field.items.filter(isScalar).map(({ value }) => value)
@@ -113,8 +117,12 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
     return decodeTags(note);
   }
 
-  function indexTags({ id, markdown }) {
-    const tags = parseTags(markdown);
+  function indexMetadata({ id, markdown }) {
+    const document = parseFrontMatter(markdown);
+    const tags = parseTags(document);
+    if (document?.get('template') === 'yes')
+      db.prepare('INSERT OR IGNORE INTO note_templates (note_id) VALUES (?)').run(id);
+    else db.prepare('DELETE FROM note_templates WHERE note_id = ?').run(id);
     db.prepare('DELETE FROM note_tags WHERE note_id = ?').run(id);
     if (tags.length) {
       const insert = db.prepare('INSERT INTO note_tags (note_id, position, name) VALUES (?, ?, ?)');
@@ -148,7 +156,7 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
       )
       .get(id, projectId, projectId, title.trim(), markdown, now, now);
     indexNote(note);
-    return { ...note, tags: indexTags(note) };
+    return { ...note, tags: indexMetadata(note) };
   }
 
   function ensureRootNotebook(projectId) {
@@ -227,12 +235,25 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
   }
 
   function seedSampleNotes() {
-    if (getSetting('sample-notes-seeded')) return;
+    const notes = getSetting('sample-notes-seeded') ? [] : [...sampleNotes];
+    if (!getSetting('starter-templates-seeded')) {
+      const templates = join(__dirname, 'templates');
+      for (const file of readdirSync(templates).filter(isMarkdown).sort()) {
+        const markdown = readMarkdown(join(templates, file));
+        notes.push({
+          id: 'template-' + parse(file).name,
+          title: parseFrontMatter(markdown).get('title'),
+          markdown,
+        });
+      }
+      setSetting('starter-templates-seeded', 'true');
+    }
+    if (!notes.length) return;
     const { oldest } = db
       .prepare('SELECT MIN(updated_at) AS oldest FROM notes WHERE project_id = ?')
       .get(defaultProjectId);
     const firstSampleTime = (oldest ?? Date.now()) - 1;
-    sampleNotes.forEach((note, index) => {
+    notes.forEach((note, index) => {
       createNote(defaultProjectId, note.title, note.markdown, {
         id: note.id,
         now: firstSampleTime - index,
@@ -266,6 +287,9 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
         FOREIGN KEY (project_id, notebook_id) REFERENCES notebooks(project_id, id)
       );
       CREATE INDEX IF NOT EXISTS notes_by_project ON notes (project_id, updated_at DESC);
+      CREATE TABLE IF NOT EXISTS note_templates (
+        note_id TEXT PRIMARY KEY NOT NULL REFERENCES notes(id) ON DELETE CASCADE
+      );
       CREATE TABLE IF NOT EXISTS note_tags (
         note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
         position INTEGER NOT NULL,
@@ -289,9 +313,11 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
         'Default project',
       );
       ensureRootNotebook(defaultProjectId);
-      if (!getSetting('note-tags-backfilled')) {
-        for (const note of db.prepare('SELECT id, markdown FROM notes').iterate()) indexTags(note);
+      if (!getSetting('note-tags-backfilled') || !getSetting('templates-v1')) {
+        for (const note of db.prepare('SELECT id, markdown FROM notes').iterate())
+          indexMetadata(note);
         setSetting('note-tags-backfilled', 'true');
+        setSetting('templates-v1', 'true');
       }
       if (!getSetting('body-index-v1')) {
         db.exec('DELETE FROM notes_fts');
@@ -329,7 +355,7 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
           DELETE FROM notes_fts;
           DELETE FROM notes;
           DELETE FROM settings WHERE key GLOB 'last-note:*'
-            OR key GLOB 'explorer-sort:*' OR key = 'sample-notes-seeded';
+            OR key GLOB 'explorer-sort:*' OR key IN ('sample-notes-seeded', 'starter-templates-seeded');
         `);
         db.prepare('DELETE FROM notebooks WHERE project_id != ? OR id != ?').run(
           defaultProjectId,
@@ -373,6 +399,28 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
       };
     },
     listNotes,
+    listTemplates() {
+      return db
+        .prepare(
+          `
+        SELECT n.id, n.title, p.name AS project FROM note_templates t
+        JOIN notes n ON n.id = t.note_id JOIN projects p ON p.id = n.project_id
+        ORDER BY n.title COLLATE NOCASE, p.name, n.id
+      `,
+        )
+        .all()
+        .map((row) => ({ ...row }));
+    },
+    readTemplate(id) {
+      const note =
+        typeof id === 'string' &&
+        db
+          .prepare('SELECT markdown FROM notes JOIN note_templates ON note_id = id WHERE id = ?')
+          .get(id);
+      if (!note || parseFrontMatter(note.markdown)?.get('template') !== 'yes')
+        throw new Error('Template not found');
+      return markdownBody(note.markdown);
+    },
     createProject(name) {
       if (typeof name !== 'string' || !name.trim()) throw new Error('Project name is required');
       const trimmed = name.trim().normalize('NFC');
@@ -494,7 +542,7 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
         if (!note) throw new Error('Note revision conflict');
         db.prepare('DELETE FROM notes_fts WHERE note_id = ?').run(note.id);
         indexNote(note);
-        return { ...note, tags: indexTags(note) };
+        return { ...note, tags: indexMetadata(note) };
       });
     },
     importNote(projectId, title, markdown) {

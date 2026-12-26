@@ -23,6 +23,7 @@ export class Sidebar {
   readonly targeted = input<string | null>();
   readonly sectionSelected = output<string>();
   readonly addFolder = output();
+  readonly templatesRequested = output();
   readonly searchRequested = output();
   readonly projects = output();
   readonly over = output<{ event: DragEvent; id: string | null }>();

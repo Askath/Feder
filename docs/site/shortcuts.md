@@ -19,18 +19,19 @@ On Mac, **⌘** means Command, **⌥** means Option and **⇧** means Shift. Som
 
 ## Editing
 
-| Keys      | Action                                      |
-| --------- | ------------------------------------------- |
-| /         | Show commands at the start of an empty line |
-| ⌘⇧F       | Open the [formatting popup](markdown.md)    |
-| 1–6       | Apply a format after pressing ⌘⇧F           |
-| ⌘1–6      | Format the selection directly               |
-| Esc       | Dismiss formatting and keep the selection   |
-| ⌘F        | Search the current note                     |
-| ⌘G or ⇧⌘G | Find the next or previous match             |
-| ⌘D        | Select the next occurrence                  |
-| ⌥↑ or ⌥↓  | Move the current line                       |
-| ⌘Z or ⇧⌘Z | Undo or redo                                |
+| Keys      | Action                                                   |
+| --------- | -------------------------------------------------------- |
+| /         | Show commands at the start of an empty line              |
+| ⌘T        | [Add a template](commands.md#reuse-a-note-as-a-template) |
+| ⌘⇧F       | Open the [formatting popup](markdown.md)                 |
+| 1–6       | Apply a format after pressing ⌘⇧F                        |
+| ⌘1–6      | Format the selection directly                            |
+| Esc       | Dismiss formatting and keep the selection                |
+| ⌘F        | Search the current note                                  |
+| ⌘G or ⇧⌘G | Find the next or previous match                          |
+| ⌘D        | Select the next occurrence                               |
+| ⌥↑ or ⌥↓  | Move the current line                                    |
+| ⌘Z or ⇧⌘Z | Undo or redo                                             |
 
 ## Resize panels
 

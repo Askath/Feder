@@ -13,7 +13,7 @@ function note(
 }
 
 describe('OpenNoteDialog', () => {
-  async function setup() {
+  async function setup(readTemplate = vi.fn()) {
     const searchNoteBodies = vi
       .fn()
       .mockImplementation(({ query }: { query: string }) =>
@@ -21,7 +21,13 @@ describe('OpenNoteDialog', () => {
           query === 'Outside' ? [] : [{ noteId: 'Tagged writing' }, { noteId: 'Other writing' }],
         ),
       );
-    TestBed.overrideProvider(NOTE_LIBRARY, { useValue: { searchNoteBodies } });
+    TestBed.overrideProvider(NOTE_LIBRARY, {
+      useValue: {
+        searchNoteBodies,
+        readTemplate,
+        listTemplates: () => Promise.resolve([{ id: 'plan', title: 'Plan', project: 'Work' }]),
+      },
+    });
     const fixture = TestBed.createComponent(OpenNoteDialog);
     fixture.componentRef.setInput('projectId', 'work');
     fixture.componentRef.setInput('explorer', {
@@ -75,6 +81,28 @@ describe('OpenNoteDialog', () => {
     };
     return { searchNoteBodies, fixture, host, dialog, search, options, searchFor, press, selected };
   }
+
+  it('ignores a template read that finishes after cancellation', async () => {
+    let finish!: (body: string) => void;
+    const readTemplate = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { fixture, host, press, dialog } = await setup(readTemplate);
+    const inserted = vi.fn();
+    fixture.componentInstance.templateSelected.subscribe(inserted);
+    await fixture.componentInstance.showTemplates();
+    fixture.detectChanges();
+    press('Enter');
+    expect(readTemplate).toHaveBeenCalledWith('plan');
+    dialog.dispatchEvent(new Event('cancel'));
+    finish('Late content');
+    await fixture.whenStable();
+    expect(inserted).not.toHaveBeenCalled();
+    expect(host.querySelector('dialog')?.open).toBe(false);
+  });
 
   it('orders fuzzy title matches and shows nested paths within the current project', async () => {
     const { options, searchFor } = await setup();

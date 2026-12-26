@@ -84,6 +84,8 @@ function registerNoteHandlers() {
   );
   handle('get-projects', () => getLibrary().getProjects());
   handle('get-explorer', (projectId) => getLibrary().getExplorer(projectId));
+  handle('list-templates', () => getLibrary().listTemplates());
+  handle('read-template', (id) => getLibrary().readTemplate(id));
   handle('search-note-bodies', (request) => getLibrary().searchNoteBodies(request));
   handle('create-folder', (projectId, name, parentId) =>
     getLibrary().createFolder(projectId, name, parentId),
