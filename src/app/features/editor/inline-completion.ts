@@ -39,7 +39,6 @@ export function inlineCompletion(
       text = '';
       private timer?: ReturnType<typeof setTimeout>;
       private revision = 0;
-      private running = false;
       private retryAfter = 0;
 
       destroy() {
@@ -50,38 +49,58 @@ export function inlineCompletion(
         clearTimeout(this.timer);
       }
 
+      private show(view: EditorView, text: string) {
+        this.text = text;
+        this.decorations = text
+          ? Decoration.set([
+              Decoration.widget({ widget: new Suggestion(text), side: 1 }).range(
+                view.state.selection.main.head,
+              ),
+            ])
+          : Decoration.none;
+      }
+
       update(update: ViewUpdate) {
         const { view, state } = update;
         if (
           update.docChanged ||
           update.selectionSet ||
           update.focusChanged ||
+          completionStatus(state) === 'active' ||
           !state.facet(EditorView.editable)
         ) {
           this.invalidate();
-          this.text = '';
-          this.decorations = Decoration.none;
-          if (
-            update.docChanged &&
-            update.transactions.some((t) => t.isUserEvent('input.type')) &&
-            settings().enabled &&
-            settings().engine !== 'off'
-          ) {
+          const typed =
+            update.docChanged && update.transactions.some((t) => t.isUserEvent('input.type'));
+          // Consume matching keystrokes locally instead of regenerating a
+          // suggestion for every character the author agrees with.
+          if (typed && this.text && this.eligible(view)) {
+            const pos = update.startState.selection.main.head;
+            const end = state.selection.main.head;
+            const count = end - pos;
+            if (
+              count > 0 &&
+              count <= this.text.length &&
+              update.changes.newLength - update.changes.length === count &&
+              state.sliceDoc(pos, end) === this.text.slice(0, count)
+            ) {
+              this.show(view, this.text.slice(count));
+              return;
+            }
+          }
+          this.show(view, '');
+          const config = settings();
+          if (typed && config.enabled && config.engine !== 'off') {
             const version = this.revision;
-            this.timer = setTimeout(() => void this.request(view, version), 750);
+            this.timer = setTimeout(
+              () => void this.request(view, version),
+              config.engine === 'apple' ? 300 : 500,
+            );
           }
         }
         for (const tr of update.transactions) {
           for (const effect of tr.effects) {
-            if (!effect.is(display)) continue;
-            this.text = effect.value;
-            this.decorations = this.text
-              ? Decoration.set([
-                  Decoration.widget({ widget: new Suggestion(this.text), side: 1 }).range(
-                    state.selection.main.head,
-                  ),
-                ])
-              : Decoration.none;
+            if (effect.is(display)) this.show(view, effect.value);
           }
         }
       }
@@ -97,17 +116,13 @@ export function inlineCompletion(
           state.facet(EditorView.editable) &&
           state.selection.ranges.length === 1 &&
           state.selection.main.empty &&
-          !completionStatus(state)
+          completionStatus(state) !== 'active'
         );
       }
 
       private async request(view: EditorView, version: number) {
         if (version !== this.revision || !this.eligible(view) || Date.now() < this.retryAfter)
           return;
-        if (this.running) {
-          this.timer = setTimeout(() => void this.request(view, version), 300);
-          return;
-        }
         const { state } = view;
         const pos = state.selection.main.head;
         const prefix = state.sliceDoc(Math.max(0, pos - 2400), pos);
@@ -116,7 +131,6 @@ export function inlineCompletion(
         const projectId = project();
         const noteId = note();
         if (config.scope === 'project' && !projectId) return;
-        this.running = true;
         try {
           const answer = await complete({
             prefix,
@@ -141,8 +155,6 @@ export function inlineCompletion(
             this.retryAfter = Date.now() + 30000;
             warn('Inline completion unavailable. Check AI settings.');
           }
-        } finally {
-          this.running = false;
         }
       }
     },
@@ -157,7 +169,11 @@ export function inlineCompletion(
           key: 'Tab',
           run: (view) => {
             const text = view.plugin(plugin)?.text;
-            if (!text || !view.state.facet(EditorView.editable) || completionStatus(view.state))
+            if (
+              !text ||
+              !view.state.facet(EditorView.editable) ||
+              completionStatus(view.state) === 'active'
+            )
               return false;
             view.dispatch({
               ...view.state.replaceSelection(text),

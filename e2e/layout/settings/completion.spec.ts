@@ -50,11 +50,13 @@ test('inline suggestions are opt-in, dismissible and undoable', async ({
   await window.keyboard.press('Backspace');
   await window.keyboard.press('Space');
   await expect(hint).toBeVisible();
+  await window.keyboard.type('to rev');
+  await expect(hint).toHaveText('iew the launch plan.');
   await window.keyboard.press('Tab');
   await expect(hint).toHaveCount(0);
   await expect(editor).toHaveText('The next step is to review the launch plan.');
   await editor.press('ControlOrMeta+z');
-  await expect(editor).toHaveText('The next step is ');
+  await expect(editor).toHaveText('The next step is to rev');
 });
 
 test('the master switch persists and blocks all AI entry points', async ({

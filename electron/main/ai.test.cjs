@@ -76,7 +76,7 @@ test('current-note completion needs no library and local failures never use the 
   const settings = { engine: 'apple', scope: 'note' };
   const remote = () => assert.fail('unexpected API request');
   const local = async (messages) => {
-    assert.equal(messages[1].content, 'Text with one gap:\nThe next step is <FILL>.');
+    assert.equal(messages[1].content, 'Text with one gap:\nThe next step is |CURSOR|.');
     assert.equal(
       require('./apple-completion').payload(messages, 'complete').prompt,
       messages[1].content,
@@ -120,7 +120,7 @@ test('project completion includes only matching saved notes and excludes the ope
   const remote = async (messages) => {
     assert.equal(
       messages[1].content,
-      'Reference only:\nLaunch plan\nMay 12\n\nText with one gap:\nLaunch <FILL>',
+      'Reference only:\nLaunch plan\nMay 12\n\nText with one gap:\nLaunch |CURSOR|',
     );
     return 'May 12';
   };
@@ -292,4 +292,73 @@ test('inline generation returns just the gap or nothing for echoed notes', async
       );
     }
   }
+});
+
+test('inline spacing distinguishes a completed word from a new word', () => {
+  const { inlineFill } = require('./inline-fill');
+  for (const [prefix, suffix, output, expected] of [
+    ['Ich bin echt', '', 'müde nach dem langen Tag.', ' müde nach dem langen Tag.'],
+    ['Ich bin echt ', '', '  müde nach dem langen Tag.', 'müde nach dem langen Tag.'],
+    ['Ich bin mü', '', 'müde nach dem langen Tag.', 'de nach dem langen Tag.'],
+    ['Ich bin mü', '', 'Ich bin müde nach dem langen Tag.', 'de nach dem langen Tag.'],
+    ['Das ist wun', 'bar.', 'wunderbar.', 'der'],
+    ['Wir planen,', '', 'am Freitag zu starten.', ' am Freitag zu starten.'],
+    ['Wir planen', '', '.', '.'],
+    ['Hier steht (', '', 'ein kurzer Satz)', 'ein kurzer Satz)'],
+    ['This is', '', ' interesting to me', ' interesting to me'],
+    ['This is', '', ' issued this week', ' issued this week'],
+    ['This is ', 'today.', 'a good idea', 'a good idea '],
+    ['This is ', ' today.', 'a good idea', 'a good idea'],
+    ['This is ', '.', 'a good idea.', 'a good idea'],
+    ['今日は', '', '晴れです。', '晴れです。'],
+    ['The new docu', '', 'document is ready', 'ment is ready'],
+    ['A document. The new docu', '', 'ment is ready', 'ment is ready'],
+    ['Wir sind ', '', '<gleich zu Hause>', 'gleich zu Hause'],
+    ['Wir sind', '', '\\<gleich zu Hause>', ' gleich zu Hause'],
+    ['Wir sind ', '', '\\<gleich zu Hause\\>', 'gleich zu Hause'],
+    ['Wir sind ', '', '<FILL>', ''],
+    ['Wir sind ', '', '|CURSOR|', ''],
+    ['Wir sind ', '', '<b>gleich</b>', ''],
+    ['Wir sind ', '', '<gleich zu Hause', ''],
+    ['Es ist wun', '', '<wunderbar warm heute>', 'derbar warm heute'],
+  ])
+    assert.equal(
+      inlineFill(output, prefix, suffix, []),
+      expected,
+      JSON.stringify({ prefix, suffix, output }),
+    );
+});
+
+test('a fresh inline request cancels stale generation without waiting for it', async (t) => {
+  const { mkdtemp, rm } = require('node:fs/promises');
+  const path = require('node:path');
+  const dir = await mkdtemp(path.join(require('node:os').tmpdir(), 'feder-ai-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const handlers = {};
+  const started = Promise.withResolvers();
+  const apple = {
+    generate: async (_, messages, signal) => {
+      if (messages[1].content.includes('first')) {
+        started.resolve(signal);
+        return new Promise((_, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+        );
+      }
+      return 'a short useful phrase';
+    },
+  };
+  require('./ai').registerAI(
+    (name, fn) => (handlers[name] = fn),
+    () => null,
+    { app: { getPath: () => dir } },
+    apple,
+  );
+  const options = { provider: 'apple', engine: 'apple', enabled: true, key: '', scope: 'note' };
+  await handlers['ai-settings'](options);
+  const complete = (prefix) => handlers['ai-complete']({ ...options, prefix, suffix: '' });
+  const stale = complete('first ');
+  const signal = await started.promise;
+  assert.equal(await complete('second '), 'a short useful phrase');
+  assert.equal(signal.aborted, true);
+  assert.equal(await stale, '');
 });
