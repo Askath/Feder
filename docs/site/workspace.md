@@ -6,7 +6,8 @@ Open **Default project** and select a note. With both panels open, the workspace
 
 ## Choose what appears in the list
 
-- **All notes** shows the whole project, including notes in folders.
+- **All notes** shows ordinary notes in the project, including notes in folders.
+- **Templates** lists [templates](commands.md#reuse-a-note-as-a-template) from every project. Select one to edit its source.
 - **Recent** shows the five most recently updated notes. Opening a note leaves that order alone.
 - **Favorites** shows saved notes you’ve starred. Click the star beside a note’s title to add or remove it.
 - A **folder** shows its notes. A **tag** finds matching notes across folders.

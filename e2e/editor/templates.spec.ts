@@ -83,7 +83,7 @@ test('template entry points preserve selection, slash text and note identity', a
   ).toBe('---\ntemplate: yes\nid: source\n---\n# Discuss');
 });
 
-test('opens the global picker from the sidebar for a template in another project folder', async ({
+test('browses global templates separately and opens the source in its own project', async ({
   window,
   editorPage,
 }, testInfo) => {
@@ -99,18 +99,53 @@ test('opens the global picker from the sidebar for a template in another project
       markdown: '---\ntemplate: yes\n---\n# Summary',
     });
     await api.moveNote(project.id, note.id, folder.id);
+    await api.openProject('default');
   });
-  await editorPage.library.screenshot({ path: testInfo.outputPath('sidebar.png') });
+  await window.reload();
+  const explorer = window.getByRole('complementary', { name: 'Project explorer' });
+  const all = editorPage.library.getByRole('button', { name: 'All notes 3' });
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(explorer.locator('.note-entry')).toHaveCount(3);
+  await expect(explorer.getByText('Bug fix')).toHaveCount(0);
+  await editorPage.editor.fill('Unsaved draft');
   await button.press('Enter');
-  const picker = window.getByRole('dialog', { name: 'Add template' });
-  await expect(picker.getByRole('combobox')).toBeFocused();
-  await picker.getByRole('option', { name: /Weekly report.*Research/ }).click();
-  await expect(editorPage.editor).toHaveText('# Summary');
-  await expect(editorPage.editor).toBeFocused();
+  await expect(window.getByRole('dialog')).toHaveCount(0);
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(explorer.getByRole('heading', { name: 'Templates' })).toBeVisible();
+  await expect(explorer.locator('.note-entry')).toHaveCount(5);
+  await expect(explorer.getByText('Welcome to Feder')).toHaveCount(0);
+  await window.screenshot({ path: testInfo.outputPath('templates-explorer.png') });
+  await expectNoAccessibilityViolations(window);
+  const search = explorer.getByRole('searchbox');
+  await search.fill('Weekly');
+  await expect(explorer.locator('.note-entry')).toHaveCount(1);
+  const report = explorer.getByRole('button', { name: 'Weekly report' });
+  await expect(report).toContainText('Research');
+  await report.click();
+  await editorPage.unsavedDialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(editorPage.editor).toHaveText('Unsaved draft');
+  await report.click();
+  await editorPage.unsavedDialog.getByRole('button', { name: 'Discard' }).click();
+  await expect(editorPage.editor).toContainText('template: yes');
+  await expect(editorPage.project).toHaveText('Research');
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await editorPage.library.getByRole('button', { name: 'All notes 0' }).click();
+  await expect(explorer.locator('.note-entry')).toHaveCount(0);
+  await editorPage.sidebarToggle.click();
+  await explorer.getByRole('button', { name: 'Reports', exact: true }).click();
+  await expect(report).toBeVisible();
+  await editorPage.sidebarToggle.click();
+  await expect(report).toHaveCount(0);
+  await editorPage.library.getByRole('button', { name: 'Reports 1' }).click();
+  await expect(explorer.getByText('Weekly report')).toBeVisible();
+  await editorPage.editor.fill('Ordinary note');
+  await editorPage.editor.press('ControlOrMeta+s');
+  await editorPage.library.getByRole('button', { name: 'All notes 1' }).click();
+  await expect(explorer.getByText('Weekly report')).toBeVisible();
 });
 
 test('offers all four starter templates on first launch', async ({ editorPage, window }) => {
-  await editorPage.library.getByRole('button', { name: 'Templates', exact: true }).click();
+  await editorPage.editor.press('ControlOrMeta+t');
   const picker = window.getByRole('dialog', { name: 'Add template' });
   await expect(picker.getByRole('option')).toHaveCount(4);
   await picker.getByRole('option', { name: /Implementation plan/ }).click();

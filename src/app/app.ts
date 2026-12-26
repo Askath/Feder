@@ -9,6 +9,7 @@ import {
   inject,
   DestroyRef,
   signal,
+  resource,
   linkedSignal,
   viewChild,
 } from '@angular/core';
@@ -70,13 +71,14 @@ export class App implements AfterViewInit {
   private readonly settingsDialog = viewChild.required(SettingsDialog);
   private readonly openNoteDialog = viewChild<OpenNoteDialog>('quickOpen');
   private templateRange?: { from: number; to: number };
-  private initialSearch = '';
-  private readonly openRequested = signal(false);
+  private readonly openRequested = signal<{ search: string } | 'templates' | null>(null);
   private readonly showWhenReady = effect(() => {
     const dialog = this.openNoteDialog();
-    if (dialog && this.openRequested()) {
-      this.openRequested.set(false);
-      dialog.show(this.initialSearch);
+    const request = this.openRequested();
+    if (dialog && request) {
+      this.openRequested.set(null);
+      if (request === 'templates') void dialog.showTemplates();
+      else dialog.show(request.search);
     }
   });
   protected readonly projectDialog = viewChild.required(ProjectDialog);
@@ -99,6 +101,18 @@ export class App implements AfterViewInit {
     source: this.library.projectId,
     computation: () => 'all',
   });
+  protected readonly templates = resource({
+    params: () => (this.section() === 'templates' ? this.library.explorer() : undefined),
+    loader: async () => (await this.notes?.listTemplates()) ?? [],
+  });
+  protected readonly visibleExplorer = computed(() => {
+    const explorer = this.library.explorer();
+    if (this.section() === 'templates')
+      return { ...explorer, notes: this.templates.hasValue() ? this.templates.value() : [] };
+    if (this.section() === 'all' && this.sidebarOpen())
+      return { ...explorer, notes: explorer.notes.filter((note) => !note.isTemplate) };
+    return explorer;
+  });
   protected readonly favoriteIds = signal(this.loadIds('favorites'));
   protected readonly pinned = signal(this.loadIds('pins'));
   protected readonly current = computed(() =>
@@ -109,6 +123,7 @@ export class App implements AfterViewInit {
   );
   protected readonly scopeTitle = computed(() => {
     const tag = this.activeTag();
+    if (this.section() === 'templates') return 'Templates';
     if (tag) return '#' + tag;
     const key = this.section();
     if (key === 'recent') return 'Recent';
@@ -256,7 +271,7 @@ export class App implements AfterViewInit {
       this.unsavedDialog().open ||
       this.importDialog().open ||
       this.projectDialog().open ||
-      this.openRequested() ||
+      this.openRequested() !== null ||
       (this.openNoteDialog()?.open ?? false) ||
       this.settingsDialog().open ||
       this.projectExplorer().actionOpen
@@ -327,12 +342,12 @@ export class App implements AfterViewInit {
   }
 
   protected filterByTag(tag: string): void {
-    this.setTagFilter(formatTagQuery(tag));
-    this.explorerOpen.set(true);
+    this.selectSection('all');
+    this.tagFilter.set(formatTagQuery(tag));
   }
 
   protected setTagFilter(query: string): void {
-    this.section.set('all');
+    if (this.section() !== 'templates') this.section.set('all');
     this.projectExplorer().selectedFolder.set(null);
     this.tagFilter.set(query);
   }
@@ -461,7 +476,7 @@ export class App implements AfterViewInit {
   protected showTemplates(range?: { from: number; to: number }): void {
     if (this.busy) return;
     this.templateRange = range;
-    void this.openNoteDialog()?.showTemplates();
+    this.openRequested.set('templates');
   }
 
   protected applyTemplate(body: string): void {
@@ -472,8 +487,7 @@ export class App implements AfterViewInit {
 
   protected showOpenNote(initial = ''): void {
     if (!this.library.projectId() || this.native.deferOpen() || this.busy) return;
-    this.initialSearch = initial;
-    this.openRequested.set(true);
+    this.openRequested.set({ search: initial });
   }
 
   protected selectQuickOpenNote(noteId: string): void {
@@ -485,7 +499,12 @@ export class App implements AfterViewInit {
   }
 
   protected requestOpenNote(noteId: string): void {
-    if (noteId !== this.session.id()) this.requestEditorAction({ kind: 'open', noteId });
+    if (noteId === this.session.id()) return;
+    const projectId =
+      this.section() === 'templates'
+        ? this.visibleExplorer().notes.find((note) => note.id === noteId)?.projectId
+        : undefined;
+    this.requestEditorAction({ kind: 'open', noteId, projectId });
   }
 
   private requestEditorAction(action: EditorAction): void {
@@ -526,9 +545,13 @@ export class App implements AfterViewInit {
         note = (await this.api?.finishImport(action.projectId)) ?? null;
         if (!note) throw new Error('Import did not return a note');
       } else if (action.kind === 'open') {
-        const projectId = this.library.projectId();
+        const projectId = action.projectId ?? this.library.projectId();
         if (!this.notes || !projectId) throw new Error('Project not found');
         note = await this.notes.openNote(projectId, action.noteId);
+        if (projectId !== this.library.projectId()) {
+          await this.library.switchProject({ kind: 'open-project', projectId });
+          this.section.set('templates');
+        }
       }
       if (this.lifetime.destroyed) return;
       if (action.kind === 'new' && this.viewMode() === 'preview') this.viewMode.set('split');

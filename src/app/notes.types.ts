@@ -35,6 +35,8 @@ export interface NoteSummary {
   title: string;
   revision: number;
   excerpt?: string;
+  isTemplate?: boolean;
+  project?: string;
   updatedAt: number;
   tags: readonly string[];
 }
@@ -52,9 +54,7 @@ export type SaveNote = { projectId: string } & (
   | ({ noteId: string; expectedRevision: number } & ({ markdown: string } | { title: string }))
 );
 
-export interface TemplateSummary {
-  id: string;
-  title: string;
+export interface TemplateSummary extends NoteSummary {
   project: string;
 }
 

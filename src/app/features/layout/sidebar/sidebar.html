@@ -24,7 +24,13 @@
       (drop)="dropped.emit({ event: $event, id: null })"
       [class.drop]="targeted() === null"
     >
-      <svg class="nb"><use href="#nb-files" /></svg>All notes <small>{{ notes().length }}</small>
+      <svg class="nb"><use href="#nb-files" /></svg>All notes <small>{{ noteCount() }}</small>
+    </button>
+    <button
+      [attr.aria-pressed]="section() === 'templates'"
+      (click)="sectionSelected.emit('templates')"
+    >
+      <svg class="nb"><use href="#nb-file-text" /></svg>Templates
     </button>
     <button
       (click)="sectionSelected.emit('recent')"
@@ -62,10 +68,6 @@
         <svg class="nb"><use href="#nb-folder" /></svg>New folder
       </button>
     }
-    <button class="mt-4" aria-haspopup="dialog" (click)="templatesRequested.emit()">
-      <svg class="nb"><use href="#nb-file-text" /></svg>Templates
-      <kbd aria-hidden="true">{{ isMac() ? '⌘' : 'Ctrl' }} T</kbd>
-    </button>
     <section aria-labelledby="common-tags-heading">
       @if (commonTags().length) {
         <div id="common-tags-heading" class="nb-heading">Tags</div>
