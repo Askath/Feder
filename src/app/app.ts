@@ -373,6 +373,22 @@ export class App implements AfterViewInit {
     if (discarded) await this.offerFileRequest();
   }
 
+  protected handleTitleKey(event: KeyboardEvent, input: HTMLInputElement): void {
+    if (event.isComposing) return;
+    if (event.key === 'Escape') input.value = this.session.title();
+    else if (event.key !== 'Enter') return;
+    input.blur();
+    this.editor()?.focus();
+  }
+
+  protected renameNote(input: HTMLInputElement): void {
+    const title = input.value.trim();
+    input.value = this.session.title();
+    if (!title || title === input.value || this.busy || !this.session.id()) return;
+    this.error.set('');
+    void this.save(title);
+  }
+
   protected requestSave(): void {
     if (this.busy) return;
     this.error.set('');
@@ -538,6 +554,7 @@ export class App implements AfterViewInit {
   protected async save(title?: string, copy = false): Promise<void> {
     const editor = this.editor();
     if (!editor || this.operation !== 'idle') return;
+    const renaming = this.session.id() && title !== undefined && !copy;
     this.operation = 'saving';
     let saved = false;
     try {
@@ -567,7 +584,7 @@ export class App implements AfterViewInit {
       this.error.set('Could not save the note. Please try again.');
     } finally {
       this.operation = 'idle';
-      if (!this.lifetime.destroyed) this.editor()?.focus();
+      if (!renaming && !this.lifetime.destroyed) this.editor()?.focus();
     }
     if (!this.lifetime.destroyed) await this.resolveSwitch(saved ? 'saved' : 'cancel');
   }

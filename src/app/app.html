@@ -81,8 +81,20 @@
   />
   <header class="note-header">
     <div class="flex items-center gap-2">
-      <h2 class="truncate">{{ session.title() }}</h2>
-      <span class="flex-1"></span>
+      <h2 class="min-w-0 flex-1" [attr.aria-label]="session.title()">
+        @if (session.id()) {
+          <input
+            #noteTitle
+            class="-mx-2 -my-1 block max-w-full field-sizing-content truncate px-2 py-1 not-focus:cursor-pointer not-focus:bg-transparent! focus:text-clip"
+            aria-label="Note title"
+            [value]="session.title()"
+            (blur)="renameNote(noteTitle)"
+            (keydown)="handleTitleKey($event, noteTitle)"
+          />
+        } @else {
+          {{ session.title() }}
+        }
+      </h2>
       @if (session.id()) {
         <button
           class="nb-icon"

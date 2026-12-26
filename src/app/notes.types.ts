@@ -47,8 +47,9 @@ export interface BodyMatch {
   noteId: string;
 }
 
-export type SaveNote = { projectId: string; markdown: string } & (
-  { title: string } | { noteId: string; expectedRevision: number }
+export type SaveNote = { projectId: string } & (
+  | { title: string; markdown: string }
+  | ({ noteId: string; expectedRevision: number } & ({ markdown: string } | { title: string }))
 );
 
 export interface NoteLibrary {

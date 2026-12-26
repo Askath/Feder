@@ -73,3 +73,28 @@ it('retains the original draft and revision if saving a conflict copy fails', as
   expect(session.id()).toBe('two');
   expect(session.dirty()).toBe(false);
 });
+
+it('renames without saving dirty Markdown and uses the new revision on save', async () => {
+  const saveNote = vi.fn().mockResolvedValue({ ...note, title: 'Renamed', revision: 3 });
+  TestBed.overrideProvider(NOTE_LIBRARY, { useValue: { saveNote } });
+  const session = TestBed.inject(NoteSession);
+  session.load(note);
+  session.edit();
+  await session.save('work', 'draft', 'Renamed');
+  expect(saveNote).toHaveBeenCalledWith({
+    projectId: 'work',
+    noteId: 'one',
+    expectedRevision: 2,
+    title: 'Renamed',
+  });
+  expect(session.title()).toBe('Renamed');
+  expect(session.dirty()).toBe(true);
+  await session.save('work', 'draft');
+  expect(saveNote).toHaveBeenLastCalledWith({
+    projectId: 'work',
+    noteId: 'one',
+    expectedRevision: 3,
+    markdown: 'draft',
+  });
+  expect(session.dirty()).toBe(false);
+});
