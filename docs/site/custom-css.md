@@ -4,6 +4,10 @@ Use a stylesheet to change how your workspace looks. The rules apply across proj
 
 <a href="/assets/guide/example.css" download="example.css">Download Firefly, a Monokai-inspired theme (example.css)</a>
 
+<a href="/assets/guide/classic-dark.css" download="classic-dark.css">Download Classic Dark (classic-dark.css)</a> to restore Feder’s previous dark workspace colors. Paste the file contents into **Settings → Custom CSS**, enable workspace styles and select **Save**. Light mode keeps its default colors.
+
+Compare [the default dark theme](/assets/guide/monokai.png) with [Classic Dark](/assets/guide/classic-dark.png).
+
 ## Load a theme from GitHub
 
 Open a public CSS file on GitHub and select **Raw**. Copy the address starting with `https://raw.githubusercontent.com/`. In **Settings → Custom CSS**, paste it into **GitHub Raw URL** and select **Load URL**.
@@ -64,21 +68,23 @@ main {
 
 | Property           | Used for                                        | Light     | Dark      |
 | ------------------ | ----------------------------------------------- | --------- | --------- |
-| `--canvas`         | Workspace and editor backgrounds                | `#ffffff` | `#1b1c23` |
-| `--sidebar`        | Library background                              | `#f2f3f8` | `#14151b` |
-| `--surface`        | Controls and raised surfaces                    | `#ffffff` | `#24252f` |
-| `--ink`            | Primary text and icons                          | `#22232e` | `#f2f2f7` |
-| `--muted`          | Secondary text, dates and line numbers          | `#606477` | `#a3a6b8` |
-| `--accent`         | Selected controls, focus rings and highlights   | `#5146c7` | `#aba2ff` |
-| `--on-accent`      | Text and icons on accent backgrounds            | `#ffffff` | `#242339` |
-| `--link`           | Preview links                                   | `#5146c7` | `#b9b2ff` |
-| `--line`           | Dividers and borders                            | `#dfe1ea` | `#30313c` |
-| `--panel`          | Note list and its header                        | `#fafafd` | `#181920` |
-| `--body-text`      | Sidebar buttons, note excerpts and preview text | `#393c4b` | `#d6d7e1` |
+| `--canvas`         | Workspace and editor backgrounds                | `#ffffff` | `#2c2a2e` |
+| `--sidebar`        | Library background                              | `#f2f3f8` | `#252326` |
+| `--surface`        | Controls and raised surfaces                    | `#ffffff` | `#3d3c40` |
+| `--ink`            | Primary text and icons                          | `#22232e` | `#fcfcfa` |
+| `--muted`          | Secondary text, dates and line numbers          | `#606477` | `#bbb8bd` |
+| `--accent`         | Selected controls, focus rings and highlights   | `#5146c7` | `#ffd866` |
+| `--on-accent`      | Text and icons on accent backgrounds            | `#ffffff` | `#252326` |
+| `--link`           | Preview links                                   | `#5146c7` | `#dcbaff` |
+| `--line`           | Dividers and borders                            | `#dfe1ea` | `#49464b` |
+| `--panel`          | Note list and its header                        | `#fafafd` | `#29272b` |
+| `--body-text`      | Sidebar buttons, note excerpts and preview text | `#393c4b` | `#fcfcfa` |
 | `--danger`         | Errors, including diagram errors                | `#a51d35` | `#ff8da9` |
-| `--syntax-keyword` | Code keywords, selector tags and literals       | `#7144a0` | `#b9aaf8` |
+| `--syntax-keyword` | Code keywords, selector tags and literals       | `#7144a0` | `#ff7999` |
 | `--syntax-string`  | Code strings and attributes                     | `#006b60` | `#ffd866` |
-| `--syntax-number`  | Code numbers and built-ins                      | `#905000` | `#fc9867` |
+| `--syntax-number`  | Code numbers and built-ins                      | `#905000` | `#a99eec` |
+
+In dark mode, `--editor-heading` controls Markdown headings (`#b3db82`) and `--editor-code` controls inline code (`#a99eec`) in the editor.
 
 ### Tags
 

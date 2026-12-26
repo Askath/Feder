@@ -8,7 +8,10 @@ describe('theme registry', () => {
   });
 });
 
-it('uses yellow for Monokai headings', async () => {
+it('uses the dark palette for Markdown headings and inline code', async () => {
   const { monokaiYellowDefinition } = await import('./themes');
-  expect(monokaiYellowDefinition.syntax.heading.color).toBe('#ffd866');
+  const { heading, headingLevel, monospace } = monokaiYellowDefinition.syntax;
+  expect(heading.color).toBe('var(--editor-heading)');
+  expect(headingLevel?.color).toBe(heading.color);
+  expect(monospace?.color).toBe('var(--editor-code)');
 });

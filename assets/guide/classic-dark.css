@@ -1,0 +1,24 @@
+/* Classic Dark restores Feder's previous dark workspace colors. */
+.navigation-pane,
+main {
+  --canvas: light-dark(#ffffff, #1b1c23);
+  --sidebar: light-dark(#f2f3f8, #14151b);
+  --surface: light-dark(#ffffff, #24252f);
+  --ink: light-dark(#22232e, #f2f2f7);
+  --muted: light-dark(#606477, #a3a6b8);
+  --accent: light-dark(#5146c7, #aba2ff);
+  --on-accent: light-dark(#ffffff, #242339);
+  --link: light-dark(#5146c7, #b9b2ff);
+  --line: light-dark(#dfe1ea, #30313c);
+  --panel: light-dark(#fafafd, #181920);
+  --body-text: light-dark(#393c4b, #d6d7e1);
+  --syntax-keyword: light-dark(#7144a0, #b9aaf8);
+  --syntax-number: light-dark(#905000, #fc9867);
+  --editor-heading: #ffd866;
+  --editor-code: #f8f8f2;
+  --wash: color-mix(in srgb, var(--accent) 13%, transparent);
+  --hover: color-mix(in srgb, var(--ink) 6%, transparent);
+  --edge: 1px solid var(--line);
+  background-color: var(--canvas);
+  color: var(--ink);
+}
