@@ -714,3 +714,42 @@ test('empty YAML and block identity values preserve the following fields', (t) =
     assert.ok(note.markdown.endsWith('---\nBody'));
   }
 });
+
+test('all starter guides and templates have unique, resolvable IDs across restarts', (t) => {
+  const root = directory(t);
+  const snapshot = (library) => {
+    const notes = library.listNotes('default');
+    const templates = library.listTemplates();
+    assert.equal(templates.length, starterTitles.length);
+    assert.equal(notes.length, require('./sample-notes.cjs').length + templates.length);
+    const projectId = library.publicProjectId('default');
+    assert.match(projectId, /^p[a-f0-9]{12}$/);
+    assert.equal(library.resolveProject(projectId), 'default');
+
+    const ids = new Map();
+    for (const { id } of notes) {
+      const { markdown } = library.readNote('default', id);
+      const header = /^---\r?\n([\s\S]*?)\r?\n---/.exec(markdown);
+      assert.ok(header, id);
+      const fields = require('yaml').parse(header[1]);
+      assert.equal(fields.project_id, projectId);
+      assert.match(fields.note_id, /^n[a-f0-9]{12}$/);
+      assert.equal(library.resolveNote('default', fields.note_id), id);
+      assert.equal(ids.has(fields.note_id), false);
+      ids.set(fields.note_id, id);
+    }
+    return { projectId, ids };
+  };
+
+  let library = openLibrary(root);
+  t.after(() => library.close());
+  const first = snapshot(library);
+  library.close();
+  library = openLibrary(root);
+  assert.deepEqual(snapshot(library), first);
+  library.resetLibrary();
+  const reset = snapshot(library);
+  library.close();
+  library = openLibrary(root);
+  assert.deepEqual(snapshot(library), reset);
+});
