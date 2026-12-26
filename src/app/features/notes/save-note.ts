@@ -2,19 +2,16 @@ import type { Editor } from '../editor/editor';
 import type { ProjectLibrary } from '../projects/project-library';
 import type { NoteSession } from './note-session';
 
-export async function saveNote(
+export async function finishSave(
   session: NoteSession,
   editor: Editor,
   library: ProjectLibrary,
-  section: string,
-  title: string | undefined,
-  copy: boolean,
+  section: string | undefined,
+  before: string,
+  canonical: string | undefined,
 ) {
   const projectId = library.projectId();
-  const folder =
-    !session.id() || copy ? library.explorer().folders.find((f) => f.id === section) : undefined;
-  const before = editor.markdown;
-  const canonical = await session.save(projectId, before, title, copy);
+  const folder = library.explorer().folders.find((f) => f.id === section);
   if (canonical !== undefined && !session.dirty()) {
     // Only the header changed. Keep the cursor in the body, including when
     // Place Image is waiting for the first save to finish.

@@ -17,7 +17,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { markdown } from '@codemirror/lang-markdown';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { slashCommands } from './slash-commands';
@@ -209,7 +209,11 @@ export class Editor implements AfterViewInit, OnDestroy {
   }
 
   applyIdentity(to: number, insert: string): void {
-    this.editor?.dispatch({ changes: { from: 0, to, insert }, userEvent: 'identity' });
+    this.editor?.dispatch({
+      changes: { from: 0, to, insert },
+      userEvent: 'identity',
+      annotations: Transaction.addToHistory.of(false),
+    });
   }
 
   load(markdownText = ''): void {

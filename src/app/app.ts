@@ -685,14 +685,18 @@ export class App implements AfterViewInit {
     this.operation = 'saving';
     let saved = false;
     try {
-      const { saveNote } = await import('./features/notes/save-note');
-      const warning = await saveNote(
+      // Capture the document and edit version before yielding to the event loop.
+      const section = !this.session.id() || copy ? this.section() : undefined;
+      const before = editor.markdown;
+      const canonical = await this.session.save(this.library.projectId(), before, title, copy);
+      const { finishSave } = await import('./features/notes/save-note');
+      const warning = await finishSave(
         this.session,
         editor,
         this.library,
-        this.section(),
-        title,
-        copy,
+        section,
+        before,
+        canonical,
       );
       if (warning) this.warning.set(warning);
       saved = true;

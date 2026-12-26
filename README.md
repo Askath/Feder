@@ -74,3 +74,36 @@ If you have unsaved edits, choose **Save a copy** to keep both versions, or
 **Cancel** to keep editing locally. **Reopen saved version** discards your draft.
 Run `pnpm test:mcp` to type-check the server and exercise the stdio workflow
 against a temporary library.
+
+## Plan and resume work with Feder
+
+The [fill-out-template skill](.agents/skills/fill-out-template/SKILL.md) ships in
+this checkout's `.agents/skills` directory. For another Codex repository, run
+these commands from that repository's root, replacing the source path. If you
+already have a customized copy, review it before upgrading.
+
+```sh
+mkdir -p .agents/skills
+cp -R /path/to/Feder/.agents/skills/fill-out-template .agents/skills/
+```
+
+[Connect Feder](#connect-an-mcp-client), set the project ID in that repository's
+`AGENTS.md` and start a fresh Codex session. Confirm `$fill-out-template` appears
+in the skill picker and `list_projects` returns the configured ID.
+
+Save a rough note or insert **Implementation plan** with Cmd+T or Ctrl+T. Copy
+the two IDs from its YAML. The skill parses the link below as text.
+Replace both example IDs before sending it to the agent.
+
+```text
+$fill-out-template Draft [Search](feder://p7e63b0a829fc/n8c1f0ad329ba) for review.
+```
+
+For a new task, try `$fill-out-template Create a plan for keyboard search in this project's Feder library.`
+Save the returned reference. Review and save your edits in Feder before approving
+the work. In a later session, pass the same reference with “Resume” to continue
+from the first unfinished phase.
+
+The [two-session walkthrough](.agents/skills/fill-out-template/walkthrough.md)
+shows the expected note changes. Existing libraries keep their customized
+templates. The skill adds missing progress fields to the task itself.

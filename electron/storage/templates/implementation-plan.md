@@ -30,7 +30,7 @@
 >
 > - **One fact per bullet.** Never pack several facts into one sentence separated by semicolons or parentheses. Split into sub-bullets instead.
 > - **Current State**: one `###` subsection per topic (a slice, a file, a call site, tests, consumers) if it gets long. Under the heading, a one-line scope (file path, branch, where it's staged), then flat bullets with `file:line` references. Nest only where a bullet branches (e.g. mobile vs desktop).
-> - **Decisions Needed**: a numbered list. Each item is a bold title and a one-line question, then each option as a task sub-item: bold name, "(Recommended)" on the one you'd pick, and a one-line summary. Nest one consideration per bullet under each option. When a picture explains an option better than words, such as a layout, a flow or a state change, add a Mermaid diagram, an inline SVG or HTML under that option, indented to the option's sub-bullets. The user may answer by checking an option's box in Inkdrop; treat a checked option as the decision. Once the user settles a decision, check it (`1. [x]`), delete the other options, and drop the chosen option's checkbox.
+> - **Decisions Needed**: a numbered list. Each item is a bold title and a one-line question, then each option as a task sub-item: bold name, "(Recommended)" on the one you'd pick, and a one-line summary. Nest one consideration per bullet under each option. When a picture explains an option better than words, such as a layout, a flow or a state change, add a Mermaid diagram, an inline SVG or HTML under that option, indented to the option's sub-bullets. The user may answer by checking an option's box in Feder; treat a checked option as the decision. Once the user settles a decision, check it (`1. [x]`), delete the other options, and drop the chosen option's checkbox.
 > - **Status**: each phase is a task with a one-line summary, then sub-bullets listing what was done, one change per bullet.
 
 ## Requirements Restatement
@@ -66,9 +66,15 @@ if (isMacOS()) {
 
 ## Implementation Phases
 
-### Phase 1:
+### Phase 1
 
-### Phase 2:
+- Files and proposed changes
+- Check to run and expected result
+
+### Phase 2
+
+- Files and proposed changes
+- Check to run and expected result
 
 ## Dependencies
 
@@ -85,15 +91,23 @@ if (isMacOS()) {
 
 ## Status
 
-- [ ] **Phase 1**: summary. Done <date> on <branch>, committed or uncommitted.
-  - One change per sub-bullet.
-- [ ] **Phase 2**:
+State: draft
+
+- Approval and agreed scope
+- [ ] **Phase 1** — Record changes and check results.
+- [ ] **Phase 2** — Record changes and check results.
+- Blockers and next action
+
+## Follow-up
+
+- Remaining questions or work outside the agreed scope
 
 ## Outcome
 
-- **Commit**: [`hash`](https://github.com/user/repo/commit/abc123)
-
-## Follow-up
+- Delivered changes and commits
+- Checks run and results
+- Deviations and reasons
+- Remaining work
 
 > # !Example
 >
@@ -163,7 +177,7 @@ if (isMacOS()) {
 > - **Action**: Build one `Dialog` with a `switch (step)` selecting content + actions for scanning/stats/notebook/progress (see the step union sketched below); merge the two old stylesheets under a new root class
 >
 > ```ts filename="src/import-wizard-dialog.tsx" line=1 title="Proposed step union for the merged wizard"
-> type WizardStep = "scanning" | "stats" | "notebook" | "progress";
+> type WizardStep = 'scanning' | 'stats' | 'notebook' | 'progress';
 > // oversized-file errors render within 'stats'; importError renders within 'progress'
 > // 'scanning' and 'progress' share one status-line renderer, parameterized by label (Decisions Needed #4)
 > ```
@@ -178,7 +192,7 @@ if (isMacOS()) {
 >
 > ```ts filename="src/index.tsx" line=21 title="Proposed state shape, replacing the two separate useModal() instances above"
 > const wizardDialog = useModal();
-> const [step, setStep] = useState<WizardStep>("scanning");
+> const [step, setStep] = useState<WizardStep>('scanning');
 > const [filePaths, setFilePaths] = useState<string[]>([]);
 > const [totalSize, setTotalSize] = useState(0);
 > const [selectedBookId, setSelectedBookId] = useState<string | null>(null);
