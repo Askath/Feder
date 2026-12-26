@@ -118,6 +118,9 @@ function registerNoteHandlers() {
     getLibrary().moveNote(projectId, noteId, folderId),
   );
   handle('set-explorer-sort', (projectId, sort) => getLibrary().setExplorerSort(projectId, sort));
+  handle('changed-note', (projectId, id, revision) =>
+    getLibrary().changedNote(projectId, id, revision),
+  );
   handle('open-note', (projectId, id) => getLibrary().openNote(projectId, id));
   ipcMain.handle('place-image', async (event, projectId, noteId) => {
     const window = senderWindow(event);

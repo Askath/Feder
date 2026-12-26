@@ -1,3 +1,4 @@
+const { identities, withIdentity } = require('./identity.cjs');
 const { searchBodies, startSearchWorker } = require('./body-search.cjs');
 const { randomUUID } = require('node:crypto');
 const { mkdir, readFile, unlink, writeFile } = require('node:fs/promises');
@@ -76,10 +77,12 @@ function readMarkdown(filename) {
   return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(filename));
 }
 
-function openLibrary(directory, { backgroundSearch = false } = {}) {
+function openLibrary(directory, { backgroundSearch = false, generateId } = {}) {
   const filename = join(directory, 'notes.sqlite');
   const attachments = join(directory, 'attachments');
   const db = new DatabaseSync(filename);
+  db.exec('PRAGMA busy_timeout = 3000');
+  const ids = identities(db, generateId);
   let worker;
   const close = () => {
     db.close();
@@ -119,6 +122,20 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
     return decodeTags(note);
   }
 
+  function readTemplateNote(id) {
+    const note =
+      typeof id === 'string' &&
+      db
+        .prepare(
+          `SELECT ${noteColumns}, ${tagColumn}, markdown FROM notes
+       JOIN note_templates ON note_id = notes.id WHERE notes.id = ?`,
+        )
+        .get(id);
+    if (!note || parseFrontMatter(note.markdown)?.get('template') !== 'yes')
+      throw new Error('Template not found');
+    return { ...decodeTags(note), markdown: markdownBody(note.markdown) };
+  }
+
   function indexMetadata({ id, markdown }) {
     const document = parseFrontMatter(markdown);
     const tags = parseTags(document);
@@ -148,15 +165,17 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
     }
 
     ensureRootNotebook(projectId);
+    const publicId = ids.allocate('notes');
+    markdown = withIdentity(markdown, ids.project(projectId), publicId);
     const note = db
       .prepare(
         `
-      INSERT INTO notes (id, project_id, notebook_id, title, markdown, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO notes (id, public_id, project_id, notebook_id, title, markdown, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       RETURNING ${noteColumns}, markdown
     `,
       )
-      .get(id, projectId, projectId, title.trim(), markdown, now, now);
+      .get(id, publicId, projectId, projectId, title.trim(), markdown, now, now);
     indexNote(note);
     return { ...note, tags: indexMetadata(note) };
   }
@@ -322,6 +341,7 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
         defaultProjectId,
         'Default project',
       );
+      ids.migrate();
       ensureRootNotebook(defaultProjectId);
       if (!getSetting('note-tags-backfilled') || !getSetting('templates-v1')) {
         for (const note of db.prepare('SELECT id, markdown FROM notes').iterate())
@@ -450,6 +470,18 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
         lastNoteId: getSetting(`last-note:${lastProjectId}`) ?? null,
       };
     },
+    resolveProject: ids.resolveProject,
+    resolveNote: ids.resolveNote,
+    publicProjectId: ids.project,
+    publicNoteId: ids.note,
+    createNote: (projectId, title, markdown) =>
+      transaction(() => createNote(projectId, title, markdown)),
+    changedNote(projectId, id, revision) {
+      const changed = db
+        .prepare('SELECT 1 FROM notes WHERE project_id=? AND id=? AND revision > ?')
+        .get(projectId, id, revision);
+      return changed ? readNote(projectId, id) : null;
+    },
     listNotes,
     listTemplates() {
       return db
@@ -464,16 +496,8 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
         .all()
         .map(decodeTags);
     },
-    readTemplate(id) {
-      const note =
-        typeof id === 'string' &&
-        db
-          .prepare('SELECT markdown FROM notes JOIN note_templates ON note_id = id WHERE id = ?')
-          .get(id);
-      if (!note || parseFrontMatter(note.markdown)?.get('template') !== 'yes')
-        throw new Error('Template not found');
-      return markdownBody(note.markdown);
-    },
+    readTemplate: (id) => readTemplateNote(id).markdown,
+    readTemplateNote,
     createProject(name) {
       if (typeof name !== 'string' || !name.trim()) throw new Error('Project name is required');
       const trimmed = name.trim().normalize('NFC');
@@ -487,7 +511,11 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
           throw new Error('A project with that name already exists');
         }
         const id = randomUUID();
-        db.prepare('INSERT INTO projects (id, name) VALUES (?, ?)').run(id, trimmed);
+        db.prepare('INSERT INTO projects (id, name, public_id) VALUES (?, ?, ?)').run(
+          id,
+          trimmed,
+          ids.allocate('projects'),
+        );
         ensureRootNotebook(id);
         setSetting('last-project', id);
         return { id, name: trimmed };
@@ -581,7 +609,13 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
         }
 
         const column = rename ? 'title' : 'markdown';
-        const value = rename ? title.trim() : markdown;
+        const current = db
+          .prepare('SELECT public_id FROM notes WHERE id=? AND project_id=? AND revision=?')
+          .get(noteId, projectId, expectedRevision);
+        if (!current) throw new Error('Note revision conflict');
+        const value = rename
+          ? title.trim()
+          : withIdentity(markdown, ids.project(projectId), current.public_id);
         const note = db
           .prepare(
             `

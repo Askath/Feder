@@ -151,7 +151,7 @@ for (const choice of ['Save a copy', 'Reopen saved version']) {
     await editorPage.editor.press('ControlOrMeta+s');
     const dialog = window.getByRole('dialog', { name: 'Save conflict' });
     await dialog.press('Escape');
-    await expect(editorPage.editor).toHaveText('Local text');
+    await expect(editorPage.editor).toContainText('Local text');
     await editorPage.editor.press('ControlOrMeta+s');
     await expect(dialog).toBeVisible();
     await expectNoAccessibilityViolations(window);
@@ -161,9 +161,9 @@ for (const choice of ['Save a copy', 'Reopen saved version']) {
       await expect(window.locator('.note-entry[aria-current=true]')).toHaveAccessibleName(
         'Welcome to Feder (copy)',
       );
-      await expect(editorPage.editor).toHaveText('Local text');
+      await expect(editorPage.editor).toContainText('Local text');
       await window.getByRole('button', { name: 'Welcome to Feder', exact: true }).click();
     }
-    await expect(editorPage.editor).toHaveText('Remote text');
+    await expect(editorPage.editor).toContainText('Remote text');
   });
 }

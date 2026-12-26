@@ -19,7 +19,7 @@ import { Sidebar } from './features/layout/sidebar/sidebar';
 import { Footer } from './features/layout/footer/footer';
 import { Toolbar } from './features/layout/toolbar/toolbar';
 import type { ViewMode } from './features/layout/view-switcher/view-switcher';
-import { Dialog } from './features/layout/dialog/dialog';
+import { ConflictDialog } from './features/layout/dialog/conflict-dialog/conflict-dialog';
 import { SaveDialog } from './features/layout/dialog/save-dialog/save-dialog';
 import { UnsavedDialog } from './features/layout/dialog/unsaved-dialog/unsaved-dialog';
 import { resolveTheme } from './themes/themes';
@@ -52,7 +52,7 @@ import {
     Footer,
     Toolbar,
     Editor,
-    Dialog,
+    ConflictDialog,
     SaveDialog,
     UnsavedDialog,
     ImportDialog,
@@ -67,7 +67,7 @@ import {
 })
 export class App implements AfterViewInit {
   protected readonly editor = viewChild(Editor);
-  private readonly conflictDialog = viewChild.required<Dialog>('conflict');
+  protected readonly conflict = signal<object | null>(null);
   private readonly saveDialog = viewChild.required(SaveDialog);
   private readonly unsavedDialog = viewChild.required(UnsavedDialog);
   private readonly importDialog = viewChild.required(ImportDialog);
@@ -293,7 +293,7 @@ export class App implements AfterViewInit {
       this.lifetime.destroyed ||
       this.operation !== 'idle' ||
       this.native.checking ||
-      this.conflictDialog().open ||
+      !!this.conflict() ||
       this.saveDialog().open ||
       this.unsavedDialog().open ||
       this.importDialog().open ||
@@ -325,6 +325,22 @@ export class App implements AfterViewInit {
       lastNoteId = await this.library.initialize();
     } catch {
       this.error.set('Could not open the note library. Please restart the app to retry.');
+    }
+    if (this.notes?.changedNote) {
+      const { watchNote } = await import('./features/notes/watch-note');
+      if (this.lifetime.destroyed) return;
+      this.lifetime.onDestroy(
+        watchNote(
+          this.notes,
+          this.session,
+          () => this.busy,
+          (note) => this.editor()?.load(note.markdown),
+          () => {
+            this.conflict.set({});
+          },
+          () => this.library.notesChanged(),
+        ),
+      );
     }
     if (this.lifetime.destroyed) return;
     this.native.listen(
@@ -649,7 +665,7 @@ export class App implements AfterViewInit {
   }
 
   protected async resolveConflict(choice: 'copy' | 'reload' | 'cancel'): Promise<void> {
-    this.conflictDialog().close();
+    this.conflict.set(null);
     if (choice === 'copy') {
       await this.save(this.session.title() + ' (copy)', true);
       return;
@@ -669,27 +685,21 @@ export class App implements AfterViewInit {
     this.operation = 'saving';
     let saved = false;
     try {
-      const projectId = this.library.projectId();
-      const folder =
-        !this.session.id() || copy
-          ? this.library.explorer().folders.find((f) => f.id === this.section())
-          : undefined;
-      await this.session.save(projectId, editor.markdown, title, copy);
-      const noteId = this.session.id();
-      if (folder && projectId && noteId) {
-        try {
-          await this.library.moveNote(projectId, noteId, folder.id);
-        } catch {
-          this.warning.set(
-            'Note saved in the project root. Could not move it to the selected folder.',
-          );
-        }
-      }
+      const { saveNote } = await import('./features/notes/save-note');
+      const warning = await saveNote(
+        this.session,
+        editor,
+        this.library,
+        this.section(),
+        title,
+        copy,
+      );
+      if (warning) this.warning.set(warning);
       saved = true;
       await this.library.notesChanged();
     } catch (error) {
       if (error instanceof Error && error.message.includes('Note revision conflict')) {
-        if (!this.lifetime.destroyed) this.conflictDialog().show();
+        if (!this.lifetime.destroyed) this.conflict.set({});
         return;
       }
       this.error.set('Could not save the note. Please try again.');

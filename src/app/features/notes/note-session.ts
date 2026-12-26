@@ -32,6 +32,7 @@ export class NoteSession {
   private readonly modified = signal(false);
   readonly draftTitle = signal('');
   readonly dirty = computed(() => this.modified() || !!this.draftTitle().trim());
+  readonly current = this.active.asReadonly();
   readonly projectId = computed(() => this.active()?.projectId);
   readonly id = computed(() => this.active()?.id);
   readonly tags = computed(() => this.active()?.tags ?? []);
@@ -54,7 +55,7 @@ export class NoteSession {
     markdown: string,
     title?: string,
     copy = false,
-  ): Promise<void> {
+  ): Promise<string | undefined> {
     if (!this.api || !projectId) throw new Error('Project not found');
     const version = this.editVersion;
     const note = copy ? undefined : this.active();
@@ -72,5 +73,7 @@ export class NoteSession {
     this.active.set(result);
     this.draftTitle.set('');
     if (!rename) this.modified.set(this.editVersion !== version);
+    if (!rename && !this.dirty() && result.markdown !== markdown) return result.markdown;
+    return undefined;
   }
 }

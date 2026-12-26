@@ -64,6 +64,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   moveNote: (projectId, noteId, folderId) =>
     ipcRenderer.invoke('move-note', projectId, noteId, folderId),
   setExplorerSort: (projectId, sort) => ipcRenderer.invoke('set-explorer-sort', projectId, sort),
+  changedNote: (projectId, id, revision) =>
+    ipcRenderer.invoke('changed-note', projectId, id, revision),
   openNote: (projectId, id) => ipcRenderer.invoke('open-note', projectId, id),
   saveNote: (request) => ipcRenderer.invoke('save-note', request),
   peekImport: () => ipcRenderer.invoke('peek-import'),

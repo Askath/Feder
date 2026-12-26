@@ -1,3 +1,6 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { z } from 'zod';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '../../fixtures';
@@ -143,5 +146,68 @@ test('preserves Markdown through view and theme changes, save and reopen', async
   await dialog.getByRole('option', { name: /Route journal/ }).click();
   await expect(preview.getByRole('heading', { name: 'Café at dawn' })).toBeVisible();
   // Compare each line exactly, including the two spaces that encode a hard break.
-  await expect.poll(() => editor.locator('.cm-line').allTextContents()).toEqual(lines);
+  await expect
+    .poll(() => editor.locator('.cm-line').allTextContents())
+    .toEqual([
+      '---',
+      expect.stringMatching(/^project_id: p[a-f0-9]{12}$/),
+      expect.stringMatching(/^note_id: n[a-f0-9]{12}$/),
+      ...lines.slice(1),
+    ]);
+});
+
+test('refreshes clean notes and offers to recover dirty edits', async ({
+  window,
+  editorPage,
+  dataDir,
+}) => {
+  const { editor, saveDialog } = editorPage;
+  await editor.fill('Plan');
+  await editor.press('ControlOrMeta+s');
+  await saveDialog.getByLabel('Note title').fill('Agent plan');
+  await saveDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(window.getByRole('heading', { name: 'Agent plan' })).toBeVisible();
+  const client = new Client({ name: 'desktop-test', version: '1' });
+  await client.connect(
+    new StdioClientTransport({ command: process.execPath, args: ['mcp/server.mts', dataDir] }),
+  );
+  try {
+    const original = await editor.innerText();
+    const ref = {
+      projectId: /project_id: (p\w+)/.exec(original)?.[1],
+      noteId: /note_id: (n\w+)/.exec(original)?.[1],
+    };
+    const read = async () => {
+      const result = await client.callTool({ name: 'read_note', arguments: ref });
+      const [{ text }] = z.array(z.object({ text: z.string() })).parse(result.content);
+      return z.object({ markdown: z.string(), revision: z.number() }).parse(JSON.parse(text));
+    };
+    const write = (expectedRevision: number, markdown: string) =>
+      client.callTool({ name: 'update_note', arguments: { ...ref, expectedRevision, markdown } });
+    const first = await read();
+    await editor.fill('Developer requirement');
+    await editor.press('ControlOrMeta+s');
+    await expect(window.getByRole('main').getByText('Unsaved changes')).toBeHidden();
+    expect((await write(first.revision, 'Stale')).isError).toBe(true);
+    const latest = await read();
+    expect(latest.markdown).toContain('Developer requirement');
+    expect((await write(latest.revision, latest.markdown + '\n\n# Progress')).isError).toBeFalsy();
+    await expect(editor).toContainText('Progress');
+    await expect(
+      window
+        .getByRole('region', { name: 'Markdown preview' })
+        .getByRole('heading', { name: 'Progress' }),
+    ).toBeVisible();
+    await editor.fill('Local requirement');
+    expect((await write((await read()).revision, 'Remote')).isError).toBeFalsy();
+    const conflict = window.getByRole('dialog', { name: 'Save conflict' });
+    await expect(conflict).toBeVisible();
+    await expectNoAccessibilityViolations(window);
+    await conflict.getByRole('button', { name: 'Save a copy' }).click();
+    await expect(editor).toContainText('Local requirement');
+    await expect(window.getByRole('heading', { name: 'Agent plan (copy)' })).toBeVisible();
+    expect((await read()).markdown).toContain('Remote');
+  } finally {
+    await client.close();
+  }
 });

@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "allowJs": true,
+    "noEmit": true,
+    "module": "NodeNext",
+    "types": ["node"]
+  },
+  "include": ["server.mts"]
+}

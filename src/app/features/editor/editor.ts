@@ -208,6 +208,10 @@ export class Editor implements AfterViewInit, OnDestroy {
     this.editor?.dispatch({ effects: this.editable.reconfigure(EditorView.editable.of(enabled)) });
   }
 
+  applyIdentity(to: number, insert: string): void {
+    this.editor?.dispatch({ changes: { from: 0, to, insert }, userEvent: 'identity' });
+  }
+
   load(markdownText = ''): void {
     if (!this.editor) return;
     this.editor.setState(this.createEditorState(markdownText));
@@ -368,7 +372,7 @@ export class Editor implements AfterViewInit, OnDestroy {
             );
           }
           if (update.docChanged) {
-            this.edited.emit();
+            if (!update.transactions.some((t) => t.isUserEvent('identity'))) this.edited.emit();
             this.previewTimer ??= setTimeout(() => {
               this.previewTimer = undefined;
               this.previewMarkdown.set(this.markdown);
