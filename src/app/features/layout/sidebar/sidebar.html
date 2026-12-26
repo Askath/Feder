@@ -27,6 +27,12 @@
       <svg class="nb"><use href="#nb-files" /></svg>All notes <small>{{ noteCount() }}</small>
     </button>
     <button
+      [attr.aria-pressed]="section() === 'templates'"
+      (click)="sectionSelected.emit('templates')"
+    >
+      <svg class="nb"><use href="#nb-file-text" /></svg>Templates
+    </button>
+    <button
       (click)="sectionSelected.emit('recent')"
       [attr.aria-pressed]="!activeTag() && section() === 'recent'"
     >
@@ -62,13 +68,6 @@
         <svg class="nb"><use href="#nb-folder" /></svg>New folder
       </button>
     }
-    <button
-      class="mt-4"
-      [attr.aria-pressed]="section() === 'templates'"
-      (click)="sectionSelected.emit('templates')"
-    >
-      <svg class="nb"><use href="#nb-file-text" /></svg>Templates
-    </button>
     <section aria-labelledby="common-tags-heading">
       @if (commonTags().length) {
         <div id="common-tags-heading" class="nb-heading">Tags</div>

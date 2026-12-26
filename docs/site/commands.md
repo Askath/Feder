@@ -48,7 +48,7 @@ Anyone using this library can find the template from every project. Remove the m
 
 To organize a template, open the original note and choose **Move note**. You can store it in a folder or subfolder in its project. It stays available across projects.
 
-Choose **Templates** above **Tags** in the sidebar to browse templates from every project. Select a template to open the original for editing. Feder switches to its project if needed.
+Choose **Templates** below **All notes** in the sidebar to browse templates from every project. Select a template to open the original for editing. Feder switches to its project if needed.
 
 ![Templates explorer listing notes from Research and Default project while an unsaved draft stays open](/assets/guide/templates-explorer.png)
 
