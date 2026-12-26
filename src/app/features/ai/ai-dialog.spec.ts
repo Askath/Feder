@@ -16,7 +16,10 @@ describe('AI dialog', () => {
     const apply = vi.fn().mockReturnValue(true);
     fixture.componentInstance.showWriting({ text: 'Original', apply });
     fixture.detectChanges();
-    host.querySelector<HTMLButtonElement>('button[type=submit]')?.click();
+    expect(host.querySelector('input')?.value).toBe('');
+    Array.from(host.querySelectorAll('button'))
+      .find((b) => b.textContent.trim() === 'Proofread')
+      ?.click();
     await fixture.whenStable();
     expect(runAI).toHaveBeenCalledWith({ mode: 'write', prompt: 'Proofread', text: 'Original' });
     expect(apply).not.toHaveBeenCalled();

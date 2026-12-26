@@ -9,7 +9,8 @@ test('AI settings, project questions and selection tools', async ({
   await app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler('ai-run');
     ipcMain.handle('ai-run', (_, request) => {
-      if (request.mode === 'ask' && request.projectId && !request.text) return 'Project answer';
+      if (request.mode === 'ask' && request.projectId && !request.text)
+        return 'The launch is set for Tuesday, May 12. Maya will send the announcement after the final QA check on Monday.\n\nSources: Launch plan · Team sync, May 6';
       if (request.mode === 'write' && request.text === 'Original draft') return 'Edited draft';
       throw new Error('Unexpected request');
     });
@@ -29,7 +30,11 @@ test('AI settings, project questions and selection tools', async ({
   await window.screenshot({ path: info.outputPath('question.png') });
   await window.keyboard.type('When do we launch?');
   await window.keyboard.press('Enter');
-  await expect(window.getByText('Project answer')).toBeVisible();
+  const answer = window.getByRole('region', { name: 'Answer' });
+  await expect(answer).toContainText('Tuesday, May 12');
+  await expect(answer).toContainText('Launch plan');
+  await expect(window.getByRole('button', { name: 'Apply' })).toHaveCount(0);
+  await window.screenshot({ path: info.outputPath('answer.png') });
   await expectNoAccessibilityViolations(window);
   await window.keyboard.press('Escape');
   await expect(editor).toHaveText('Original draft');
@@ -38,7 +43,7 @@ test('AI settings, project questions and selection tools', async ({
   await expect(window.getByRole('dialog', { name: 'Writing tools' })).toBeVisible();
   await expectNoAccessibilityViolations(window);
   await window.screenshot({ path: info.outputPath('writing-tools.png') });
-  await window.keyboard.press('Enter');
+  await window.getByRole('button', { name: 'Proofread' }).click();
   await expect(window.getByRole('region', { name: 'Suggested Markdown' })).toHaveText(
     'Edited draft',
   );

@@ -21,7 +21,15 @@ export class AiDialog {
   protected readonly waiting = signal(false);
   protected readonly result = signal('');
   protected readonly error = signal('');
-  protected readonly presets = ['Proofread', 'Make concise', 'Turn into bullets'];
+  protected readonly presets = [
+    { label: 'Proofread', prompt: 'Proofread', path: 'M3 9l4 4 8-9M3 16h12' },
+    { label: 'Shorten', prompt: 'Make concise', path: 'M2 5h14M2 9h9M2 13h6' },
+    {
+      label: 'Bullets',
+      prompt: 'Turn into bullets',
+      path: 'M2 4h1m4 0h9M2 9h1m4 0h9M2 14h1m4 0h9',
+    },
+  ];
   private projectId = '';
   private selection?: SelectionEdit;
   private generation = 0;
@@ -47,9 +55,8 @@ export class AiDialog {
     this.result.set('');
     this.dialog().show();
     const input = this.field().nativeElement;
-    input.value = writing ? this.presets[0] : '';
+    input.value = '';
     input.focus();
-    input.select();
   }
 
   protected close() {
@@ -60,10 +67,10 @@ export class AiDialog {
     this.dismissed.emit();
   }
 
-  protected async submit(event: SubmitEvent) {
-    event.preventDefault();
-    const prompt = this.field().nativeElement.value.trim();
+  protected async submit(instruction: string) {
+    const prompt = instruction.trim();
     if (!prompt || this.waiting() || (this.writing() && !this.selection)) return;
+    this.field().nativeElement.value = prompt;
     const generation = this.generation;
     this.waiting.set(true);
     this.error.set('');

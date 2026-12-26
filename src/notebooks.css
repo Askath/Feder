@@ -709,3 +709,15 @@ app-root app-tag-pill:before {
 app-root .sidebar [hidden] {
   display: none;
 }
+
+app-root app-ai-dialog dialog {
+  resize: none;
+}
+app-root app-ai-dialog dialog .ai-prompt input:not([type='radio']) {
+  background: transparent;
+  border: none;
+  outline: none;
+}
+app-root app-ai-dialog .ai-prompt:has(input:focus-visible) {
+  border-color: var(--accent);
+}

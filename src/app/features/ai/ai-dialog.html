@@ -1,56 +1,94 @@
 <app-dialog labelledBy="ai-title" (canceled)="close()">
-  <form (submit)="submit($event)" class="grid gap-3">
-    <div class="flex items-center justify-between">
-      <h2 id="ai-title" class="font-semibold">
-        {{ writing() ? 'Writing tools' : 'Ask this project' }}
-      </h2>
-      <button class="rounded px-2 py-1 text-sm hover:bg-ink/10" type="button" (click)="close()">
-        Close
-      </button>
-    </div>
-    @if (writing()) {
-      <div class="flex flex-wrap gap-1">
-        @for (preset of presets; track preset) {
-          <button
-            type="button"
-            class="rounded-full border border-line px-2 py-1 text-sm hover:bg-ink/10"
-            [disabled]="waiting()"
-            (click)="field.value = preset; field.focus()"
-          >
-            {{ preset }}
-          </button>
-        }
-      </div>
-    }
-    <div
-      class="flex items-center gap-2 rounded-xl border border-line p-1.5 focus-within:ring-2 focus-within:ring-accent"
-    >
+  <form (submit)="$event.preventDefault(); submit(field.value)" class="-m-2 text-sm">
+    <h2 id="ai-title" class="sr-only">{{ writing() ? 'Writing tools' : 'Ask this project' }}</h2>
+    <div class="ai-prompt flex items-center gap-2 pb-2 border-b border-line">
+      <svg
+        aria-hidden="true"
+        class="size-5 shrink-0 text-accent"
+        viewBox="0 0 24 24"
+        fill="currentColor"
+      >
+        <path
+          d="M10 3Q11 12 20 13Q11 14 10 23Q9 14 0 13Q9 12 10 3M19 0Q19.5 4.5 24 5Q19.5 5.5 19 10Q18.5 5.5 14 5Q18.5 4.5 19 0"
+        />
+      </svg>
       <input
         #field
         required
         maxlength="2000"
         autocomplete="off"
-        class="min-w-0 flex-1 bg-transparent px-2 py-1 outline-none"
+        class="min-w-0 flex-1 py-1 text-base placeholder:text-muted"
         [readOnly]="waiting()"
+        (input)="result.set('')"
         [attr.aria-label]="writing() ? 'Instruction' : 'Question'"
-        [placeholder]="writing() ? 'Describe the change…' : 'Ask about your saved notes…'"
+        [placeholder]="writing() ? 'Describe a change…' : 'Ask this project…'"
       />
       <button
         type="submit"
+        [attr.aria-label]="writing() ? 'Preview' : 'Ask'"
         [disabled]="waiting()"
-        class="rounded-lg bg-accent px-3 py-1.5 text-on-accent"
+        class="grid size-7 place-items-center rounded-full! bg-accent"
       >
-        {{ writing() ? 'Preview' : 'Ask' }}
+        <svg
+          aria-hidden="true"
+          width="18"
+          height="18"
+          viewBox="0 0 18 18"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M9 15V3m-5 5 5-5 5 5" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        class="grid size-7 place-items-center text-muted"
+        aria-label="Close"
+        (click)="close()"
+      >
+        <svg
+          aria-hidden="true"
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+        >
+          <path d="M4 4l8 8m0-8-8 8" />
+        </svg>
       </button>
     </div>
-    <p class="text-sm text-muted">
-      {{
-        writing()
-          ? 'Only your selection and instruction go to the provider.'
-          : 'Read only. Your question and saved note excerpts go to the provider.'
-      }}
-    </p>
-    <div aria-live="polite">
+    @if (writing() && !result()) {
+      <div class="flex flex-wrap justify-between pt-2">
+        @for (preset of presets; track preset.label) {
+          <button
+            type="button"
+            class="flex items-center gap-2 px-2 py-1.5"
+            [disabled]="waiting()"
+            (click)="submit(preset.prompt)"
+          >
+            <svg
+              aria-hidden="true"
+              class="size-4 text-muted"
+              viewBox="0 0 18 18"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              fill="none"
+            >
+              <path [attr.d]="preset.path" />
+            </svg>
+            {{ preset.label }}
+          </button>
+        }
+      </div>
+    }
+    <div aria-live="polite" class="flow-root leading-relaxed">
       @if (waiting()) {
         <p role="status">Thinking…</p>
       }
@@ -62,7 +100,7 @@
           tabindex="0"
           role="region"
           [attr.aria-label]="writing() ? 'Suggested Markdown' : 'Answer'"
-          class="max-h-[40vh] overflow-auto whitespace-pre-wrap wrap-anywhere border-t border-line pt-3"
+          class="max-h-[40vh] overflow-auto whitespace-pre-wrap wrap-anywhere pt-3"
         >
           {{ result() }}
         </div>
@@ -77,5 +115,12 @@
         }
       }
     </div>
+    <p class="mt-2 text-xs text-muted">
+      {{
+        writing()
+          ? 'Only your selection and prompt go to the provider.'
+          : 'Read only · Your provider receives the question and saved note excerpts.'
+      }}
+    </p>
   </form>
 </app-dialog>
