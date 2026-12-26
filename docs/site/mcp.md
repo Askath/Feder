@@ -64,7 +64,7 @@ version, Feder adds short IDs to saved notes. Imported source files stay unchang
 3. Launch Feder and choose **File → Open Database Folder**. Copy the path of the folder containing `notes.sqlite`.
 
 For Codex CLI, replace both paths and run these commands. The server
-registration is user-wide. Install the [agent skills](#feder-agent-skills)
+registration is user-wide. Install the agent skills listed below
 separately in each working repository.
 
 ```sh
@@ -110,7 +110,7 @@ against a temporary library.
 
 ## Feder agent skills
 
-[Connect the MCP server](#manual-setup) and set your default project ID
+Connect the MCP server and set your default project ID
 in the target repository's `AGENTS.md`. The Feder repository includes the skills under
 `.agents/skills`. To install the set in another Codex repository, run the following
 from that repository's root. Replace the source path and review any local
