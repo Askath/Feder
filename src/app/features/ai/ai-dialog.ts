@@ -3,6 +3,7 @@ import {
   afterNextRender,
   Injector,
   Component,
+  computed,
   ElementRef,
   inject,
   output,
@@ -36,6 +37,11 @@ export class AiDialog {
   protected readonly writing = signal(false);
   protected readonly waiting = signal(false);
   protected readonly result = signal('');
+  private readonly draft = signal<ProjectExchange | null>(null);
+  protected readonly turns = computed(() => {
+    const draft = this.draft();
+    return draft ? [...this.history(), draft] : this.history();
+  });
   protected readonly error = signal('');
   protected readonly presets = [
     { label: 'Proofread', prompt: 'Proofread', path: 'M3 9l4 4 8-9M3 16h12' },
@@ -106,10 +112,13 @@ export class AiDialog {
   }
 
   protected close() {
+    if (this.waiting()) this.api?.cancelAI?.();
     this.generation++;
     this.waiting.set(false);
     this.selection = undefined;
     this.history.set([]);
+    this.draft.set(null);
+    this.result.set('');
     this.field().nativeElement.value = '';
     this.dialog().close();
     this.dismissed.emit();
@@ -119,15 +128,30 @@ export class AiDialog {
     const prompt = instruction.trim();
     if (!prompt || this.waiting() || (this.writing() && !this.selection)) return;
     this.field().nativeElement.value = prompt;
-    const generation = this.generation;
+    const generation = ++this.generation;
     this.waiting.set(true);
     this.error.set('');
     this.result.set('');
+    const preview = (text: string) => {
+      if (generation !== this.generation || !this.waiting()) return;
+      if (this.writing()) {
+        this.result.set(text);
+        return;
+      }
+      const transcript = this.transcript()?.nativeElement;
+      const follow =
+        !this.draft() ||
+        !transcript ||
+        transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 32;
+      this.draft.set({ question: prompt, answer: text });
+      if (follow) this.followAnswer(generation);
+    };
     try {
       const response = await this.api?.runAI(
         this.selection
           ? { mode: 'write', prompt, text: this.selection.text }
           : { mode: 'ask', prompt, projectId: this.projectId, history: this.history().slice(-6) },
+        preview,
       );
       if (generation !== this.generation) return;
       if (typeof response !== 'string') {
@@ -135,26 +159,36 @@ export class AiDialog {
       } else if (this.writing()) {
         this.result.set(response);
       } else {
+        const streaming = !!this.draft();
         this.history.update((turns) => [...turns, { question: prompt, answer: response }]);
         const field = this.field().nativeElement;
         field.value = '';
         field.focus();
-        afterNextRender(
-          () => {
-            if (generation === this.generation)
-              this.transcript()?.nativeElement.lastElementChild?.scrollIntoView({ block: 'start' });
-          },
-          { injector: this.injector },
-        );
+        if (!streaming) this.followAnswer(generation);
       }
     } catch {
       if (generation === this.generation) this.error.set('Could not reach the AI provider.');
     } finally {
-      if (generation === this.generation) this.waiting.set(false);
+      if (generation === this.generation) {
+        this.draft.set(null);
+        if (this.error()) this.result.set('');
+        this.waiting.set(false);
+      }
     }
   }
 
+  private followAnswer(generation: number) {
+    afterNextRender(
+      () => {
+        const element = this.transcript()?.nativeElement;
+        if (generation === this.generation && element) element.scrollTop = element.scrollHeight;
+      },
+      { injector: this.injector },
+    );
+  }
+
   protected apply() {
+    if (this.waiting() || !this.result()) return;
     if (this.selection?.apply(this.result())) this.close();
     else this.error.set('The document changed. Select the text again.');
   }

@@ -16,7 +16,17 @@ test('AI settings, project questions and selection tools', async ({
       apple: false,
     }));
     ipcMain.removeHandler('ai-run');
-    ipcMain.handle('ai-run', (_, request) => {
+    ipcMain.handle('ai-run', async (event, request) => {
+      event.senderFrame?.send(
+        'ai-preview',
+        request.streamId,
+        request.mode === 'write' ? 'Editing…' : 'Checking…',
+      );
+      await new Promise<void>((resolve) => {
+        ipcMain.once('finish-ai', () => {
+          resolve();
+        });
+      });
       if (
         request.mode === 'ask' &&
         request.prompt === 'Who sends it?' &&
@@ -31,6 +41,9 @@ test('AI settings, project questions and selection tools', async ({
       throw new Error('Unexpected request');
     });
   });
+  const finish = async () => {
+    await app.evaluate(({ ipcMain }) => ipcMain.emit('finish-ai'));
+  };
   await window.reload();
   const editor = editorPage.editor;
   await editor.fill('Original draft');
@@ -48,6 +61,8 @@ test('AI settings, project questions and selection tools', async ({
   await window.keyboard.type('When do we launch?');
   await window.keyboard.press('Enter');
   const answer = window.getByRole('region', { name: 'Answer' });
+  await expect(answer).toContainText('Checking…');
+  await finish();
   await expect(answer).toContainText('Tuesday, May 12');
   await expect(answer).toContainText('Launch plan');
   await expect(window.getByRole('button', { name: 'Apply' })).toHaveCount(0);
@@ -57,6 +72,9 @@ test('AI settings, project questions and selection tools', async ({
   await followup.fill('Who sends it?');
   await expect(answer).toContainText('Tuesday, May 12');
   await followup.press('Enter');
+  await expect(answer).toContainText('Checking…');
+  await expect(answer).toContainText('Tuesday, May 12');
+  await finish();
   await expect(answer).toContainText('Maya sends the announcement');
   await expect(answer).toContainText('Tuesday, May 12');
   await window.screenshot({ path: info.outputPath('follow-up.png') });
@@ -76,6 +94,10 @@ test('AI settings, project questions and selection tools', async ({
     await expect(window.getByRole('button', { name, exact: true })).toBeVisible();
   }
   await window.getByRole('button', { name: 'Checklist' }).click();
+  await expect(window.getByRole('region', { name: 'Suggested Markdown' })).toHaveText('Editing…');
+  await expect(window.getByRole('button', { name: 'Apply' })).toHaveCount(0);
+  await expectNoAccessibilityViolations(window);
+  await finish();
   await expect(window.getByRole('region', { name: 'Suggested Markdown' })).toHaveText(
     'Edited draft',
   );

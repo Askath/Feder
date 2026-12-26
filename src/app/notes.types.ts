@@ -119,10 +119,12 @@ declare global {
         preview?: (text: string) => void,
       ) => Promise<string | { error: string }>;
       saveAI: (settings: AIConfig & { key: string }) => Promise<void>;
+      cancelAI?: () => void;
       runAI: (
         request:
           | { mode: 'ask'; projectId: string; prompt: string; history: ProjectExchange[] }
           | { mode: 'write'; text: string; prompt: string },
+        preview?: (text: string) => void,
       ) => Promise<string | { error: string }>;
       exportUserCSS?: (css: string) => Promise<void>;
       onDisableUserStyles?: (callback: () => void) => () => void;

@@ -188,7 +188,48 @@ async function suggest(library, request, settings, local, remote, preview) {
   return inlineFill(output, prefix, suffix, notes);
 }
 
-async function complete(provider, key, messages, fetcher = fetch, inline = false, signal) {
+async function streamedAnswer(body, preview) {
+  const incomplete = new Error(
+    'The provider returned an incomplete answer. Try a shorter request.',
+  );
+  if (!body) throw incomplete;
+  const input = require('node:stream').Readable.fromWeb(body);
+  const lines = require('node:readline').createInterface({ input, crlfDelay: Infinity });
+  let text = '';
+  let stopped = false;
+  try {
+    for await (const line of lines) {
+      // OpenRouter also sends keepalive comments and empty usage events.
+      if (!line.startsWith('data:')) continue;
+      const data = line.slice(5).trim();
+      if (data === '[DONE]') {
+        if (stopped && text.trim()) return text;
+        throw incomplete;
+      }
+      const payload = JSON.parse(data);
+      const choice = payload.choices?.[0];
+      if (payload.error || choice?.error || choice?.delta?.refusal) throw incomplete;
+      if (!choice) continue;
+      if (stopped || (choice.finish_reason != null && choice.finish_reason !== 'stop'))
+        throw incomplete;
+      const part = choice.delta?.content;
+      if (part != null && typeof part !== 'string') throw incomplete;
+      if (part) {
+        text += part;
+        if (text.length > 100000) throw incomplete;
+        preview(text);
+      }
+      stopped = choice.finish_reason === 'stop';
+    }
+  } finally {
+    lines.close();
+    input.destroy();
+  }
+  throw incomplete;
+}
+
+async function complete(provider, key, messages, fetcher = fetch, inline = false, signal, preview) {
+  const stream = !inline && !!preview;
   const [url, model] = providers[provider];
   const response = await fetcher(url, {
     method: 'POST',
@@ -198,12 +239,18 @@ async function complete(provider, key, messages, fetcher = fetch, inline = false
       ...(signal ? [signal] : []),
     ]),
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, messages, ...(inline ? { max_tokens: 64 } : {}) }),
+    body: JSON.stringify({
+      model,
+      messages,
+      ...(inline ? { max_tokens: 64 } : stream ? { stream: true } : {}),
+    }),
   });
   if (!response.ok)
     throw new Error(
       'AI request failed (' + response.status + '). Check your key and provider account.',
     );
+  if (stream && response.headers.get('content-type')?.includes('text/event-stream'))
+    return streamedAnswer(response.body, preview);
   const choice = (await response.json()).choices?.[0];
   const content = choice?.message?.content;
   if (
@@ -310,14 +357,14 @@ function registerAI(
     session = new AbortController();
     prepare({ enabled, engine, language });
   });
-  async function remote(config, messages, inline, signal) {
+  async function remote(config, messages, inline, signal, preview) {
     if (!Object.hasOwn(providers, config.provider) || keyOwner(config) !== config.provider)
       throw new Error('Choose a provider in Settings → AI first.');
     await requireStorage();
     const { result: key } = await safeStorage.decryptStringAsync(
       Buffer.from(config.encrypted, 'base64'),
     );
-    return complete(config.provider, key, messages, fetch, inline, signal);
+    return complete(config.provider, key, messages, fetch, inline, signal, preview);
   }
 
   let pendingCompletion;
@@ -355,8 +402,11 @@ function registerAI(
       return { error: 'Inline completion unavailable. Check AI settings.' };
     }
   });
-  handle('ai-run', async (request) => {
-    const { signal } = session;
+  handle('ai-run', async (request, preview, dialogSignal) => {
+    const signal = dialogSignal ? AbortSignal.any([session.signal, dialogSignal]) : session.signal;
+    const update = (text) => {
+      if (!signal.aborted) preview?.(text);
+    };
     try {
       const config = await load();
       if (!preferences(config).enabled) return { error: 'AI is disabled.' };
@@ -370,7 +420,7 @@ function registerAI(
       );
       if (local) {
         try {
-          return await apple.generate(app, messages, signal, request.mode);
+          return await apple.generate(app, messages, signal, request.mode, update);
         } catch {
           return {
             error:
@@ -378,7 +428,7 @@ function registerAI(
           };
         }
       }
-      return await remote(config, messages, false, signal);
+      return await remote(config, messages, false, signal, update);
     } catch (error) {
       return {
         error:

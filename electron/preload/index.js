@@ -1,5 +1,19 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+async function invokeAI(channel, request, preview) {
+  if (!preview) return ipcRenderer.invoke(channel, request);
+  const streamId = crypto.randomUUID();
+  const listener = (_, id, text) => {
+    if (id === streamId) preview(text);
+  };
+  ipcRenderer.on('ai-preview', listener);
+  try {
+    return await ipcRenderer.invoke(channel, { ...request, streamId });
+  } finally {
+    ipcRenderer.removeListener('ai-preview', listener);
+  }
+}
+
 contextBridge.exposeInMainWorld('electronAPI', {
   isMac: process.platform === 'darwin',
   onAIAction: (callback) => {
@@ -7,22 +21,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('ai-action', listener);
     return () => ipcRenderer.removeListener('ai-action', listener);
   },
-  completeAI: async (request, preview) => {
-    if (!preview || request.engine !== 'apple') return ipcRenderer.invoke('ai-complete', request);
-    const streamId = crypto.randomUUID();
-    const listener = (_, id, text) => {
-      if (id === streamId) preview(text);
-    };
-    ipcRenderer.on('ai-preview', listener);
-    try {
-      return await ipcRenderer.invoke('ai-complete', { ...request, streamId });
-    } finally {
-      ipcRenderer.removeListener('ai-preview', listener);
-    }
-  },
+  completeAI: (request, preview) =>
+    invokeAI('ai-complete', request, request.engine === 'apple' ? preview : undefined),
   aiProvider: () => ipcRenderer.invoke('ai-provider'),
   saveAI: (settings) => ipcRenderer.invoke('ai-settings', settings),
-  runAI: (request) => ipcRenderer.invoke('ai-run', request),
+  cancelAI: () => ipcRenderer.send('ai-cancel'),
+  runAI: (request, preview) => invokeAI('ai-run', request, preview),
   exportUserCSS: (css) => ipcRenderer.invoke('export-user-css', css),
   onDisableUserStyles: (callback) => {
     const listener = () => callback();

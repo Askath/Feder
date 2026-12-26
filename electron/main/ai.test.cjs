@@ -426,3 +426,74 @@ test('Apple previews apply the fill guards and wait for complete words', async (
   assert.deepEqual(previews, ['de']);
   assert.equal(result, 'de nach dem langen Tag.');
 });
+
+test('OpenRouter streams split UTF-8 SSE events and rejects interrupted edits', async () => {
+  const event = (content, finish_reason = null) =>
+    'data: ' + JSON.stringify({ choices: [{ delta: { content }, finish_reason }] }) + '\r\n\r\n';
+  const ask = (end, preview) =>
+    complete(
+      'openrouter',
+      'test',
+      [],
+      async (_, options) => {
+        assert.equal(JSON.parse(options.body).stream, true);
+        const bytes = Buffer.from(
+          ': OPENROUTER PROCESSING\n\n' + event('Für') + event(' dich') + end,
+        );
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+              controller.close();
+            },
+          }),
+          { headers: { 'Content-Type': 'text/event-stream' } },
+        );
+      },
+      false,
+      undefined,
+      preview,
+    );
+  const updates = [];
+  const done = 'data: [DONE]\n\n';
+  assert.equal(await ask(event('!', 'stop') + done, (text) => updates.push(text)), 'Für dich!');
+  assert.deepEqual(updates, ['Für', 'Für dich', 'Für dich!']);
+  for (const end of [
+    event('', 'length') + done,
+    event('', 'stop'),
+    done,
+    'data: {"error":{}}\n\n' + done,
+  ])
+    await assert.rejects(
+      ask(end, () => {}),
+      /incomplete/,
+    );
+});
+
+test('Apple long responses stream independently of inline completions', async () => {
+  const { PassThrough } = require('node:stream');
+  const { EventEmitter } = require('node:events');
+  const child = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+    kill: () => {},
+  });
+  const worker = require('./apple-completion').createWorker(() => child);
+  const parts = [];
+  child.stdin.on('data', (data) => {
+    const { id } = JSON.parse(data);
+    for (const [text, done] of [
+      ['Erste', false],
+      ['Erste\nZeile', true],
+    ])
+      child.stdout.write(JSON.stringify({ id, text, done }) + '\n');
+  });
+  const result = await worker.generate(
+    { instructions: 'Rewrite', prompt: 'Text', inline: false },
+    new AbortController().signal,
+    (text) => parts.push(text),
+  );
+  worker.stop();
+  assert.equal(result, 'Erste\nZeile');
+  assert.deepEqual(parts, ['Erste']);
+});

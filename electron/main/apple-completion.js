@@ -8,24 +8,15 @@ function executable(app) {
     : path.join(app.getAppPath(), 'dist', 'dev', 'FederCompletion');
 }
 
-function run(app, input, signal, timeout = 5000) {
-  const file = executable(app);
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      file,
-      input ? [] : ['--check'],
-      { timeout, maxBuffer: 65536, signal },
-      (error, stdout) => (error ? reject(error) : resolve(stdout)),
-    );
-    child.stdin.on('error', reject);
-    child.stdin.end(input);
-  });
-}
-
 async function available(app) {
   if (process.platform !== 'darwin' || Number.parseInt(release(), 10) < 25) return false;
   try {
-    return (await run(app)).trim() === 'ready';
+    const { stdout } = await require('node:util').promisify(execFile)(
+      executable(app),
+      ['--check'],
+      { timeout: 5000 },
+    );
+    return stdout.trim() === 'ready';
   } catch {
     return false;
   }
@@ -53,9 +44,13 @@ function payload(messages, mode) {
 async function generate(app, messages, signal, mode, preview) {
   const request = payload(messages, mode);
   if (request.inline) return workerFor(app).generate(request, signal, preview);
-  const output = await run(app, JSON.stringify(request), signal, 90000);
-  if (!output.trim()) throw new Error('No local response.');
-  return output;
+  // Longer responses run separately so typing cannot cancel a chat or edit.
+  const worker = launchWorker(app);
+  try {
+    return await worker.generate(request, signal, preview);
+  } finally {
+    worker.stop();
+  }
 }
 
 function createWorker(launch) {
@@ -121,24 +116,28 @@ function createWorker(launch) {
           pending = undefined;
           clearTimeout(timer);
           if (child) idle();
-          if (text) resolve(text);
+          if (text.trim()) resolve(text);
           else reject(signal.reason ?? new Error('No local response.'));
         }
         pending = { id, finish, preview };
         signal.addEventListener('abort', cancel, { once: true });
-        timer = setTimeout(stop, 15000);
+        timer = setTimeout(stop, request.inline ? 15000 : 90000);
         send({ ...request, id });
       });
     },
   };
 }
 
+function launchWorker(app) {
+  return createWorker(() =>
+    spawn(executable(app), ['--stream'], { stdio: ['pipe', 'pipe', 'ignore'] }),
+  );
+}
+
 let worker;
 function workerFor(app) {
   if (!worker) {
-    worker = createWorker(() =>
-      spawn(executable(app), ['--stream'], { stdio: ['pipe', 'pipe', 'ignore'] }),
-    );
+    worker = launchWorker(app);
     app.once('before-quit', worker.stop);
   }
   return worker;

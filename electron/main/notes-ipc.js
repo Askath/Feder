@@ -4,6 +4,7 @@ const path = require('node:path');
 const { openLibrary, isMarkdown, readMarkdown } = require('../storage/notes.cjs');
 const { peekImport, takeImport } = require('./markdown-import');
 
+const activeDialogs = new WeakMap();
 const pendingProjectMenus = new WeakMap();
 let library;
 let libraryDirectory;
@@ -39,11 +40,22 @@ function senderWindow(event) {
 function handle(channel, operation) {
   ipcMain.handle(channel, (event, ...args) => {
     senderWindow(event);
-    if (channel === 'ai-complete') {
+    if (channel === 'ai-complete' || channel === 'ai-run') {
       const [request] = args;
-      return operation(request, (text) => {
-        if (!event.sender.isDestroyed())
+      const preview = (text) => {
+        if (request.streamId && !event.sender.isDestroyed())
           event.senderFrame?.send('ai-preview', request.streamId, text);
+      };
+      if (channel === 'ai-complete') return operation(request, preview);
+      const sender = event.sender;
+      activeDialogs.get(sender)?.abort();
+      const controller = new AbortController();
+      activeDialogs.set(sender, controller);
+      const cancel = () => controller.abort();
+      sender.once('destroyed', cancel);
+      return operation(request, preview, controller.signal).finally(() => {
+        sender.removeListener('destroyed', cancel);
+        if (activeDialogs.get(sender) === controller) activeDialogs.delete(sender);
       });
     }
     return operation(...args);
@@ -63,6 +75,9 @@ function queueProjectMenu(window, command) {
 
 function registerNoteHandlers() {
   require('./ai').registerAI(handle, getLibrary);
+  ipcMain.on('ai-cancel', (event) => {
+    if (event.senderFrame === event.sender.mainFrame) activeDialogs.get(event.sender)?.abort();
+  });
   ipcMain.handle('take-project-menu', (event) => {
     const window = senderWindow(event);
     const command = pendingProjectMenus.get(window);
