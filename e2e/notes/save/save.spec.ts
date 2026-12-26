@@ -96,6 +96,7 @@ test('keeps edits made during a save unsaved', async ({ app, window, editorPage 
     );
   });
   const editor = editorPage.editor;
+  await expect(editorPage.project).toHaveText('Default project');
   await editor.fill('First');
   await editor.press('ControlOrMeta+s');
   const modal = editorPage.saveDialog;
