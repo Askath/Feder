@@ -1,21 +1,23 @@
 :root,
 [data-theme='dark'] {
   color-scheme: dark;
-  --canvas: #1b1c23;
-  --sidebar: #14151b;
-  --surface: #24252f;
-  --ink: #f2f2f7;
-  --muted: #a3a6b8;
-  --accent: #aba2ff;
-  --on-accent: #242339;
-  --link: #b9b2ff;
-  --line: #30313c;
-  --panel: #181920;
-  --body-text: #d6d7e1;
+  --canvas: #2c2a2e;
+  --sidebar: #252326;
+  --surface: #3d3c40;
+  --ink: #fcfcfa;
+  --muted: #c8c5c9;
+  --accent: #ffd866;
+  --on-accent: #252326;
+  --link: #dcbaff;
+  --line: #49464b;
+  --panel: #29272b;
+  --body-text: #fcfcfa;
   --danger: #ff8da9;
-  --syntax-keyword: #b9aaf8;
+  --syntax-keyword: #ff7999;
   --syntax-string: #ffd866;
-  --syntax-number: #fc9867;
+  --syntax-number: #a99eec;
+  --editor-heading: #b3db82;
+  --editor-code: #a99eec;
   --tag-rose-fill: #492e38;
   --tag-rose-border: #bd6e89;
   --tag-rose-text: #ffb3cb;

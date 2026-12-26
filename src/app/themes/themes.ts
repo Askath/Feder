@@ -9,8 +9,9 @@ export const monokaiYellowDefinition: ThemeDefinition = {
     className: { ...monokaiDefinition.syntax.className, color: '#ffd866' },
     attribute: { ...monokaiDefinition.syntax.attribute, color: '#ffd866' },
     processingInstruction: { ...monokaiDefinition.syntax.processingInstruction, color: '#ffd866' },
-    heading: { ...monokaiDefinition.syntax.heading, color: '#ffd866' },
-    headingLevel: { ...monokaiDefinition.syntax.headingLevel, color: '#ffd866' },
+    heading: { ...monokaiDefinition.syntax.heading, color: 'var(--editor-heading)' },
+    headingLevel: { ...monokaiDefinition.syntax.headingLevel, color: 'var(--editor-heading)' },
+    monospace: { ...monokaiDefinition.syntax.monospace, color: 'var(--editor-code)' },
     list: { ...monokaiDefinition.syntax.list, color: '#ffd866' },
   },
 };
