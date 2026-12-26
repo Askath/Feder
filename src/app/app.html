@@ -209,4 +209,6 @@
   />
 }
 <app-settings-dialog (saved)="offerFileRequest()" (dismissed)="offerFileRequest()" />
-<app-ai-dialog (dismissed)="offerFileRequest()" />
+@defer (on immediate) {
+  <app-ai-dialog #aiDialog (dismissed)="offerFileRequest()" />
+}

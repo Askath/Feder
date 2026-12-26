@@ -72,7 +72,21 @@ export class App implements AfterViewInit {
   private readonly unsavedDialog = viewChild.required(UnsavedDialog);
   private readonly importDialog = viewChild.required(ImportDialog);
   protected readonly ai = inject(AISettings);
-  private readonly aiDialog = viewChild.required(AiDialog);
+  private readonly aiDialog = viewChild<AiDialog>('aiDialog');
+  private readonly aiRequested = signal<
+    | { action: 'write'; selection: ReturnType<Editor['captureSelection']> }
+    | { action: 'ask'; projectId: string }
+    | null
+  >(null);
+  private readonly showAIWhenReady = effect(() => {
+    const dialog = this.aiDialog();
+    const request = this.aiRequested();
+    if (dialog && request) {
+      this.aiRequested.set(null);
+      if (request.action === 'write') dialog.showWriting(request.selection);
+      else dialog.showQuestion(request.projectId);
+    }
+  });
   private readonly settingsDialog = viewChild.required(SettingsDialog);
   private readonly openNoteDialog = viewChild<OpenNoteDialog>('quickOpen');
   private imageAfterSave = false;
@@ -243,8 +257,9 @@ export class App implements AfterViewInit {
   protected showAI(action: 'ask' | 'write') {
     if (this.busy || !this.ai.current().enabled) return;
     const projectId = this.library.projectId();
-    if (action === 'write') this.aiDialog().showWriting(this.editor()?.captureSelection());
-    else if (projectId) this.aiDialog().showQuestion(projectId);
+    if (action === 'write')
+      this.aiRequested.set({ action, selection: this.editor()?.captureSelection() });
+    else if (projectId) this.aiRequested.set({ action, projectId });
   }
 
   private readonly handleShortcut = (event: KeyboardEvent): void => {
@@ -300,7 +315,8 @@ export class App implements AfterViewInit {
       this.projectDialog().open ||
       this.openRequested() !== null ||
       (this.openNoteDialog()?.open ?? false) ||
-      this.aiDialog().open ||
+      this.aiRequested() !== null ||
+      (this.aiDialog()?.open ?? false) ||
       this.settingsDialog().open ||
       this.projectExplorer().actionOpen
     );

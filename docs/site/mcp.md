@@ -183,9 +183,9 @@ with an explicit list of project IDs, optional query and tag, and pages of up to
 
 Read-only skills are instructions, not access control; configure `FEDER_READ_ONLY=1` to enforce it.
 
-`patch_note` accepts either one `find`/`replacement` pair or an `edits` array, saved as a single revision only if every match succeeds. Tool results include structured JSON as well as a compatible text representation; errors include a stable code and message.
+`patch_note` accepts either one `find`/`replacement` pair or an `edits` array, saved as a single revision only if every match succeeds and the result preserves the note's managed identity and valid front matter. Tool results include structured JSON as well as a compatible text representation; errors include a stable code and message.
 
-`attach_image` accepts Base64 `data`, or an absolute `filePath` when explicitly enabled by `FEDER_ATTACHMENT_ROOTS` (a platform path-separated list of canonical allowed directories, `:` on macOS/Linux and `;` on Windows). Supply only one input. Out-of-root paths, symlinks, invalid images, files above 20 MiB and images above the decoded pixel limit are rejected. File import does not enable general file access.
+`attach_image` accepts Base64 `data`, or an absolute `filePath` when explicitly enabled by `FEDER_ATTACHMENT_ROOTS` (a platform path-separated list of canonical allowed directories, `:` on macOS/Linux and `;` on Windows). Supply only one input. Out-of-root paths, symlinks, invalid images, files above 20 MiB and images above the decoded pixel limit are rejected. File import does not enable general file access. Configure only trusted directories: do not rely on the allowlist as an OS-level security sandbox against concurrent changes by other local software. On Linux, file imports also require `/proc/self/fd` to verify the path of the actual open descriptor.
 
 ### Write and organize notes
 

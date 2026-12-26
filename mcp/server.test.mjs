@@ -12,6 +12,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { delimiter, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -506,6 +508,82 @@ test('patches several passages atomically and rejects marker-only images', async
   );
 });
 
+test('atomic patches reject any managed identity or malformed metadata rewrite', async (t) => {
+  const { desktop, project, connectClient } = setup(t);
+  const projectId = desktop.publicProjectId(project.id);
+  const client = await connectClient();
+  const call = (name, args) => client.callTool({ name, arguments: args });
+  const created = await call('create_note', {
+    projectId,
+    title: 'Plan',
+    markdown: '---\ntags: [safe]\n---\nfirst second',
+  });
+  const note = created.structuredContent;
+  const ref = { projectId, noteId: note.noteId, expectedRevision: note.revision };
+  for (const edits of [
+    [
+      { find: `note_id: ${note.noteId}`, replacement: 'note_id: n000000000000' },
+      { find: 'first', replacement: 'one' },
+    ],
+    [
+      { find: 'tags: [safe]', replacement: 'tags: [' },
+      { find: 'first', replacement: 'one' },
+    ],
+  ]) {
+    const result = await call('patch_note', { ...ref, edits });
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent.error.code, 'INVALID_PATCH');
+    const current = await call('read_note', { projectId, noteId: note.noteId });
+    assert.deepEqual(current.structuredContent, note);
+  }
+  const valid = await call('patch_note', {
+    ...ref,
+    edits: [{ find: 'tags: [safe]', replacement: 'tags: [done]' }],
+  });
+  assert.deepEqual(valid.structuredContent.tags, ['done']);
+});
+
+test('SQL pagination selects the requested storage page and crosses project boundaries', async (t) => {
+  const { desktop, project, connect } = setup(t);
+  const other = desktop.createProject('Other');
+  const projectId = desktop.publicProjectId(project.id);
+  const otherId = desktop.publicProjectId(other.id);
+  for (const owner of [project.id, other.id]) {
+    desktop.createNote(owner, 'Page title only', '---\ntags: [wanted]\n---\nplain body');
+    desktop.createNote(owner, 'Body only', '---\ntags: [wanted]\n---\npage body');
+    desktop.createNote(owner, 'Page both', '---\ntags: [wanted]\n---\npage body');
+    desktop.createNote(owner, 'Excluded by tag page', 'page body');
+  }
+  const allFirst = [...desktop.publicNotes(project.id, 'page', 'wanted')];
+  assert.equal(desktop.countPublicNotes(project.id, 'page', 'wanted'), 3);
+  assert.deepEqual(
+    [...desktop.publicNotes(project.id, 'page', 'wanted', { limit: 1, offset: 2 })],
+    allFirst.slice(2, 3),
+  );
+  const allOther = [...desktop.publicNotes(other.id, 'page', 'wanted')];
+  const call = await connect();
+  const filters = { projectIds: [projectId, otherId], query: 'page', tag: 'wanted', limit: 2 };
+  const first = await call('search_library', filters);
+  const second = await call('search_library', {
+    ...filters,
+    offset: first.nextOffset,
+    snapshot: first.snapshot,
+  });
+  const third = await call('search_library', {
+    ...filters,
+    offset: second.nextOffset,
+    snapshot: second.snapshot,
+  });
+  assert.equal(first.nextOffset, 2);
+  assert.equal(second.nextOffset, 4);
+  assert.equal(third.nextOffset, null);
+  assert.deepEqual([...first.notes, ...second.notes, ...third.notes], [...allFirst, ...allOther]);
+  assert.deepEqual(
+    await call('search_notes', { projectId, query: 'page', limit: 1, offset: 2 }),
+    [...desktop.publicNotes(project.id, 'page')].slice(2, 3),
+  );
+});
+
 test('bounded search includes context and rejects a stale paging snapshot', async (t) => {
   const { desktop, project, connect } = setup(t);
   const projectId = desktop.publicProjectId(project.id);
@@ -652,3 +730,39 @@ test('local-file attachments are opt-in, confined to roots and reject symlinks',
   assert.equal(saved.revision, note.revision + 1);
   assert.match(saved.markdown, /attachment\/[a-f0-9-]+/);
 });
+
+// Simulate different parent-directory mappings during realpath/open/lstat. The
+// pathname appears confined before/after opening, but the FD is actually outside.
+test(
+  'Linux local import checks the actual opened descriptor against the allowlist',
+  { skip: process.platform !== 'linux' },
+  async (t) => {
+    const { readAttachmentFile } = await import('./attachment-file.mts');
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'feder-attachment-race-')));
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'feder-attachment-private-')));
+    t.after(() => {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    });
+    const requested = join(root, 'image.png');
+    const privatePath = join(outside, 'image.png');
+    writeFileSync(requested, 'public');
+    writeFileSync(privatePath, 'private');
+    const open = fsPromises.open;
+    const lstat = fsPromises.lstat;
+    const mockedOpen = t.mock.method(fsPromises, 'open', (path, ...args) =>
+      open(path === requested ? privatePath : path, ...args),
+    );
+    const mockedLstat = t.mock.method(fsPromises, 'lstat', (path, ...args) =>
+      lstat(path === requested ? privatePath : path, ...args),
+    );
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(readAttachmentFile(requested, [root]), /FILE_ACCESS_DENIED/);
+    } finally {
+      mockedOpen.mock.restore();
+      mockedLstat.mock.restore();
+      syncBuiltinESMExports();
+    }
+  },
+);

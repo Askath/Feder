@@ -32,6 +32,9 @@ importers:
       '@codemirror/autocomplete':
         specifier: ^6.20.4
         version: 6.20.4
+      '@codemirror/commands':
+        specifier: ^6.11.2
+        version: 6.11.2
       '@codemirror/lang-markdown':
         specifier: ^6.5.3
         version: 6.5.3
@@ -89,6 +92,9 @@ importers:
       mermaid:
         specifier: 12.4.1
         version: 12.4.1
+      micromark:
+        specifier: ^4.0.3
+        version: 4.0.3(supports-color@8.1.1)
       pngjs:
         specifier: ^7.0.0
         version: 7.0.0
@@ -174,6 +180,9 @@ importers:
       electron-packager:
         specifier: ^17.1.2
         version: 17.1.2(supports-color@8.1.1)
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       eslint:
         specifier: ^10.17.0
         version: 10.17.0(jiti@2.7.0)(supports-color@8.1.1)

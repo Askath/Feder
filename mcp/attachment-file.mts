@@ -1,6 +1,7 @@
 import { constants, realpathSync, statSync } from 'node:fs';
-import { lstat, open, realpath } from 'node:fs/promises';
+import { lstat, open, readlink, realpath } from 'node:fs/promises';
 import { delimiter, isAbsolute, relative, resolve, sep } from 'node:path';
+import { readBoundedFile } from '../electron/storage/bounded-file.cjs';
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
@@ -52,19 +53,30 @@ export async function readAttachmentFile(file: string, roots: string[]): Promise
         (await realpath(path)) !== path
       )
         denied();
+      // Linux exposes the kernel's path for the actual open descriptor. Unlike
+      // resolving the input name again, this catches a swapped symlinked parent
+      // that was restored before the name checks. Fail closed if procfs is absent.
+      const checkDescriptorPath = async () => {
+        if (process.platform === 'linux' && (await readlink(`/proc/self/fd/${handle.fd}`)) !== path)
+          denied();
+      };
+      await checkDescriptorPath();
       if (target.size > MAX_IMAGE_BYTES)
         throw Error('INVALID_IMAGE: Image exceeds the decoded 20 MiB limit');
-      // Read from the checked descriptor, and cap allocation even if the file grows.
-      const bytes = Buffer.allocUnsafe(target.size + 1);
-      let offset = 0;
-      while (offset < bytes.length) {
-        const result = await handle.read(bytes, offset, bytes.length - offset, offset);
-        if (!result.bytesRead) break;
-        offset += result.bytesRead;
+      let bytes: Buffer;
+      try {
+        bytes = await readBoundedFile(handle, MAX_IMAGE_BYTES);
+      } catch (error) {
+        if (error instanceof Error && error.message === 'Invalid file size')
+          throw Error('INVALID_IMAGE: Image exceeds the decoded 20 MiB limit');
+        if (error instanceof Error && error.message === 'File size changed while reading')
+          throw Error('INVALID_IMAGE: Image size changed while reading; retry with a stable file');
+        throw error;
       }
-      if (offset !== target.size)
+      if (bytes.length !== target.size)
         throw Error('INVALID_IMAGE: Image size changed while reading; retry with a stable file');
-      return bytes.subarray(0, offset);
+      await checkDescriptorPath();
+      return bytes;
     } finally {
       await handle.close();
     }

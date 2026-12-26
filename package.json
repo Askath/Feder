@@ -34,6 +34,7 @@
     "@angular/platform-browser": "^22.3.0",
     "@angular/router": "^22.3.0",
     "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-markdown": "^6.5.3",
     "@codemirror/language": "^6.13.1",
     "@codemirror/merge": "^6.13.0",
@@ -53,6 +54,7 @@
     "highlight.js": "^11.13.0",
     "jpeg-js": "^0.4.4",
     "mermaid": "12.4.1",
+    "micromark": "^4.0.3",
     "pngjs": "^7.0.0",
     "rehype-sanitize": "^6.0.0",
     "rehype-stringify": "^10.0.1",
@@ -83,6 +85,7 @@
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "electron-packager": "^17.1.2",
+    "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "globals": "^17.15.1",
     "jsdom": "^31.0.0",
@@ -104,6 +107,7 @@
     "files": [
       "electron/**/*",
       "!electron/**/*.test.cjs",
+      "!electron/storage/attachment-markdown.cjs",
       "dist/browser/**/*",
       "!node_modules/**/*",
       {
@@ -113,6 +117,32 @@
           "package.json",
           "dist/**/*",
           "LICENSE"
+        ]
+      },
+      {
+        "from": "node_modules/pngjs",
+        "to": "node_modules/pngjs",
+        "filter": [
+          "package.json",
+          "lib/**/*",
+          "LICENSE"
+        ]
+      },
+      {
+        "from": "node_modules/jpeg-js",
+        "to": "node_modules/jpeg-js",
+        "filter": [
+          "package.json",
+          "index.js",
+          "lib/**/*",
+          "LICENSE"
+        ]
+      },
+      {
+        "from": "dist/desktop-runtime",
+        "to": "electron/storage",
+        "filter": [
+          "attachment-markdown.cjs"
         ]
       }
     ],
@@ -146,6 +176,7 @@
           }
         ]
       }
-    }
+    },
+    "beforePack": "scripts/package-runtime.cjs"
   }
 }

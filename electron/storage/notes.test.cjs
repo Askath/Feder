@@ -313,7 +313,7 @@ test('derives tags on save and import without changing Markdown', (t) => {
   );
 });
 
-test('backfills saved front matter without updating Markdown or revision', (t) => {
+test('backfills saved front matter and advances the revision of an existing public note', (t) => {
   const root = directory(t);
   let library = openLibrary(root);
   const note = library.saveNote({ projectId: 'default', title: 'Old note', markdown: '# Old' });
@@ -331,6 +331,7 @@ test('backfills saved front matter without updating Markdown or revision', (t) =
   t.after(() => library.close());
   assert.deepEqual(library.readNote('default', note.id), {
     ...note,
+    revision: note.revision + 1,
     markdown: require('./identity.cjs').withIdentity(
       markdown,
       library.publicProjectId('default'),
@@ -863,7 +864,18 @@ test('repairs wrong front matter even when the expected public IDs appear in bod
   const fields = require('yaml').parse(repaired.markdown.split('---')[1]);
   assert.equal(fields.project_id, projectId);
   assert.equal(fields.note_id, noteId);
-  assert.equal(repaired.revision, note.revision);
+  assert.equal(repaired.revision, note.revision + 1);
+  assert.equal(repaired.updatedAt, note.updatedAt);
+  assert.throws(
+    () =>
+      lib.saveNote({
+        projectId: 'default',
+        noteId: note.id,
+        expectedRevision: note.revision,
+        markdown: 'Stale editor draft',
+      }),
+    /revision conflict/,
+  );
   assert.match(repaired.markdown, /Reference/);
 });
 
@@ -903,4 +915,107 @@ test('schema upgrades cause already-open connections to refuse reads and writes'
     () => lib.saveEditorPreferences({ fontFamily: 'default', fontSize: 18 }),
     /incompatible.*schema/i,
   );
+});
+
+test('canonical identities are a no-op even when unrelated YAML has many aliases', () => {
+  const { withIdentity } = require('./identity.cjs');
+  const metadata =
+    'tags: [wow]\nshared: &base {value: 1}\n' +
+    Array.from({ length: 110 }, (_, index) => 'alias' + index + ': *base\n').join('');
+  const header = 'project_id: p123456789abc\nnote_id: n123456789abc\n';
+  const canonical = '---\n' + header + metadata + '---\nBody';
+  assert.equal(withIdentity(canonical, 'p123456789abc', 'n123456789abc'), canonical);
+  assert.equal(
+    withIdentity('---\n' + metadata + '---\nBody', 'p123456789abc', 'n123456789abc'),
+    canonical,
+  );
+});
+
+test('rejects PNG duplicate headers and oversized inflated interlaced data', () => {
+  const { crc32, deflateSync } = require('node:zlib');
+  const { validateImage } = require('./image-validation.cjs');
+  function chunk(type, data) {
+    const payload = Buffer.concat([Buffer.from(type), data]);
+    const length = Buffer.alloc(4);
+    const crc = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    crc.writeUInt32BE(crc32(payload));
+    return Buffer.concat([length, payload, crc]);
+  }
+  function header(width, height, interlaced = false) {
+    const data = Buffer.alloc(13);
+    data.writeUInt32BE(width);
+    data.writeUInt32BE(height, 4);
+    data[8] = 1;
+    data[12] = Number(interlaced);
+    return chunk('IHDR', data);
+  }
+  function png(headers, data) {
+    return Buffer.concat([
+      Buffer.from('89504e470d0a1a0a', 'hex'),
+      ...headers,
+      chunk('IDAT', deflateSync(data)),
+      chunk('IEND', Buffer.alloc(0)),
+    ]);
+  }
+  assert.throws(
+    () => validateImage(png([header(1, 1), header(2, 1)], Buffer.alloc(2))),
+    /Invalid PNG/,
+  );
+  assert.throws(() => validateImage(png([header(1, 1, true)], Buffer.alloc(4096))), /Invalid PNG/);
+  const pngWithTrailingCompressedData = Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    header(1, 1),
+    chunk('IDAT', Buffer.concat([deflateSync(Buffer.alloc(2)), Buffer.from('junk')])),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+  assert.throws(() => validateImage(pngWithTrailingCompressedData), /Invalid PNG/);
+  const ancillary = chunk('tEXt', Buffer.from('Comment\0text'));
+  ancillary[ancillary.length - 1] ^= 1;
+  const pngWithCorruptAncillary = Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    header(1, 1),
+    ancillary,
+    chunk('IDAT', deflateSync(Buffer.alloc(2))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+  assert.throws(() => validateImage(pngWithCorruptAncillary), /Invalid PNG/);
+  assert.equal(validateImage(png([header(1, 1, true)], Buffer.alloc(2))), 'image/png');
+  // A 3x3 image has 1, 1, 1, 2, and 1 rows in the nonempty Adam7 passes.
+  assert.equal(validateImage(png([header(3, 3, true)], Buffer.alloc(12))), 'image/png');
+});
+
+test('copies exactly rendered local attachment destinations, including image references', async (t) => {
+  const lib = openLibrary(directory(t));
+  t.after(() => lib.close());
+  const source = lib.createNote('default', 'Original', 'Body');
+  const image = await lib.addImage('default', source.id, Buffer.from('image bytes'), 'image/png');
+  const unused = await lib.addImage('default', source.id, Buffer.from('unused'), 'image/png');
+  const path = 'attachment/' + image;
+  const draft = [
+    'Plain ' + path + ' and https://example.com/' + path,
+    '![external](https://example.com/' + path + ')',
+    '`![](' + path + ')`',
+    '```markdown\n![](' + path + ')\n```',
+    '![label ' + path + '](<' + path + '> "title ' + path + '")',
+    '![escaped](attachment&#47;' + image + ')',
+    '![reference][photo]',
+    '[photo]: <' + path + '> "title ' + path + '"',
+    '[unused]: attachment/' + unused,
+    '[link][link-only]',
+    '[link-only]: ' + path,
+  ].join('\n\n');
+  const copy = await lib.copyNote('default', source.id, 'Copy', draft);
+  const copiedId = /!\[escaped\]\(attachment\/([a-f0-9-]+)\)/.exec(copy.markdown)?.[1];
+  assert.ok(copiedId && copiedId !== image);
+  const expected = draft
+    .replace('](<' + path + '> "title', '](<attachment/' + copiedId + '> "title')
+    .replace('attachment&#47;' + image, 'attachment/' + copiedId)
+    .replace('[photo]: <' + path + '>', '[photo]: <attachment/' + copiedId + '>');
+  assert.equal(withoutIdentity(copy.markdown), expected);
+  assert.deepEqual(
+    (await lib.readImage('default', copy.id, copiedId)).bytes,
+    Buffer.from('image bytes'),
+  );
+  assert.equal(await lib.readImage('default', copy.id, unused), null);
 });

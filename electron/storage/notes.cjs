@@ -481,11 +481,9 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       if (typeof markdown !== 'string') throw Error('Invalid note');
       const copied = [];
       try {
-        const references = new Set(
-          [...markdown.matchAll(/attachment\/([a-f0-9-]{36})(?![a-f0-9-])/g)].map(
-            (match) => match[1],
-          ),
-        );
+        const { attachmentDestinations } = require('./attachment-markdown.cjs');
+        const destinations = attachmentDestinations(markdown);
+        const references = new Set(destinations.map(({ id }) => id));
         for (const originalId of references) {
           const image = db
             .prepare('SELECT mime FROM images WHERE id=? AND note_id=?')
@@ -499,9 +497,11 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
           copied.push({ id, originalId, mime: image.mime });
         }
         const replacements = new Map(copied.map((image) => [image.originalId, image.id]));
-        const body = markdown.replace(/attachment\/([a-f0-9-]{36})(?![a-f0-9-])/g, (match, id) =>
-          replacements.has(id) ? 'attachment/' + replacements.get(id) : match,
-        );
+        let body = markdown;
+        for (const { id, from, to } of destinations.sort((a, b) => b.from - a.from)) {
+          if (replacements.has(id))
+            body = body.slice(0, from) + 'attachment/' + replacements.get(id) + body.slice(to);
+        }
         return transaction(() => {
           readNote(projectId, sourceNoteId);
           const note = createNote(projectId, title, body);
@@ -612,24 +612,25 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     },
     // Keep candidate selection, tag filtering and relevance ranking in SQLite.
     // Never materialize whole Markdown bodies for every candidate in a search.
-    *publicNotes(projectId, query = '', tag = '') {
+    *publicNotes(projectId, query = '', tag = '', { limit = -1, offset = 0 } = {}) {
       requireProject(projectId);
       const match = bodyMatchExpression(query);
       const hits = match
-        ? `SELECT note_id, snippet(notes_fts, 2, '', '', '…', 24) AS matched, rank AS relevance
+        ? `SELECT note_id, notes_fts.rowid AS hitRowId, rank AS relevance
            FROM notes_fts JOIN notes ON notes.id=note_id
            WHERE notes_fts.markdown MATCH ? AND notes.project_id=?`
-        : `SELECT NULL AS note_id, NULL AS matched, NULL AS relevance WHERE 0`;
+        : `SELECT NULL AS note_id, NULL AS hitRowId, NULL AS relevance WHERE 0`;
       const rows = db
         .prepare(
           `WITH hits AS MATERIALIZED (${hits})
         SELECT notes.id, public_id AS noteId, NULLIF(notebook_id,project_id) AS folderId,
-          notes.title, revision, updated_at AS updatedAt, ${tagColumn}, hits.matched,
+          notes.title, revision, updated_at AS updatedAt, ${tagColumn}, hits.hitRowId,
           CASE WHEN instr(feder_fold(notes.title), ?) > 0 THEN 0 ELSE 1 END AS titleRank
         FROM notes LEFT JOIN hits ON hits.note_id=notes.id
         WHERE project_id=? AND (titleRank=0 OR hits.note_id IS NOT NULL)
           AND (?='' OR EXISTS (SELECT 1 FROM note_tags WHERE note_id=notes.id AND feder_fold(name)=?))
         ORDER BY titleRank, hits.relevance NULLS LAST, updated_at DESC, notes.title COLLATE NOCASE, notes.id
+        LIMIT ? OFFSET ?
       `,
         )
         .iterate(
@@ -638,17 +639,40 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
           projectId,
           fold(tag),
           fold(tag),
+          limit,
+          offset,
         );
       const owner = ids.project(projectId);
       const readBody = db.prepare('SELECT markdown FROM notes WHERE id=?');
+      const readSnippet = db.prepare(
+        `SELECT snippet(notes_fts, 2, '', '', '…', 24) AS matched
+         FROM notes_fts WHERE notes_fts.markdown MATCH ? AND rowid=?`,
+      );
       for (const row of rows) {
-        const { id, matched, titleRank, ...note } = decodeTags(row);
-        // FTS snippets are ranked by matched words; for title-only matches and
-        // browsing, fetch the body only when the generator yields that note.
-        const body = matched ?? markdownBody(readBody.get(id).markdown);
+        const { id, hitRowId, titleRank, ...note } = decodeTags(row);
+        // Fetch snippets or Markdown only after SQL has selected this page.
+        const body =
+          hitRowId === null
+            ? markdownBody(readBody.get(id).markdown)
+            : readSnippet.get(match, hitRowId).matched;
         const excerpt = body.slice(0, 200) + (body.length > 200 ? '…' : '');
         yield { ...note, projectId: owner, excerpt };
       }
+    },
+    countPublicNotes(projectId, query = '', tag = '') {
+      requireProject(projectId);
+      const match = bodyMatchExpression(query);
+      const bodyPredicate = match
+        ? 'OR notes.id IN (SELECT note_id FROM notes_fts WHERE notes_fts.markdown MATCH ?)'
+        : '';
+      const { count } = db
+        .prepare(
+          `SELECT count(*) AS count FROM notes
+           WHERE project_id=? AND (instr(feder_fold(title), ?) > 0 ${bodyPredicate})
+             AND (?='' OR EXISTS (SELECT 1 FROM note_tags WHERE note_id=notes.id AND feder_fold(name)=?))`,
+        )
+        .get(projectId, fold(query), ...(match ? [match] : []), fold(tag), fold(tag));
+      return Number(count);
     },
     listPublicTags(projectId) {
       requireProject(projectId);
