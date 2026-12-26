@@ -1,3 +1,4 @@
+import { AISettings } from '../../../ai/ai-settings';
 import { cssExample, compileStyles, fetchGitHubCSS, UserStyles } from '../../user-styles';
 import { ELECTRON_API } from '../../../../electron-api';
 import { themes } from '../../../../themes/themes';
@@ -24,7 +25,7 @@ export class SettingsDialog {
   protected readonly themes = themes;
   protected readonly fonts = signal<string[]>([]);
   protected readonly fontError = signal(false);
-  protected readonly page = signal<'font' | 'theme' | 'css' | 'keys'>('font');
+  protected readonly page = signal<'font' | 'theme' | 'css' | 'keys' | 'ai'>('font');
   protected readonly styles = inject(UserStyles);
   private readonly api = inject(ELECTRON_API);
   protected readonly draft = signal('');
@@ -36,6 +37,8 @@ export class SettingsDialog {
     ['O', 'Open note'],
     ['K', 'Commands'],
     ['Shift F', 'Open formatting popup'],
+    ['Shift A', 'Ask this project'],
+    ['Shift J', 'Writing tools'],
     ['N', 'New note'],
     ['S', 'Save'],
     [',', 'Settings'],
@@ -96,7 +99,63 @@ export class SettingsDialog {
   protected readonly fontSize = signal(String(defaultEditorPreferences.fontSize));
   protected readonly theme = signal('dark');
   private readonly settings = inject(EditorSettings);
-  protected readonly saving = this.settings.saving;
+  protected readonly savingAI = signal(false);
+  protected readonly saving = computed(() => this.settings.saving() || this.savingAI());
+  protected readonly provider = signal('off');
+  protected readonly ai = inject(AISettings);
+  protected readonly savedProvider = computed(() => this.ai.current().provider);
+  protected readonly key = signal('');
+  protected readonly aiEnabled = signal(false);
+  protected readonly engine = signal('off');
+  protected readonly language = signal('auto');
+  protected readonly scope = signal('note');
+  protected readonly loadingAI = signal(false);
+  protected readonly isMac = this.api?.isMac ?? false;
+  private loadedAI = false;
+
+  protected readonly usesKey = computed(() => ['openai', 'openrouter'].includes(this.provider()));
+  protected readonly hasKey = computed(
+    () => this.provider() === (this.ai.current().keyProvider ?? this.savedProvider()),
+  );
+
+  protected chooseProvider(value: string) {
+    this.provider.set(value);
+    this.key.set('');
+    if (this.engine() === 'api' && !this.usesKey())
+      this.engine.set(value === 'apple' ? 'apple' : 'off');
+  }
+
+  protected toggleAI(enabled: boolean) {
+    this.aiEnabled.set(enabled);
+    if (!enabled) {
+      const saved = this.ai.current();
+      this.provider.set(saved.provider);
+      this.engine.set(saved.engine);
+      this.scope.set(saved.scope);
+      this.language.set(saved.language ?? 'auto');
+      this.key.set('');
+      this.error.set('');
+    }
+  }
+
+  protected async showAI() {
+    this.page.set('ai');
+    if (this.loadedAI || this.loadingAI()) return;
+    this.loadingAI.set(true);
+    const ready = await this.ai.ready;
+    this.loadingAI.set(false);
+    if (!ready) {
+      this.error.set('Could not load AI settings.');
+      return;
+    }
+    this.loadedAI = true;
+    const saved = this.ai.current();
+    this.provider.set(saved.provider);
+    this.aiEnabled.set(saved.enabled);
+    this.engine.set(saved.engine);
+    this.scope.set(saved.scope);
+    this.language.set(saved.language ?? 'auto');
+  }
   protected readonly error = signal('');
   protected readonly validSize = computed(() => {
     const size = Number(this.fontSize());
@@ -111,6 +170,9 @@ export class SettingsDialog {
     this.draft.set(this.styles.text());
     this.enabled.set(this.styles.enabled());
     this.page.set('font');
+    this.loadedAI = false;
+    this.key.set('');
+    this.provider.set(this.savedProvider());
     this.theme.set(preferences.theme ?? 'dark');
     this.fontFamily.set(fontName(preferences.fontFamily));
     void this.loadFonts();
@@ -136,6 +198,7 @@ export class SettingsDialog {
   }
 
   protected cancel(): void {
+    this.key.set('');
     this.importing()?.abort();
     this.importing.set(null);
     this.dialog().close();
@@ -159,6 +222,48 @@ export class SettingsDialog {
           this.page.set('css');
           this.error.set(error instanceof Error ? error.message : 'Invalid CSS.');
           return;
+        }
+      }
+      const saved = this.ai.current();
+      if (
+        this.loadedAI &&
+        (this.provider() !== saved.provider ||
+          this.key().trim() ||
+          this.engine() !== saved.engine ||
+          this.scope() !== saved.scope ||
+          this.language() !== (saved.language ?? 'auto') ||
+          this.aiEnabled() !== saved.enabled)
+      ) {
+        if (this.engine() === 'api' && !this.usesKey()) {
+          this.page.set('ai');
+          this.error.set('Select an API provider for inline completion.');
+          return;
+        }
+        if (this.usesKey() && !this.hasKey() && !this.key().trim()) {
+          this.page.set('ai');
+          this.error.set('Enter an API key for this provider.');
+          return;
+        }
+        this.savingAI.set(true);
+        try {
+          await this.ai.save(
+            {
+              ...saved,
+              provider: this.provider(),
+              enabled: this.aiEnabled(),
+              engine: this.engine(),
+              scope: this.scope(),
+              language: this.language(),
+            },
+            this.key().trim(),
+          );
+          this.key.set('');
+        } catch {
+          this.page.set('ai');
+          this.error.set('Could not save AI settings. Check your system keyring.');
+          return;
+        } finally {
+          this.savingAI.set(false);
         }
       }
       await this.settings.save(preferences);

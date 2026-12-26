@@ -117,6 +117,25 @@ app.whenReady().then(() => {
       },
       { role: 'editMenu' },
       {
+        label: 'AI',
+        submenu: [
+          {
+            id: 'ai-ask',
+            label: 'Ask This Project…',
+            accelerator: 'CommandOrControl+Shift+A',
+            enabled: false,
+            click: (_, window) => window?.webContents.send('ai-action', 'ask'),
+          },
+          {
+            id: 'ai-write',
+            label: 'Writing Tools…',
+            accelerator: 'CommandOrControl+Shift+J',
+            enabled: false,
+            click: (_, window) => window?.webContents.send('ai-action', 'write'),
+          },
+        ],
+      },
+      {
         label: 'View',
         submenu: [
           { role: 'reload' },

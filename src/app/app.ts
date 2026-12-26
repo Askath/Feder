@@ -1,3 +1,5 @@
+import { AISettings } from './features/ai/ai-settings';
+import { AiDialog } from './features/ai/ai-dialog';
 import { PaneHandle } from './features/layout/pane-handle';
 import { Editor } from './features/editor/editor';
 import { TagPill } from './features/tags/tag-pill';
@@ -57,6 +59,7 @@ import {
     ProjectDialog,
     OpenNoteDialog,
     SettingsDialog,
+    AiDialog,
     ProjectExplorer,
   ],
   styleUrl: './app.css',
@@ -68,6 +71,8 @@ export class App implements AfterViewInit {
   private readonly saveDialog = viewChild.required(SaveDialog);
   private readonly unsavedDialog = viewChild.required(UnsavedDialog);
   private readonly importDialog = viewChild.required(ImportDialog);
+  protected readonly ai = inject(AISettings);
+  private readonly aiDialog = viewChild.required(AiDialog);
   private readonly settingsDialog = viewChild.required(SettingsDialog);
   private readonly openNoteDialog = viewChild<OpenNoteDialog>('quickOpen');
   private imageAfterSave = false;
@@ -208,6 +213,10 @@ export class App implements AfterViewInit {
   });
 
   ngAfterViewInit(): void {
+    const unsubscribeAI = this.api?.onAIAction?.((action) => {
+      this.showAI(action);
+    });
+    if (unsubscribeAI) this.lifetime.onDestroy(unsubscribeAI);
     let narrow = window.innerWidth <= 980;
     let restoreSidebar = false;
     const adapt = () => {
@@ -231,10 +240,26 @@ export class App implements AfterViewInit {
     if (this.notes?.getProjects) void this.initializeLibrary();
   }
 
+  protected showAI(action: 'ask' | 'write') {
+    if (this.busy || !this.ai.current().enabled) return;
+    const projectId = this.library.projectId();
+    if (action === 'write') this.aiDialog().showWriting(this.editor()?.captureSelection());
+    else if (projectId) this.aiDialog().showQuestion(projectId);
+  }
+
   private readonly handleShortcut = (event: KeyboardEvent): void => {
     const modifier = this.isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-    if (!modifier || event.altKey || event.shiftKey) return;
+    if (!modifier || event.altKey || event.isComposing) return;
     const key = event.key.toLowerCase();
+    if (event.shiftKey) {
+      if (this.ai.current().enabled && (key === 'a' || key === 'j') && !this.busy) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+        this.showAI(key === 'j' ? 'write' : 'ask');
+      }
+      return;
+    }
     if (key === 's') {
       event.preventDefault();
       event.stopPropagation();
@@ -275,6 +300,7 @@ export class App implements AfterViewInit {
       this.projectDialog().open ||
       this.openRequested() !== null ||
       (this.openNoteDialog()?.open ?? false) ||
+      this.aiDialog().open ||
       this.settingsDialog().open ||
       this.projectExplorer().actionOpen
     );

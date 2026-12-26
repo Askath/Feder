@@ -1,4 +1,7 @@
-import { selectionTools } from './selection-tools';
+import { inlineCompletion } from './inline-completion';
+import { AISettings } from '../ai/ai-settings';
+import { ELECTRON_API } from '../../electron-api';
+import { selectionTools, writingAction } from './selection-tools';
 import {
   AfterViewInit,
   Component,
@@ -29,12 +32,18 @@ import { defaultEditorPreferences, fontName } from './editor-preferences';
   imports: [Preview],
   templateUrl: './editor.html',
   styleUrl: './editor.css',
-  host: { class: 'flex min-h-0 min-w-0 flex-1' },
+  host: { class: 'flex min-h-0 min-w-0 flex-1', '[class.ai-enabled]': 'ai.current().enabled' },
 })
 export class Editor implements AfterViewInit, OnDestroy {
   readonly preferences = input(defaultEditorPreferences);
   readonly viewMode = model<ViewMode>('split');
   readonly edited = output();
+  readonly projectId = input<string>();
+  readonly noteId = input<string>();
+  readonly completionError = output<string>();
+  protected readonly ai = inject(AISettings);
+  readonly writingRequested = output();
+  private readonly api = inject(ELECTRON_API);
   readonly templateRequested = output<{ from: number; to: number }>();
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -142,6 +151,33 @@ export class Editor implements AfterViewInit, OnDestroy {
       const preview = this.previewHost()?.nativeElement;
       if (preview) this.resizeObserver.observe(preview);
     }
+  }
+
+  captureSelection() {
+    const view = this.editor;
+    if (
+      !view ||
+      this.viewMode() === 'preview' ||
+      view.composing ||
+      !view.state.facet(EditorView.editable)
+    )
+      return;
+    const { doc, selection } = view.state;
+    const { from, to, empty } = selection.main;
+    if (empty || selection.ranges.length !== 1) return;
+    return {
+      text: view.state.sliceDoc(from, to),
+      apply: (replacement: string) => {
+        if (
+          this.editor !== view ||
+          view.state.doc !== doc ||
+          !view.state.facet(EditorView.editable)
+        )
+          return false;
+        this.insertMarkdown(replacement, { from, to });
+        return true;
+      },
+    };
   }
 
   insertMarkdown(body: string, range?: { from: number; to: number }): void {
@@ -301,6 +337,18 @@ export class Editor implements AfterViewInit, OnDestroy {
       doc: markdownText,
       extensions: [
         // Escape must dismiss formatting before CodeMirror collapses the selection.
+        inlineCompletion(
+          this.ai.current,
+          this.projectId,
+          this.noteId,
+          async (request, preview) => this.api?.completeAI(request, preview) ?? '',
+          (message) => {
+            this.completionError.emit(message);
+          },
+        ),
+        writingAction.of(() => {
+          this.writingRequested.emit();
+        }),
         selectionTools,
         basicSetup,
         markdown(),

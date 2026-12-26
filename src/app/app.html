@@ -161,6 +161,10 @@
   </div>
   <div class="flex min-h-0 min-w-0 flex-1">
     <app-editor
+      [projectId]="library.projectId()"
+      [noteId]="session.id()"
+      (writingRequested)="showAI('write')"
+      (completionError)="warning.set($event)"
       [preferences]="settings.current()"
       [(viewMode)]="viewMode"
       (edited)="session.edit()"
@@ -218,3 +222,4 @@
   />
 }
 <app-settings-dialog (saved)="offerFileRequest()" (dismissed)="offerFileRequest()" />
+<app-ai-dialog (dismissed)="offerFileRequest()" />

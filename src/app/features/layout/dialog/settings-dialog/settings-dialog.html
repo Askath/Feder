@@ -1,7 +1,11 @@
 <app-dialog labelledBy="settings-title" [cancelable]="!saving()" (canceled)="cancel()">
   <form (submit)="save($event)">
     <h2 id="settings-title" class="text-lg font-semibold">Settings</h2>
-    <div role="group" aria-label="Settings pages" class="mt-3 flex gap-2 border-b border-line pb-2">
+    <div
+      role="group"
+      aria-label="Settings pages"
+      class="mt-3 flex flex-wrap gap-1 border-b border-line pb-2"
+    >
       <button
         #fontPage
         type="button"
@@ -34,6 +38,14 @@
         (click)="page.set('keys')"
       >
         Shortcuts
+      </button>
+      <button
+        type="button"
+        class="rounded px-3 py-1.5 aria-pressed:bg-accent aria-pressed:text-on-accent"
+        [attr.aria-pressed]="page() === 'ai'"
+        (click)="showAI()"
+      >
+        AI
       </button>
     </div>
 
@@ -167,6 +179,150 @@
           rel="noopener noreferrer"
           >Custom CSS guide</a
         >
+      } @else if (page() === 'ai') {
+        <h3 id="settings-page-title" class="mb-3 font-semibold">AI assistance</h3>
+        <label class="mb-3 flex items-center gap-2 font-semibold text-sm">
+          <input
+            #master
+            type="checkbox"
+            class="size-4 accent-accent"
+            [checked]="aiEnabled()"
+            [disabled]="saving() || loadingAI()"
+            (change)="toggleAI(master.checked)"
+          />Enable AI
+        </label>
+        @if (!aiEnabled()) {
+          <p class="text-sm text-muted">
+            Project chat, writing tools and inline completion are off. Saved settings and your
+            encrypted key are kept.
+          </p>
+        } @else {
+          <fieldset class="grid gap-2 text-sm" [disabled]="saving() || loadingAI()">
+            <div class="grid grid-cols-2 gap-3">
+              <label
+                >AI provider
+                <select
+                  #choice
+                  class="mt-1 w-full rounded border border-line px-2 py-1.5"
+                  [value]="provider()"
+                  (change)="chooseProvider(choice.value)"
+                >
+                  <option value="off">Off</option>
+                  @if (isMac || ai.current().apple || provider() === 'apple') {
+                    <option value="apple" [disabled]="!ai.current().apple">
+                      Apple · On device
+                    </option>
+                  }
+                  <option value="openrouter">OpenRouter</option>
+                  <option value="openai">OpenAI</option>
+                </select>
+              </label>
+              @if (usesKey()) {
+                <label
+                  >API key
+                  <input
+                    #secret
+                    type="password"
+                    autocomplete="new-password"
+                    class="mt-1 w-full rounded border border-line px-2 py-1.5"
+                    [value]="key()"
+                    (input)="key.set(secret.value)"
+                    [placeholder]="hasKey() ? 'Saved · enter to replace' : 'Enter your API key'"
+                  />
+                </label>
+              }
+            </div>
+            @if (usesKey()) {
+              <p>
+                Chat and writing tools send prompts and note text to GPT-4o mini. Charges may apply.
+              </p>
+            }
+            @if (provider() === 'apple') {
+              <p>
+                Chat and writing tools run on this Mac with Apple Intelligence. No API key or cloud
+                fallback.
+              </p>
+              @if (ai.current().keyProvider) {
+                <p class="text-muted">
+                  Your encrypted API key stays saved and unused. Choose Off and save to remove it.
+                </p>
+              }
+            } @else {
+              <p class="text-muted">
+                Set the provider to Off to remove the encrypted key and disable chat and writing
+                tools.
+              </p>
+            }
+            <label class="flex items-center justify-between gap-2">
+              Response language
+              <select
+                #languageSelect
+                class="w-1/2 rounded border border-line p-2"
+                (change)="language.set(languageSelect.value)"
+              >
+                <option value="auto" [selected]="language() === 'auto'">Automatic</option>
+                @for (option of ai.current().languages; track option[0]) {
+                  <option [value]="option[0]" [selected]="language() === option[0]">
+                    {{ option[1] }}
+                  </option>
+                }
+              </select>
+            </label>
+            <div class="grid grid-cols-2 gap-3 border-t border-line pt-3">
+              <label
+                >Inline completion
+                <select
+                  #model
+                  class="mt-1 w-full rounded border border-line p-2"
+                  [value]="engine()"
+                  (change)="engine.set(model.value)"
+                >
+                  <option value="off">Off</option>
+                  <option value="api" [disabled]="!usesKey()">API provider</option>
+                  @if (isMac || ai.current().apple || engine() === 'apple') {
+                    <option value="apple" [disabled]="!ai.current().apple">
+                      Apple · On device
+                    </option>
+                  }
+                </select>
+              </label>
+              <label
+                >Completion context
+                <select
+                  #context
+                  class="mt-1 w-full rounded border border-line p-2"
+                  [disabled]="engine() === 'off'"
+                  [value]="scope()"
+                  (change)="scope.set(context.value)"
+                >
+                  <option value="note">Current note</option>
+                  <option value="project">Whole project</option>
+                </select>
+              </label>
+            </div>
+            @if (isMac && !ai.current().apple) {
+              <p class="text-muted">
+                On-device AI needs a compatible build, macOS 26+ and Apple Intelligence enabled with
+                the model ready.
+              </p>
+            }
+            @if (engine() !== 'off') {
+              <p>
+                {{
+                  engine() === 'apple'
+                    ? 'Processed on this Mac only.'
+                    : 'Sent to the provider as you type.'
+                }}
+                {{
+                  scope() === 'project'
+                    ? 'Includes nearby draft text and matching saved notes.'
+                    : 'Includes only nearby draft text.'
+                }}
+                Tab accepts · Esc dismisses.
+              </p>
+            }
+          </fieldset>
+        }
       } @else if (page() === 'keys') {
         <h3 id="settings-page-title" class="font-semibold">Keyboard shortcuts</h3>
         @for (item of shortcuts; track item[0]) {

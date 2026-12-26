@@ -83,10 +83,49 @@ export interface NoteLibrary {
   saveNote: (request: SaveNote) => Promise<NoteSummary>;
 }
 
+export interface AIConfig {
+  language?: string;
+  languages?: [string, string][];
+  keyProvider?: string;
+  provider: string;
+  enabled: boolean;
+  engine: string;
+  scope: string;
+  apple: boolean;
+}
+
+export interface InlineRequest {
+  projectId?: string;
+  noteId?: string;
+  prefix: string;
+  suffix: string;
+  engine: string;
+  scope: string;
+}
+
+export interface ProjectExchange {
+  question: string;
+  answer: string;
+}
+
 declare global {
   interface Window {
     electronAPI?: NoteLibrary & {
       readonly isMac: boolean;
+      onAIAction?: (callback: (action: 'ask' | 'write') => void) => () => void;
+      aiProvider?: () => Promise<AIConfig>;
+      completeAI: (
+        request: InlineRequest,
+        preview?: (text: string) => void,
+      ) => Promise<string | { error: string }>;
+      saveAI: (settings: AIConfig & { key: string }) => Promise<void>;
+      cancelAI?: () => void;
+      runAI: (
+        request:
+          | { mode: 'ask'; projectId: string; prompt: string; history: ProjectExchange[] }
+          | { mode: 'write'; text: string; prompt: string },
+        preview?: (text: string) => void,
+      ) => Promise<string | { error: string }>;
       exportUserCSS?: (css: string) => Promise<void>;
       onDisableUserStyles?: (callback: () => void) => () => void;
       getEditorPreferences: () => Promise<EditorPreferences>;

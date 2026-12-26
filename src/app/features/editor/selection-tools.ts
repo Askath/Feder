@@ -1,4 +1,4 @@
-import { StateEffect, StateField } from '@codemirror/state';
+import { Facet, StateEffect, StateField } from '@codemirror/state';
 import { EditorView, keymap, showTooltip, type Tooltip } from '@codemirror/view';
 import { foldService } from '@codemirror/language';
 
@@ -12,6 +12,7 @@ const actions = [
   ['Quote', 'quote', '> '],
 ] as const;
 
+export const writingAction = Facet.define<() => void>();
 const dismiss = StateEffect.define();
 const openTools = StateEffect.define();
 function format(view: EditorView, marker: string) {
@@ -74,13 +75,37 @@ function toolbar(view: EditorView) {
     };
     dom.append(button);
   }
+  const writing = document.createElement('button');
+  writing.type = 'button';
+  writing.className = 'selection-writing';
+  writing.setAttribute('aria-label', 'Writing tools');
+  const isMac = formatModifier === 'Meta';
+  const hint = document.createElement('small');
+  hint.textContent = isMac ? '⌘⇧J' : 'Ctrl+Shift+J';
+  writing.setAttribute('aria-keyshortcuts', isMac ? 'Meta+Shift+J' : 'Control+Shift+J');
+  writing.title = 'Writing tools · ' + hint.textContent;
+  writing.append('✦ AI', hint);
+  writing.onmousedown = (event) => {
+    event.preventDefault();
+  };
+  writing.onclick = () => {
+    if (view.state.selection.main.empty) return;
+    view.dispatch({ effects: dismiss.of(null) });
+    view.focus();
+    view.state.facet(writingAction)[0]?.();
+  };
+  const update = () => {
+    if (view.state.selection.main.empty) writing.remove();
+    else if (!writing.parentNode) dom.append(writing);
+  };
+  update();
   dom.onkeydown = (event) => {
     if (event.key === 'Escape') {
       view.dispatch({ effects: dismiss.of(null) });
       view.focus();
     }
   };
-  return { dom };
+  return { dom, update };
 }
 
 const tools = StateField.define<(Tooltip & { keyboard: boolean }) | null>({

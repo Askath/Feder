@@ -1,0 +1,157 @@
+<app-dialog labelledBy="ai-title" (canceled)="close()">
+  <form (submit)="$event.preventDefault(); submit(field.value)" class="-m-2 text-sm">
+    <h2 id="ai-title" class="sr-only">{{ writing() ? 'Writing tools' : 'Ask this project' }}</h2>
+    @if (turns().length) {
+      <div
+        #transcript
+        role="region"
+        aria-label="Answer"
+        [attr.aria-busy]="waiting()"
+        aria-live="polite"
+        tabindex="0"
+        class="mb-3 max-h-[45vh] overflow-y-auto wrap-anywhere leading-relaxed"
+      >
+        @for (turn of turns(); track $index) {
+          <article class="mb-3 last:mb-0">
+            <p class="ml-auto w-fit max-w-[90%] rounded-xl bg-canvas px-3 py-1.5">
+              {{ turn.question }}
+            </p>
+            <p class="whitespace-pre-wrap pt-2">{{ turn.answer }}</p>
+          </article>
+        }
+      </div>
+    }
+    <div class="ai-prompt flex items-center gap-2 pb-2 border-b border-line">
+      <svg
+        aria-hidden="true"
+        class="size-5 shrink-0 text-accent"
+        viewBox="0 0 24 24"
+        fill="currentColor"
+      >
+        <path
+          d="M10 3Q11 12 20 13Q11 14 10 23Q9 14 0 13Q9 12 10 3M19 0Q19.5 4.5 24 5Q19.5 5.5 19 10Q18.5 5.5 14 5Q18.5 4.5 19 0"
+        />
+      </svg>
+      <input
+        #field
+        required
+        maxlength="2000"
+        autocomplete="off"
+        class="min-w-0 flex-1 py-1 text-base placeholder:text-muted"
+        [readOnly]="waiting()"
+        (input)="result.set('')"
+        [attr.aria-label]="writing() ? 'Instruction' : 'Question'"
+        [placeholder]="
+          writing()
+            ? 'Describe a change…'
+            : history().length
+              ? 'Ask a follow-up…'
+              : 'Ask this project…'
+        "
+      />
+      <button
+        type="submit"
+        [attr.aria-label]="writing() ? 'Preview' : 'Ask'"
+        [disabled]="waiting()"
+        class="grid size-7 place-items-center rounded-full! bg-accent"
+      >
+        <svg
+          aria-hidden="true"
+          width="18"
+          height="18"
+          viewBox="0 0 18 18"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M9 15V3m-5 5 5-5 5 5" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        class="grid size-7 place-items-center text-muted"
+        aria-label="Close"
+        (click)="close()"
+      >
+        <svg
+          aria-hidden="true"
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+        >
+          <path d="M4 4l8 8m0-8-8 8" />
+        </svg>
+      </button>
+    </div>
+    @if (writing() && !result()) {
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] gap-y-1 pt-2">
+        @for (preset of presets; track preset.label) {
+          <button
+            type="button"
+            class="flex items-center gap-2 px-2 py-1.5"
+            [disabled]="waiting()"
+            (click)="submit(preset.prompt)"
+          >
+            <svg
+              aria-hidden="true"
+              class="size-4 shrink-0 text-muted"
+              viewBox="0 0 18 18"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              fill="none"
+            >
+              <path [attr.d]="preset.path" />
+            </svg>
+            {{ preset.label }}
+          </button>
+        }
+      </div>
+    }
+    <div aria-live="polite" class="flow-root leading-relaxed">
+      @if (waiting() && !result() && turns().length === history().length) {
+        <p role="status">Thinking…</p>
+      }
+      @if (error()) {
+        <p role="alert" class="text-sm text-danger">{{ error() }}</p>
+      }
+      @if (writing() && result()) {
+        <div
+          tabindex="0"
+          role="region"
+          aria-label="Suggested Markdown"
+          [attr.aria-busy]="waiting()"
+          class="max-h-[40vh] overflow-auto whitespace-pre-wrap wrap-anywhere pt-3"
+        >
+          {{ result() }}
+        </div>
+        @if (!waiting()) {
+          <button
+            type="button"
+            class="mt-3 float-right rounded-lg bg-accent px-3 py-1.5 text-on-accent"
+            (click)="apply()"
+          >
+            Apply
+          </button>
+        }
+      }
+    </div>
+    <p class="mt-2 text-xs text-muted">
+      @if (ai.current().provider === 'apple') {
+        {{ writing() ? 'Processed on this Mac.' : 'Read only · Processed on this Mac.' }}
+      } @else {
+        {{
+          writing()
+            ? 'Only your selection and prompt go to the provider.'
+            : 'Read only · Your provider receives recent chat and saved note excerpts.'
+        }}
+      }
+    </p>
+  </form>
+</app-dialog>
