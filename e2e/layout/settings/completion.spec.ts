@@ -97,50 +97,54 @@ test('the master switch persists and blocks all AI entry points', async ({
   expect(results).toEqual([{ error: 'AI is disabled.' }, { error: 'AI is disabled.' }, '']);
 });
 
-test('Tab accepts the visible Apple preview and ignores late snapshots', async ({
-  app,
-  window,
-  editorPage,
-}) => {
-  await app.evaluate(({ ipcMain }) => {
-    ipcMain.removeHandler('ai-provider');
-    ipcMain.handle('ai-provider', () => ({
-      provider: 'apple',
-      enabled: true,
-      engine: 'apple',
-      scope: 'note',
-      apple: true,
-    }));
-    ipcMain.removeHandler('ai-complete');
-    ipcMain.handle('ai-complete', async (event, request: InlineRequest & { streamId: string }) => {
-      event.senderFrame?.send('ai-preview', request.streamId, 'de');
-      await new Promise<void>((resolve) =>
-        ipcMain.once('continue-test-stream', () => {
-          resolve();
-        }),
-      );
-      event.senderFrame?.send('ai-preview', request.streamId, 'de nach');
-      await new Promise<void>((resolve) =>
-        ipcMain.once('finish-test-stream', () => {
-          resolve();
-        }),
-      );
-      event.senderFrame?.send('ai-preview', request.streamId, 'de nach dem');
-      return 'de nach dem langen Tag.';
-    });
-  });
-  await window.reload();
-  const editor = editorPage.editor;
-  await editor.click();
-  await window.keyboard.type('Ich bin mü');
-  const hint = editor.locator('.cm-ai-suggestion');
-  await expect(hint).toHaveText('de');
-  await window.keyboard.type('d');
-  await expect(hint).toHaveText('e');
-  await app.evaluate(({ ipcMain }) => ipcMain.emit('continue-test-stream'));
-  await expect(hint).toHaveText('e nach');
-  await window.keyboard.press('Tab');
-  await app.evaluate(({ ipcMain }) => ipcMain.emit('finish-test-stream'));
-  await expect(editor).toHaveText('Ich bin müde nach');
-  await expect(hint).toHaveCount(0);
-});
+for (const provider of ['apple', 'openrouter']) {
+  test(
+    'Tab accepts the visible ' + provider + ' preview and ignores late snapshots',
+    async ({ app, window, editorPage }) => {
+      await app.evaluate(({ ipcMain }, provider) => {
+        ipcMain.removeHandler('ai-provider');
+        ipcMain.handle('ai-provider', () => ({
+          provider,
+          enabled: true,
+          engine: provider === 'apple' ? 'apple' : 'api',
+          scope: 'note',
+          apple: provider === 'apple',
+        }));
+        ipcMain.removeHandler('ai-complete');
+        ipcMain.handle(
+          'ai-complete',
+          async (event, request: InlineRequest & { streamId: string }) => {
+            event.senderFrame?.send('ai-preview', request.streamId, 'de');
+            await new Promise<void>((resolve) =>
+              ipcMain.once('continue-test-stream', () => {
+                resolve();
+              }),
+            );
+            event.senderFrame?.send('ai-preview', request.streamId, 'de nach');
+            await new Promise<void>((resolve) =>
+              ipcMain.once('finish-test-stream', () => {
+                resolve();
+              }),
+            );
+            event.senderFrame?.send('ai-preview', request.streamId, 'de nach dem');
+            return 'de nach dem langen Tag.';
+          },
+        );
+      }, provider);
+      await window.reload();
+      const editor = editorPage.editor;
+      await editor.click();
+      await window.keyboard.type('Ich bin mü');
+      const hint = editor.locator('.cm-ai-suggestion');
+      await expect(hint).toHaveText('de');
+      await window.keyboard.type('d');
+      await expect(hint).toHaveText('e');
+      await app.evaluate(({ ipcMain }) => ipcMain.emit('continue-test-stream'));
+      await expect(hint).toHaveText('e nach');
+      await window.keyboard.press('Tab');
+      await app.evaluate(({ ipcMain }) => ipcMain.emit('finish-test-stream'));
+      await expect(editor).toHaveText('Ich bin müde nach');
+      await expect(hint).toHaveCount(0);
+    },
+  );
+}

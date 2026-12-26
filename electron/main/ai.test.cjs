@@ -497,3 +497,56 @@ test('Apple long responses stream independently of inline completions', async ()
   assert.equal(result, 'Erste\nZeile');
   assert.deepEqual(parts, ['Erste']);
 });
+
+test('OpenRouter inline streams filtered words while retaining the token limit', async (t) => {
+  const { mkdtemp, rm, writeFile } = require('node:fs/promises');
+  const path = require('node:path');
+  const dir = await mkdtemp(path.join(require('node:os').tmpdir(), 'feder-inline-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const settings = {
+    enabled: true,
+    provider: 'openrouter',
+    engine: 'api',
+    scope: 'note',
+    encrypted: 'dGVzdA==',
+  };
+  await writeFile(path.join(dir, 'ai.json'), JSON.stringify(settings));
+  const handlers = {};
+  require('./ai').registerAI(
+    (name, fn) => (handlers[name] = fn),
+    () => null,
+    {
+      app: { getPath: () => dir },
+      safeStorage: {
+        isAsyncEncryptionAvailable: async () => true,
+        getSelectedStorageBackend: () => 'mock',
+        decryptStringAsync: async () => ({ result: 'test' }),
+      },
+    },
+  );
+  let body;
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    body = JSON.parse(options.body);
+    const chunks = ['Ich bin ', 'mü', 'de nach', ' dem', ' Tag.'];
+    const events = chunks.map(
+      (content, i) =>
+        'data: ' +
+        JSON.stringify({
+          choices: [{ delta: { content }, finish_reason: i === chunks.length - 1 ? 'stop' : null }],
+        }) +
+        '\n\n',
+    );
+    return new Response(events.join('') + 'data: [DONE]\n\n', {
+      headers: { 'Content-Type': 'text/event-stream' },
+    });
+  });
+  const updates = [];
+  const result = await handlers['ai-complete'](
+    { ...settings, prefix: 'Ich bin mü', suffix: '' },
+    (text) => updates.push(text),
+  );
+  assert.equal(body.stream, true);
+  assert.equal(body.max_tokens, 64);
+  assert.deepEqual(updates, ['de', 'de nach', 'de nach dem']);
+  assert.equal(result, 'de nach dem Tag.');
+});

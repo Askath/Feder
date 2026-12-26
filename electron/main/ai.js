@@ -174,7 +174,7 @@ async function suggest(library, request, settings, local, remote, preview) {
   ];
   let last = '';
   function snapshot(text) {
-    // Foundation Models streams cumulative snapshots, often ending mid-word.
+    // Both providers deliver cumulative snapshots here, often ending mid-word.
     const words = text.replace(/\S+$/u, '');
     // An echo may still be growing toward the cursor. Wait for novel text.
     if (prefix.slice(-240).toLowerCase().includes(words.trim().toLowerCase())) return;
@@ -184,7 +184,7 @@ async function suggest(library, request, settings, local, remote, preview) {
       last = fill;
     }
   }
-  const output = await (localModel ? local(messages, snapshot) : remote(messages));
+  const output = await (localModel ? local : remote)(messages, snapshot);
   return inlineFill(output, prefix, suffix, notes);
 }
 
@@ -229,7 +229,7 @@ async function streamedAnswer(body, preview) {
 }
 
 async function complete(provider, key, messages, fetcher = fetch, inline = false, signal, preview) {
-  const stream = !inline && !!preview;
+  const stream = !!preview && (!inline || provider === 'openrouter');
   const [url, model] = providers[provider];
   const response = await fetcher(url, {
     method: 'POST',
@@ -242,7 +242,8 @@ async function complete(provider, key, messages, fetcher = fetch, inline = false
     body: JSON.stringify({
       model,
       messages,
-      ...(inline ? { max_tokens: 64 } : stream ? { stream: true } : {}),
+      ...(inline ? { max_tokens: 64 } : {}),
+      ...(stream ? { stream: true } : {}),
     }),
   });
   if (!response.ok)
@@ -392,7 +393,7 @@ function registerAI(
           signal.throwIfAborted();
           return apple.generate(app, messages, signal, 'complete', snapshot);
         },
-        (messages) => remote(config, messages, true, signal),
+        (messages, snapshot) => remote(config, messages, true, signal, snapshot),
         (text) => {
           if (!signal.aborted) preview?.(text);
         },

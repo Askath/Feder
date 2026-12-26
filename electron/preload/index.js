@@ -21,8 +21,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('ai-action', listener);
     return () => ipcRenderer.removeListener('ai-action', listener);
   },
-  completeAI: (request, preview) =>
-    invokeAI('ai-complete', request, request.engine === 'apple' ? preview : undefined),
+  completeAI: (request, preview) => invokeAI('ai-complete', request, preview),
   aiProvider: () => ipcRenderer.invoke('ai-provider'),
   saveAI: (settings) => ipcRenderer.invoke('ai-settings', settings),
   cancelAI: () => ipcRenderer.send('ai-cancel'),
