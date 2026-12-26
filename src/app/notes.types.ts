@@ -87,6 +87,13 @@ declare global {
   interface Window {
     electronAPI?: NoteLibrary & {
       readonly isMac: boolean;
+      aiProvider: () => Promise<string>;
+      saveAI: (settings: { provider: string; key: string }) => Promise<void>;
+      runAI: (
+        request:
+          | { mode: 'ask'; projectId: string; prompt: string }
+          | { mode: 'write'; text: string; prompt: string },
+      ) => Promise<string | { error: string }>;
       exportUserCSS?: (css: string) => Promise<void>;
       onDisableUserStyles?: (callback: () => void) => () => void;
       getEditorPreferences: () => Promise<EditorPreferences>;

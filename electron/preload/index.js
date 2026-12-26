@@ -2,6 +2,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   isMac: process.platform === 'darwin',
+  aiProvider: () => ipcRenderer.invoke('ai-provider'),
+  saveAI: (settings) => ipcRenderer.invoke('ai-settings', settings),
+  runAI: (request) => ipcRenderer.invoke('ai-run', request),
   exportUserCSS: (css) => ipcRenderer.invoke('export-user-css', css),
   onDisableUserStyles: (callback) => {
     const listener = () => callback();

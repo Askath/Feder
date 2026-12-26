@@ -1,7 +1,11 @@
 <app-dialog labelledBy="settings-title" [cancelable]="!saving()" (canceled)="cancel()">
   <form (submit)="save($event)">
     <h2 id="settings-title" class="text-lg font-semibold">Settings</h2>
-    <div role="group" aria-label="Settings pages" class="mt-3 flex gap-2 border-b border-line pb-2">
+    <div
+      role="group"
+      aria-label="Settings pages"
+      class="mt-3 flex flex-wrap gap-1 border-b border-line pb-2"
+    >
       <button
         #fontPage
         type="button"
@@ -34,6 +38,14 @@
         (click)="page.set('keys')"
       >
         Shortcuts
+      </button>
+      <button
+        type="button"
+        class="rounded px-3 py-1.5 aria-pressed:bg-accent aria-pressed:text-on-accent"
+        [attr.aria-pressed]="page() === 'ai'"
+        (click)="showAI()"
+      >
+        AI
       </button>
     </div>
 
@@ -167,6 +179,47 @@
           rel="noopener noreferrer"
           >Custom CSS guide</a
         >
+      } @else if (page() === 'ai') {
+        <h3 id="settings-page-title" class="mb-3 font-semibold">AI assistance</h3>
+        <fieldset class="grid gap-3 text-sm" [disabled]="saving() || loadingAI()">
+          <label
+            >AI provider
+            <select
+              #choice
+              class="mt-1 w-full rounded border border-line px-2 py-1.5"
+              [value]="provider()"
+              (change)="provider.set(choice.value); key.set('')"
+            >
+              <option value="off">Off</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="openai">OpenAI</option>
+            </select>
+          </label>
+          @if (provider() !== 'off') {
+            <label
+              >API key
+              <input
+                #secret
+                type="password"
+                autocomplete="new-password"
+                class="mt-1 w-full rounded border border-line px-2 py-1.5"
+                [value]="key()"
+                (input)="key.set(secret.value)"
+                [placeholder]="
+                  provider() === savedProvider() ? 'Saved · enter to replace' : 'Enter your API key'
+                "
+              />
+            </label>
+            <p>
+              GPT-4o mini receives your prompt and saved project excerpts or selected text. Provider
+              charges may apply.
+            </p>
+          }
+          <p class="text-muted">Keys are encrypted on this device. Saving Off removes the key.</p>
+          <p>
+            {{ modifier }} Shift A · Ask this project<br />{{ modifier }} Shift J · Writing tools
+          </p>
+        </fieldset>
       } @else if (page() === 'keys') {
         <h3 id="settings-page-title" class="font-semibold">Keyboard shortcuts</h3>
         @for (item of shortcuts; track item[0]) {

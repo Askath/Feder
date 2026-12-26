@@ -144,6 +144,33 @@ export class Editor implements AfterViewInit, OnDestroy {
     }
   }
 
+  captureSelection() {
+    const view = this.editor;
+    if (
+      !view ||
+      this.viewMode() === 'preview' ||
+      view.composing ||
+      !view.state.facet(EditorView.editable)
+    )
+      return;
+    const { doc, selection } = view.state;
+    const { from, to, empty } = selection.main;
+    if (empty || selection.ranges.length !== 1) return;
+    return {
+      text: view.state.sliceDoc(from, to),
+      apply: (replacement: string) => {
+        if (
+          this.editor !== view ||
+          view.state.doc !== doc ||
+          !view.state.facet(EditorView.editable)
+        )
+          return false;
+        this.insertMarkdown(replacement, { from, to });
+        return true;
+      },
+    };
+  }
+
   insertMarkdown(body: string, range?: { from: number; to: number }): void {
     const view = this.editor;
     if (!view?.state.facet(EditorView.editable) || !body) return;

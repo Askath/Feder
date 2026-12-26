@@ -24,7 +24,7 @@ export class SettingsDialog {
   protected readonly themes = themes;
   protected readonly fonts = signal<string[]>([]);
   protected readonly fontError = signal(false);
-  protected readonly page = signal<'font' | 'theme' | 'css' | 'keys'>('font');
+  protected readonly page = signal<'font' | 'theme' | 'css' | 'keys' | 'ai'>('font');
   protected readonly styles = inject(UserStyles);
   private readonly api = inject(ELECTRON_API);
   protected readonly draft = signal('');
@@ -36,6 +36,8 @@ export class SettingsDialog {
     ['O', 'Open note'],
     ['K', 'Commands'],
     ['Shift F', 'Open formatting popup'],
+    ['Shift A', 'Ask this project'],
+    ['Shift J', 'Writing tools'],
     ['N', 'New note'],
     ['S', 'Save'],
     [',', 'Settings'],
@@ -96,7 +98,31 @@ export class SettingsDialog {
   protected readonly fontSize = signal(String(defaultEditorPreferences.fontSize));
   protected readonly theme = signal('dark');
   private readonly settings = inject(EditorSettings);
-  protected readonly saving = this.settings.saving;
+  protected readonly savingAI = signal(false);
+  protected readonly saving = computed(() => this.settings.saving() || this.savingAI());
+  protected readonly provider = signal('off');
+  protected readonly savedProvider = signal('off');
+  protected readonly key = signal('');
+  protected readonly loadingAI = signal(false);
+
+  private loadedAI = false;
+
+  protected async showAI() {
+    this.page.set('ai');
+    if (this.loadedAI || this.loadingAI()) return;
+    this.loadingAI.set(true);
+    try {
+      const current = (await this.api?.aiProvider()) ?? 'off';
+      this.loadedAI = true;
+      this.savedProvider.set(current);
+      this.provider.set(current);
+      this.key.set('');
+    } catch {
+      this.error.set('Could not load AI settings.');
+    } finally {
+      this.loadingAI.set(false);
+    }
+  }
   protected readonly error = signal('');
   protected readonly validSize = computed(() => {
     const size = Number(this.fontSize());
@@ -111,6 +137,8 @@ export class SettingsDialog {
     this.draft.set(this.styles.text());
     this.enabled.set(this.styles.enabled());
     this.page.set('font');
+    this.key.set('');
+    this.provider.set(this.savedProvider());
     this.theme.set(preferences.theme ?? 'dark');
     this.fontFamily.set(fontName(preferences.fontFamily));
     void this.loadFonts();
@@ -136,6 +164,7 @@ export class SettingsDialog {
   }
 
   protected cancel(): void {
+    this.key.set('');
     this.importing()?.abort();
     this.importing.set(null);
     this.dialog().close();
@@ -159,6 +188,26 @@ export class SettingsDialog {
           this.page.set('css');
           this.error.set(error instanceof Error ? error.message : 'Invalid CSS.');
           return;
+        }
+      }
+      if (this.provider() !== this.savedProvider() || this.key().trim()) {
+        if (this.provider() !== 'off' && !this.key().trim()) {
+          this.page.set('ai');
+          this.error.set('Enter an API key for this provider.');
+          return;
+        }
+        this.savingAI.set(true);
+        try {
+          if (!this.api) throw new Error();
+          await this.api.saveAI({ provider: this.provider(), key: this.key().trim() });
+          this.savedProvider.set(this.provider());
+          this.key.set('');
+        } catch {
+          this.page.set('ai');
+          this.error.set('Could not save AI settings. Check your system keyring.');
+          return;
+        } finally {
+          this.savingAI.set(false);
         }
       }
       await this.settings.save(preferences);

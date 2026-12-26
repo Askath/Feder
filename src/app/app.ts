@@ -1,3 +1,4 @@
+import { AiDialog } from './features/ai/ai-dialog';
 import { PaneHandle } from './features/layout/pane-handle';
 import { Editor } from './features/editor/editor';
 import { TagPill } from './features/tags/tag-pill';
@@ -57,6 +58,7 @@ import {
     ProjectDialog,
     OpenNoteDialog,
     SettingsDialog,
+    AiDialog,
     ProjectExplorer,
   ],
   styleUrl: './app.css',
@@ -68,6 +70,7 @@ export class App implements AfterViewInit {
   private readonly saveDialog = viewChild.required(SaveDialog);
   private readonly unsavedDialog = viewChild.required(UnsavedDialog);
   private readonly importDialog = viewChild.required(ImportDialog);
+  private readonly aiDialog = viewChild.required(AiDialog);
   private readonly settingsDialog = viewChild.required(SettingsDialog);
   private readonly openNoteDialog = viewChild<OpenNoteDialog>('quickOpen');
   private imageAfterSave = false;
@@ -232,8 +235,19 @@ export class App implements AfterViewInit {
 
   private readonly handleShortcut = (event: KeyboardEvent): void => {
     const modifier = this.isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-    if (!modifier || event.altKey || event.shiftKey) return;
+    if (!modifier || event.altKey || event.isComposing) return;
     const key = event.key.toLowerCase();
+    if (event.shiftKey) {
+      if ((key === 'a' || key === 'j') && !this.busy) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+        const projectId = this.library.projectId();
+        if (key === 'j') this.aiDialog().showWriting(this.editor()?.captureSelection());
+        else if (projectId) this.aiDialog().showQuestion(projectId);
+      }
+      return;
+    }
     if (key === 's') {
       event.preventDefault();
       event.stopPropagation();
@@ -274,6 +288,7 @@ export class App implements AfterViewInit {
       this.projectDialog().open ||
       this.openRequested() !== null ||
       (this.openNoteDialog()?.open ?? false) ||
+      this.aiDialog().open ||
       this.settingsDialog().open ||
       this.projectExplorer().actionOpen
     );

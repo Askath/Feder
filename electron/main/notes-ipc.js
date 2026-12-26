@@ -55,6 +55,7 @@ function queueProjectMenu(window, command) {
 }
 
 function registerNoteHandlers() {
+  require('./ai').registerAI(handle, getLibrary);
   ipcMain.handle('take-project-menu', (event) => {
     const window = senderWindow(event);
     const command = pendingProjectMenus.get(window);
