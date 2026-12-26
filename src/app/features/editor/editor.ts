@@ -17,7 +17,8 @@ import {
   viewChild,
 } from '@angular/core';
 import { markdown } from '@codemirror/lang-markdown';
-import { Compartment, EditorState, Transaction } from '@codemirror/state';
+import type { applySavedMarkdown } from './saved-markdown';
+import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { slashCommands } from './slash-commands';
@@ -205,15 +206,16 @@ export class Editor implements AfterViewInit, OnDestroy {
   }
 
   setEditable(enabled: boolean): void {
-    this.editor?.dispatch({ effects: this.editable.reconfigure(EditorView.editable.of(enabled)) });
+    this.editor?.dispatch({
+      effects: this.editable.reconfigure([
+        EditorView.editable.of(enabled),
+        EditorState.readOnly.of(!enabled),
+      ]),
+    });
   }
 
-  applyIdentity(to: number, insert: string): void {
-    this.editor?.dispatch({
-      changes: { from: 0, to, insert },
-      userEvent: 'identity',
-      annotations: Transaction.addToHistory.of(false),
-    });
+  applySavedMarkdown(markdownText: string, apply: typeof applySavedMarkdown): void {
+    if (this.editor) apply(this.editor, markdownText);
   }
 
   load(markdownText = ''): void {
@@ -376,7 +378,8 @@ export class Editor implements AfterViewInit, OnDestroy {
             );
           }
           if (update.docChanged) {
-            if (!update.transactions.some((t) => t.isUserEvent('identity'))) this.edited.emit();
+            if (update.transactions.some((t) => t.docChanged && !t.isUserEvent('saved')))
+              this.edited.emit();
             this.previewTimer ??= setTimeout(() => {
               this.previewTimer = undefined;
               this.previewMarkdown.set(this.markdown);

@@ -1,5 +1,7 @@
+import { isolateHistory, redo, undo, undoDepth } from '@codemirror/commands';
+import { applySavedMarkdown } from './saved-markdown';
 import { TestBed } from '@angular/core/testing';
-import { EditorView } from '@codemirror/view';
+import { EditorView, keymap } from '@codemirror/view';
 import type { WritableSignal } from '@angular/core';
 import { Editor } from './editor';
 
@@ -72,5 +74,123 @@ it('limits the splitter and only exposes it in split view', () => {
   fixture.componentInstance.viewMode.set('preview');
   fixture.detectChanges();
   expect(host.querySelector('[role=separator]')).toBeNull();
+  fixture.destroy();
+});
+
+it('maps the existing cursor through remote edits without marking the editor dirty', () => {
+  const fixture = TestBed.createComponent(Editor);
+  fixture.detectChanges();
+  const component = fixture.componentInstance;
+  const host = fixture.nativeElement as HTMLElement;
+  const element = host.querySelector<HTMLElement>('.cm-editor');
+  if (!element) throw Error('Editor element not found');
+  const view = EditorView.findFromDOM(element);
+  if (!view) throw Error('Editor not found');
+  component.load('begin middle end');
+  view.dispatch({ selection: { anchor: 12 } });
+  const edited = vi.fn();
+  component.edited.subscribe(edited);
+  component.applySavedMarkdown('new begin middle end', applySavedMarkdown);
+  expect(view.state.selection.main.anchor).toBe(16);
+  expect(component.markdown).toBe('new begin middle end');
+  expect(edited).not.toHaveBeenCalled();
+  fixture.destroy();
+});
+
+it('keeps selection and local undo history between disjoint remote edits', () => {
+  const fixture = TestBed.createComponent(Editor);
+  fixture.detectChanges();
+  const component = fixture.componentInstance;
+  const host = fixture.nativeElement as HTMLElement;
+  const element = host.querySelector<HTMLElement>('.cm-editor');
+  if (!element) throw Error('Editor element not found');
+  const view = EditorView.findFromDOM(element);
+  if (!view) throw Error('Editor not found');
+  component.load('before\nmy local line\nafter');
+  view.dispatch({ changes: { from: 15, insert: ' important' }, userEvent: 'input.type' });
+  const current = component.markdown;
+  const cursor = current.indexOf('important') + 4;
+  view.dispatch({ selection: { anchor: cursor } });
+  const updated = current.replace('before', 'new before').replace('after', 'changed after');
+  component.applySavedMarkdown(updated, applySavedMarkdown);
+  expect(view.state.selection.main.anchor).toBe(cursor + 4);
+  expect(component.markdown).toBe(updated);
+  const undo = view.state
+    .facet(keymap)
+    .flat()
+    .find((binding) => binding.key === 'Mod-z');
+  expect(undo?.run?.(view)).toBe(true);
+  expect(component.markdown).toBe('new before\nmy local line\nchanged after');
+  fixture.destroy();
+});
+
+it('drops overlapping undo history without changing the saved remote text or cursor', () => {
+  const fixture = TestBed.createComponent(Editor);
+  fixture.detectChanges();
+  const component = fixture.componentInstance;
+  const host = fixture.nativeElement as HTMLElement;
+  const element = host.querySelector<HTMLElement>('.cm-editor');
+  if (!element) throw Error('Editor element not found');
+  const view = EditorView.findFromDOM(element);
+  if (!view) throw Error('Editor not found');
+  component.load('line old end');
+  view.dispatch({ changes: { from: 5, to: 8, insert: 'local' }, userEvent: 'input.type' });
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  component.applySavedMarkdown('line remotely replaced end', applySavedMarkdown);
+  expect(view.state.selection.main.anchor).toBe(view.state.doc.length);
+  expect(undo(view)).toBe(false);
+  expect(component.markdown).toBe('line remotely replaced end');
+  view.dispatch({ changes: { from: 0, insert: 'new ' }, userEvent: 'input.type' });
+  expect(undo(view)).toBe(true);
+  expect(component.markdown).toBe('line remotely replaced end');
+  // The next overlapping update also resets history, not just the first one.
+  view.dispatch({ changes: { from: 5, to: 13, insert: 'local' }, userEvent: 'input.type' });
+  component.applySavedMarkdown('line changed replaced end', applySavedMarkdown);
+  expect(undoDepth(view.state)).toBe(0);
+  fixture.destroy();
+});
+
+it('drops overlapping redo history and retains disjoint redo history', () => {
+  const fixture = TestBed.createComponent(Editor);
+  fixture.detectChanges();
+  const component = fixture.componentInstance;
+  const host = fixture.nativeElement as HTMLElement;
+  const element = host.querySelector<HTMLElement>('.cm-editor');
+  if (!element) throw Error('Editor element not found');
+  const view = EditorView.findFromDOM(element);
+  if (!view) throw Error('Editor not found');
+  component.load('line old end');
+  view.dispatch({ changes: { from: 5, to: 8, insert: 'local' }, userEvent: 'input.type' });
+  expect(undo(view)).toBe(true);
+  component.applySavedMarkdown('prefix line old end', applySavedMarkdown);
+  expect(redo(view)).toBe(true);
+  expect(component.markdown).toBe('prefix line local end');
+  expect(undo(view)).toBe(true);
+  component.applySavedMarkdown('prefix line remote end', applySavedMarkdown);
+  expect(redo(view)).toBe(false);
+  expect(component.markdown).toBe('prefix line remote end');
+  fixture.destroy();
+});
+
+it('detects an overlapping older undo event behind a disjoint edit', () => {
+  const fixture = TestBed.createComponent(Editor);
+  fixture.detectChanges();
+  const component = fixture.componentInstance;
+  const host = fixture.nativeElement as HTMLElement;
+  const element = host.querySelector<HTMLElement>('.cm-editor');
+  if (!element) throw Error('Editor element not found');
+  const view = EditorView.findFromDOM(element);
+  if (!view) throw Error('Editor not found');
+  component.load('line old end');
+  view.dispatch({ changes: { from: 5, to: 8, insert: 'local' }, userEvent: 'input.type' });
+  view.dispatch({
+    changes: { from: 0, insert: 'prefix ' },
+    annotations: isolateHistory.of('full'),
+    userEvent: 'input.type',
+  });
+  expect(undoDepth(view.state)).toBe(2);
+  component.applySavedMarkdown('prefix line remote end', applySavedMarkdown);
+  expect(undo(view)).toBe(false);
+  expect(component.markdown).toBe('prefix line remote end');
   fixture.destroy();
 });

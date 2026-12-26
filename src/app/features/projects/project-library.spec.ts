@@ -42,3 +42,36 @@ it('ignores stale explorer responses and failures when the project changes', asy
   expect(library.explorer()).toEqual(byName);
   expect(library.error()).toBe('');
 });
+
+it('drops an external project list fetched before a local project was created', async () => {
+  const original = { id: 'old', name: 'Old' };
+  const created = { id: 'new', name: 'New' };
+  let resolve!: (value: {
+    projects: { id: string; name: string }[];
+    lastProjectId: string;
+    lastNoteId: null;
+  }) => void;
+  const getProjects = vi
+    .fn()
+    .mockResolvedValueOnce({ projects: [original], lastProjectId: 'old', lastNoteId: null })
+    .mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+  TestBed.overrideProvider(NOTE_LIBRARY, {
+    useValue: {
+      getProjects,
+      createProject: vi.fn().mockResolvedValue(created),
+      getExplorer: vi.fn().mockResolvedValue(recent),
+    },
+  });
+  const library = TestBed.inject(ProjectLibrary);
+  await library.initialize();
+  const refresh = library.refresh(true);
+  await library.switchProject({ kind: 'create-project', name: created.name });
+  resolve({ projects: [original], lastProjectId: 'old', lastNoteId: null });
+  expect(await refresh).toBe(false);
+  expect(library.projects()).toEqual([created, original]);
+  expect(library.projectId()).toBe('new');
+});

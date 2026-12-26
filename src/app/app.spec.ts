@@ -2,6 +2,7 @@ import { ELECTRON_API } from './electron-api';
 import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import type { Explorer } from './notes.types';
 import { App } from './app';
+import { AISettings } from './features/ai/ai-settings';
 
 describe('App', () => {
   it.each([true, false])(
@@ -96,6 +97,56 @@ describe('App', () => {
     fixture.destroy();
   });
 
+  it('queues an AI writing request until the deferred dialog is ready', async () => {
+    TestBed.configureTestingModule({ deferBlockBehavior: DeferBlockBehavior.Manual });
+    let requestAI: ((action: 'ask' | 'write') => void) | undefined;
+    TestBed.overrideProvider(ELECTRON_API, {
+      useValue: {
+        isMac: false,
+        getEditorPreferences: vi.fn(),
+        onAIAction: (request: (action: 'ask' | 'write') => void) => {
+          requestAI = request;
+          return vi.fn();
+        },
+      },
+    });
+    TestBed.inject(AISettings).current.set({
+      provider: 'openai',
+      enabled: true,
+      engine: 'openai',
+      scope: 'note',
+      apple: false,
+    });
+    const fixture = TestBed.createComponent(App);
+    const showModal = vi.fn(function (this: HTMLDialogElement) {
+      this.open = true;
+    });
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      value: showModal,
+      configurable: true,
+    });
+    try {
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.querySelector('app-ai-dialog')).toBeNull();
+      expect(requestAI).toBeTypeOf('function');
+      requestAI?.('write');
+      requestAI?.('write');
+      expect(showModal).not.toHaveBeenCalled();
+      const blocks = await fixture.getDeferBlocks();
+      await blocks[blocks.length - 1].render(DeferBlockState.Complete);
+      fixture.detectChanges();
+      await vi.waitFor(() => {
+        expect(showModal).toHaveBeenCalledOnce();
+        expect(host.querySelector('app-ai-dialog dialog')?.hasAttribute('open')).toBe(true);
+        expect(host.querySelector('#ai-title')?.textContent).toContain('Writing tools');
+      });
+    } finally {
+      fixture.destroy();
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+    }
+  });
+
   it('handles Open Note requests during library startup', async () => {
     const unsubscribe = vi.fn();
     let resolveExplorer!: (explorer: Explorer) => void;
@@ -133,8 +184,8 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const blocks = await fixture.getDeferBlocks();
-    // Quick Open follows the editor preview. Leave the unrelated preview deferred.
-    await blocks[blocks.length - 1].render(DeferBlockState.Complete);
+    // Quick Open precedes the independently deferred AI dialog.
+    await blocks[blocks.length - 2].render(DeferBlockState.Complete);
     const dialog = (fixture.nativeElement as HTMLElement).querySelector<HTMLDialogElement>(
       'app-open-note-dialog dialog',
     );

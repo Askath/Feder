@@ -198,7 +198,22 @@ test('refreshes clean notes and offers to recover dirty edits', async ({
         .getByRole('region', { name: 'Markdown preview' })
         .getByRole('heading', { name: 'Progress' }),
     ).toBeVisible();
-    await editor.fill('Local requirement');
+    const imageData =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const attached = await client.callTool({
+      name: 'attach_image',
+      arguments: {
+        ...ref,
+        expectedRevision: (await read()).revision,
+        alt: 'Diagram',
+        data: imageData,
+      },
+    });
+    expect(attached.isError).toBeFalsy();
+    await expect(window.getByRole('img', { name: 'Diagram' })).toBeVisible();
+    const originalImage = /attachment\/([a-f0-9-]+)/.exec((await read()).markdown)?.[1];
+    expect(originalImage).toBeTruthy();
+    await editor.fill((await read()).markdown + '\nLocal requirement');
     expect((await write((await read()).revision, 'Remote')).isError).toBeFalsy();
     const conflict = window.getByRole('dialog', { name: 'Save conflict' });
     await expect(conflict).toBeVisible();
@@ -207,6 +222,78 @@ test('refreshes clean notes and offers to recover dirty edits', async ({
     await expect(editor).toContainText('Local requirement');
     await expect(window.getByRole('heading', { name: 'Agent plan (copy)' })).toBeVisible();
     expect((await read()).markdown).toContain('Remote');
+    await expect(editor).not.toContainText('attachment/' + originalImage);
+    await expect(editor).not.toContainText('note_id: ' + ref.noteId);
+    const copyMarkdown = await editor.innerText();
+    const copyNoteId = /note_id: (n\w+)/.exec(copyMarkdown)?.[1];
+    const copyImage = /attachment\/([a-f0-9-]+)/.exec(copyMarkdown)?.[1];
+    expect(copyNoteId).toBeTruthy();
+    expect(copyNoteId).not.toBe(ref.noteId);
+    expect(copyImage).toBeTruthy();
+    expect(copyImage).not.toBe(originalImage);
+    const copiedImage = await client.callTool({
+      name: 'read_image',
+      arguments: { projectId: ref.projectId, noteId: copyNoteId, imageId: copyImage },
+    });
+    expect(copiedImage.isError).toBeFalsy();
+    expect(z.array(z.object({ data: z.string() })).parse(copiedImage.content)[0].data).toBe(
+      imageData,
+    );
+    await expect(window.getByRole('img', { name: 'Diagram' })).toBeVisible();
+    await editor.press('ControlOrMeta+z');
+    await expect(editor).toContainText(copyImage!);
+  } finally {
+    await client.close();
+  }
+});
+
+test('shows external projects, folders and notes without an active note or a reload', async ({
+  window,
+  editorPage,
+  dataDir,
+}) => {
+  await expect(editorPage.project).toHaveText('Default project');
+  await editorPage.newNote.click();
+  await expect(editorPage.editor).toBeEmpty();
+  const client = new Client({ name: 'desktop-test', version: '1' });
+  await client.connect(
+    new StdioClientTransport({ command: process.execPath, args: ['mcp/server.mts', dataDir] }),
+  );
+  try {
+    const projects = await client.callTool({ name: 'list_projects', arguments: {} });
+    const [{ text }] = z.array(z.object({ text: z.string() })).parse(projects.content);
+    const { projectId } = z.array(z.object({ projectId: z.string() })).parse(JSON.parse(text))[0];
+    const folder = await client.callTool({
+      name: 'create_folder',
+      arguments: { projectId, name: 'Agent folder' },
+    });
+    expect(folder.isError).toBeFalsy();
+    const note = await client.callTool({
+      name: 'create_note',
+      arguments: { projectId, title: 'Agent note', markdown: 'External note' },
+    });
+    expect(note.isError).toBeFalsy();
+    await expect(editorPage.library.getByTitle('Agent folder', { exact: true })).toBeVisible();
+    const toggle = window.getByRole('button', { name: 'Toggle project explorer' });
+    if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+    await expect(
+      window
+        .getByRole('complementary', { name: 'Project explorer' })
+        .getByRole('button', { name: /^Agent note/ }),
+    ).toBeVisible();
+    await expect(editorPage.editor).toBeEmpty();
+    await editorPage.project.click();
+    const dialog = window.getByRole('dialog', { name: 'Open project' });
+    await expect(dialog).toBeVisible();
+    const project = await client.callTool({
+      name: 'create_project',
+      arguments: { name: 'Agent project' },
+    });
+    expect(project.isError).toBeFalsy();
+    await expect(dialog.getByRole('option', { name: 'Agent project' })).toHaveCount(1);
+    await expectNoAccessibilityViolations(window);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(editorPage.editor).toBeEmpty();
   } finally {
     await client.close();
   }

@@ -1,7 +1,10 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage } = require('electron');
-const { readFile, stat } = require('node:fs/promises');
+const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
+const { open } = require('node:fs/promises');
+const { constants } = require('node:fs');
 const path = require('node:path');
 const { openLibrary, isMarkdown, readMarkdown } = require('../storage/notes.cjs');
+const { validateImage, MAX_IMAGE_BYTES } = require('../storage/image-validation.cjs');
+const { readBoundedFile } = require('../storage/bounded-file.cjs');
 const { peekImport, takeImport } = require('./markdown-import');
 
 const activeDialogs = new WeakMap();
@@ -118,6 +121,8 @@ function registerNoteHandlers() {
     getLibrary().moveNote(projectId, noteId, folderId),
   );
   handle('set-explorer-sort', (projectId, sort) => getLibrary().setExplorerSort(projectId, sort));
+  handle('library-version', () => getLibrary().libraryVersion());
+  handle('copy-note', (...args) => getLibrary().copyNote(...args));
   handle('changed-note', (projectId, id, revision) =>
     getLibrary().changedNote(projectId, id, revision),
   );
@@ -133,15 +138,15 @@ function registerNoteHandlers() {
     });
     if (canceled) return null;
     const file = filePaths[0];
-    const info = await stat(file);
-    if (!info.isFile() || info.size > 20 * 1024 * 1024) throw new Error('Invalid image size');
-    const bytes = await readFile(file);
-    const png = bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
-    const jpeg = bytes.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'));
-    if ((!png && !jpeg) || nativeImage.createFromBuffer(bytes).isEmpty()) {
-      throw new Error('Invalid image');
+    const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
+    let bytes;
+    try {
+      bytes = await readBoundedFile(handle, MAX_IMAGE_BYTES);
+    } finally {
+      await handle.close();
     }
-    const id = await library.addImage(projectId, noteId, bytes, png ? 'image/png' : 'image/jpeg');
+    const mime = validateImage(bytes);
+    const id = await library.addImage(projectId, noteId, bytes, mime);
     return { id, name: path.parse(file).name };
   });
   handle('read-image', (projectId, noteId, id) => getLibrary().readImage(projectId, noteId, id));

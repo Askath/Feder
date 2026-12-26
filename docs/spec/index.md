@@ -18,6 +18,7 @@
 - [Search performance](performance.md)
 - [PostgreSQL checklist](postgresql-todo.md)
 - [Skills](skills.md)
+- [MCP review fixes](mcp-review-fixes.md)
 
 ## Reference notes
 

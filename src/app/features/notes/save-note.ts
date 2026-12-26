@@ -1,3 +1,4 @@
+import { applySavedMarkdown } from '../editor/saved-markdown';
 import type { Editor } from '../editor/editor';
 import type { ProjectLibrary } from '../projects/project-library';
 import type { NoteSession } from './note-session';
@@ -7,22 +8,16 @@ export async function finishSave(
   editor: Editor,
   library: ProjectLibrary,
   section: string | undefined,
-  before: string,
   canonical: string | undefined,
+  copy: boolean,
 ) {
   const projectId = library.projectId();
   const folder = library.explorer().folders.find((f) => f.id === section);
-  if (canonical !== undefined && !session.dirty()) {
-    // Only the header changed. Keep the cursor in the body, including when
-    // Place Image is waiting for the first save to finish.
-    let suffix = 0;
-    while (
-      suffix < before.length &&
-      suffix < canonical.length &&
-      before.at(-suffix - 1) === canonical.at(-suffix - 1)
-    )
-      suffix++;
-    editor.applyIdentity(before.length - suffix, canonical.slice(0, canonical.length - suffix));
+  if (!session.dirty()) {
+    // A copy is a different note, with independent attachment IDs. Do not retain
+    // undo history that could restore the old note's identity/URLs.
+    if (copy) editor.load(canonical ?? editor.markdown);
+    else if (canonical !== undefined) editor.applySavedMarkdown(canonical, applySavedMarkdown);
   }
   const noteId = session.id();
   if (folder && projectId && noteId) {

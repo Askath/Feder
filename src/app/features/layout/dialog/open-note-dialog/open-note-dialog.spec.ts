@@ -13,7 +13,10 @@ function note(
 }
 
 describe('OpenNoteDialog', () => {
-  async function setup(readTemplate = vi.fn()) {
+  async function setup(
+    readTemplate = vi.fn(),
+    listTemplates = vi.fn().mockResolvedValue([{ id: 'plan', title: 'Plan', project: 'Work' }]),
+  ) {
     const searchNoteBodies = vi
       .fn()
       .mockImplementation(({ query }: { query: string }) =>
@@ -25,7 +28,7 @@ describe('OpenNoteDialog', () => {
       useValue: {
         searchNoteBodies,
         readTemplate,
-        listTemplates: () => Promise.resolve([{ id: 'plan', title: 'Plan', project: 'Work' }]),
+        listTemplates,
       },
     });
     const fixture = TestBed.createComponent(OpenNoteDialog);
@@ -81,6 +84,75 @@ describe('OpenNoteDialog', () => {
     };
     return { searchNoteBodies, fixture, host, dialog, search, options, searchFor, press, selected };
   }
+
+  it('refreshes body hits when the explorer updates without changing the query', async () => {
+    const { fixture, options, searchFor, searchNoteBodies } = await setup();
+    searchNoteBodies.mockResolvedValue([]);
+    searchFor('distinct body phrase');
+    await vi.waitFor(() => {
+      expect(searchNoteBodies).toHaveBeenCalledOnce();
+    });
+    expect(options()).toHaveLength(0);
+    searchNoteBodies.mockResolvedValue([{ noteId: 'Fresh note' }]);
+    fixture.componentRef.setInput('explorer', {
+      notes: [note('Fresh note')],
+      folders: [],
+      sort: 'recent',
+    });
+    fixture.detectChanges();
+    await vi.waitFor(() => {
+      expect(options()[0]?.textContent).toContain('Fresh note');
+    });
+    searchNoteBodies.mockResolvedValue([]);
+    fixture.componentRef.setInput('explorer', {
+      notes: [{ ...note('Fresh note'), revision: 2 }],
+      folders: [],
+      sort: 'recent',
+    });
+    fixture.detectChanges();
+    await vi.waitFor(() => {
+      expect(options()).toHaveLength(0);
+    });
+    expect(searchNoteBodies).toHaveBeenCalledTimes(3);
+  });
+
+  it('refreshes the open template picker when the library changes', async () => {
+    const listTemplates = vi
+      .fn()
+      .mockResolvedValue([{ id: 'plan', title: 'Plan', project: 'Work' }]);
+    const { fixture, options, searchFor } = await setup(vi.fn(), listTemplates);
+    await fixture.componentInstance.showTemplates();
+    fixture.detectChanges();
+    searchFor('remote');
+    expect(options()).toHaveLength(0);
+    listTemplates.mockResolvedValue([{ id: 'remote', title: 'Remote template', project: 'Other' }]);
+    fixture.componentRef.setInput('explorer', { notes: [], folders: [], sort: 'recent' });
+    fixture.detectChanges();
+    await vi.waitFor(() => {
+      expect(options()[0]?.textContent).toContain('Remote template');
+    });
+    expect(listTemplates).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not interrupt a chosen template while the catalog refreshes', async () => {
+    let finish!: (body: string) => void;
+    const readTemplate = vi.fn(() => new Promise<string>((resolve) => (finish = resolve)));
+    const listTemplates = vi
+      .fn()
+      .mockResolvedValue([{ id: 'plan', title: 'Plan', project: 'Work' }]);
+    const { fixture, press } = await setup(readTemplate, listTemplates);
+    const inserted = vi.fn();
+    fixture.componentInstance.templateSelected.subscribe(inserted);
+    await fixture.componentInstance.showTemplates();
+    fixture.detectChanges();
+    press('Enter');
+    fixture.componentRef.setInput('explorer', { notes: [], folders: [], sort: 'recent' });
+    fixture.detectChanges();
+    finish('Chosen body');
+    await fixture.whenStable();
+    expect(inserted).toHaveBeenCalledWith('Chosen body');
+    expect(listTemplates).toHaveBeenCalledOnce();
+  });
 
   it('ignores a template read that finishes after cancellation', async () => {
     let finish!: (body: string) => void;

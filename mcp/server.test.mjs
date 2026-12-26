@@ -1,9 +1,20 @@
 import { parse } from 'yaml';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import { delimiter, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { openLibrary } from '../electron/storage/notes.cjs';
@@ -318,7 +329,11 @@ test('library discovery finds the owning project without silently widening scope
   const page = await call('search_library', query);
   assert.equal(page.notes.length, 1);
   assert.equal(page.nextOffset, 1);
-  const last = await call('search_library', { ...query, offset: page.nextOffset });
+  const last = await call('search_library', {
+    ...query,
+    offset: page.nextOffset,
+    snapshot: page.snapshot,
+  });
   assert.equal(last.nextOffset, null);
   assert.deepEqual(
     new Set([page.notes[0].noteId, last.notes[0].noteId]),
@@ -417,3 +432,337 @@ test('images are revision checked and readable only from their owning note', asy
   assert.equal(result.content[0].data, args.data);
   assert.equal(result.content[0].mimeType, 'image/png');
 });
+
+test('scoped read-only connections cannot discover or modify unrelated projects', async (t) => {
+  const { desktop, project, connectClient } = setup(t);
+  const projectId = desktop.publicProjectId(project.id);
+  const other = desktop.publicProjectId('default');
+  const note = desktop.createNote('default', 'Private', 'Private text');
+  const client = await connectClient(undefined, {
+    FEDER_ALLOWED_PROJECTS: projectId,
+    FEDER_READ_ONLY: '1',
+  });
+  const call = (name, args = {}) => client.callTool({ name, arguments: args });
+  const listed = await call('list_projects');
+  assert.deepEqual(JSON.parse(listed.content[0].text), [{ projectId, name: project.name }]);
+  assert.ok(
+    (await call('read_note', { projectId: other, noteId: desktop.publicNoteId(note.id) })).isError,
+  );
+  assert.ok(
+    (await call('create_note', { projectId, title: 'Forbidden', markdown: 'Body' })).isError,
+  );
+  assert.ok((await call('create_project', { name: 'Forbidden' })).isError);
+  assert.deepEqual(JSON.parse((await call('list_templates', { projectId })).content[0].text), []);
+});
+
+test('tool annotations and structured results match the declared contract', async (t) => {
+  const { connectClient } = setup(t);
+  const client = await connectClient();
+  const tools = (await client.listTools()).tools;
+  assert.equal(tools.find((t) => t.name === 'read_note').annotations.readOnlyHint, true);
+  assert.equal(tools.find((t) => t.name === 'update_note').annotations.destructiveHint, true);
+  const result = await client.callTool({ name: 'list_projects', arguments: {} });
+  assert.deepEqual(result.structuredContent.items, JSON.parse(result.content[0].text));
+});
+
+test('patches several passages atomically and rejects marker-only images', async (t) => {
+  const { connect } = setup(t);
+  const call = await connect();
+  const { projectId } = (await call('list_projects'))[0];
+  const note = await call('create_note', { projectId, title: 'Plan', markdown: 'first second' });
+  const ref = { projectId, noteId: note.noteId, expectedRevision: note.revision };
+  await assert.rejects(
+    call('patch_note', {
+      ...ref,
+      edits: [
+        { find: 'first', replacement: 'one' },
+        { find: 'missing', replacement: 'two' },
+      ],
+    }),
+    /unique/,
+  );
+  assert.deepEqual(await call('read_note', { projectId, noteId: note.noteId }), note);
+  const patched = await call('patch_note', {
+    ...ref,
+    edits: [
+      { find: 'first', replacement: 'one' },
+      { find: 'second', replacement: 'two' },
+    ],
+  });
+  assert.match(patched.markdown, /one two$/);
+  assert.equal(patched.revision, note.revision + 1);
+  const fake = Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    Buffer.alloc(4),
+    Buffer.from('IHDRIEND'),
+    Buffer.alloc(4),
+  ]);
+  await assert.rejects(
+    call('attach_image', {
+      ...ref,
+      expectedRevision: patched.revision,
+      alt: 'broken',
+      data: fake.toString('base64'),
+    }),
+    /image|PNG|JPEG/i,
+  );
+});
+
+test('atomic patches reject any managed identity or malformed metadata rewrite', async (t) => {
+  const { desktop, project, connectClient } = setup(t);
+  const projectId = desktop.publicProjectId(project.id);
+  const client = await connectClient();
+  const call = (name, args) => client.callTool({ name, arguments: args });
+  const created = await call('create_note', {
+    projectId,
+    title: 'Plan',
+    markdown: '---\ntags: [safe]\n---\nfirst second',
+  });
+  const note = created.structuredContent;
+  const ref = { projectId, noteId: note.noteId, expectedRevision: note.revision };
+  for (const edits of [
+    [
+      { find: `note_id: ${note.noteId}`, replacement: 'note_id: n000000000000' },
+      { find: 'first', replacement: 'one' },
+    ],
+    [
+      { find: 'tags: [safe]', replacement: 'tags: [' },
+      { find: 'first', replacement: 'one' },
+    ],
+  ]) {
+    const result = await call('patch_note', { ...ref, edits });
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent.error.code, 'INVALID_PATCH');
+    const current = await call('read_note', { projectId, noteId: note.noteId });
+    assert.deepEqual(current.structuredContent, note);
+  }
+  const valid = await call('patch_note', {
+    ...ref,
+    edits: [{ find: 'tags: [safe]', replacement: 'tags: [done]' }],
+  });
+  assert.deepEqual(valid.structuredContent.tags, ['done']);
+});
+
+test('SQL pagination selects the requested storage page and crosses project boundaries', async (t) => {
+  const { desktop, project, connect } = setup(t);
+  const other = desktop.createProject('Other');
+  const projectId = desktop.publicProjectId(project.id);
+  const otherId = desktop.publicProjectId(other.id);
+  for (const owner of [project.id, other.id]) {
+    desktop.createNote(owner, 'Page title only', '---\ntags: [wanted]\n---\nplain body');
+    desktop.createNote(owner, 'Body only', '---\ntags: [wanted]\n---\npage body');
+    desktop.createNote(owner, 'Page both', '---\ntags: [wanted]\n---\npage body');
+    desktop.createNote(owner, 'Excluded by tag page', 'page body');
+  }
+  const allFirst = [...desktop.publicNotes(project.id, 'page', 'wanted')];
+  assert.equal(desktop.countPublicNotes(project.id, 'page', 'wanted'), 3);
+  assert.deepEqual(
+    [...desktop.publicNotes(project.id, 'page', 'wanted', { limit: 1, offset: 2 })],
+    allFirst.slice(2, 3),
+  );
+  const allOther = [...desktop.publicNotes(other.id, 'page', 'wanted')];
+  const call = await connect();
+  const filters = { projectIds: [projectId, otherId], query: 'page', tag: 'wanted', limit: 2 };
+  const first = await call('search_library', filters);
+  const second = await call('search_library', {
+    ...filters,
+    offset: first.nextOffset,
+    snapshot: first.snapshot,
+  });
+  const third = await call('search_library', {
+    ...filters,
+    offset: second.nextOffset,
+    snapshot: second.snapshot,
+  });
+  assert.equal(first.nextOffset, 2);
+  assert.equal(second.nextOffset, 4);
+  assert.equal(third.nextOffset, null);
+  assert.deepEqual([...first.notes, ...second.notes, ...third.notes], [...allFirst, ...allOther]);
+  assert.deepEqual(
+    await call('search_notes', { projectId, query: 'page', limit: 1, offset: 2 }),
+    [...desktop.publicNotes(project.id, 'page')].slice(2, 3),
+  );
+});
+
+test('bounded search includes context and rejects a stale paging snapshot', async (t) => {
+  const { desktop, project, connect } = setup(t);
+  const projectId = desktop.publicProjectId(project.id);
+  for (let i = 0; i < 105; i++)
+    desktop.createNote(project.id, `Note ${i}`, `Long note body ${i} unique topic`);
+  const call = await connect();
+  const notes = await call('list_notes', { projectId });
+  assert.equal(notes.length, 100);
+  assert.match(notes[0].excerpt, /unique topic/);
+  const filter = { projectIds: [projectId], query: 'unique topic', limit: 1 };
+  const first = await call('search_library', filter);
+  assert.equal(first.notes.length, 1);
+  assert.match(first.notes[0].excerpt, /unique topic/);
+  const second = await call('search_library', {
+    ...filter,
+    offset: first.nextOffset,
+    snapshot: first.snapshot,
+  });
+  assert.notEqual(second.notes[0].noteId, first.notes[0].noteId);
+  desktop.createNote(project.id, 'New', 'unique topic');
+  await assert.rejects(
+    call('search_library', { ...filter, offset: first.nextOffset, snapshot: first.snapshot }),
+    /PAGINATION_CHANGED/,
+  );
+});
+
+test('scoped write access cannot leak project ownership, write across scope or read excluded templates', async (t) => {
+  const { desktop, project, connectClient } = setup(t);
+  const projectId = desktop.publicProjectId(project.id);
+  const other = desktop.publicProjectId('default');
+  const privateNote = desktop.createNote('default', 'Private', 'Private');
+  const privateId = desktop.publicNoteId(privateNote.id);
+  const client = await connectClient(undefined, { FEDER_ALLOWED_PROJECTS: projectId });
+  const call = (name, args = {}) => client.callTool({ name, arguments: args });
+  const list = await call('list_projects', { containingNoteId: privateId });
+  assert.deepEqual(list.structuredContent.items, []);
+  const denied = await call('create_note', {
+    projectId: other,
+    title: 'Forbidden',
+    markdown: 'body',
+  });
+  assert.equal(denied.isError, true);
+  assert.equal(denied.structuredContent.error.code, 'SCOPE_DENIED');
+  const mixed = await call('search_library', { projectIds: [projectId, other] });
+  assert.equal(mixed.structuredContent.error.code, 'SCOPE_DENIED');
+  const createProject = await call('create_project', { name: 'Forbidden' });
+  assert.equal(createProject.structuredContent.error.code, 'SCOPE_DENIED');
+  const ok = await call('create_note', { projectId, title: 'Allowed', markdown: 'body' });
+  assert.equal(ok.isError ?? false, false);
+  const stale = await call('update_note', {
+    projectId,
+    noteId: ok.structuredContent.noteId,
+    expectedRevision: 999,
+    markdown: 'stale',
+  });
+  assert.equal(stale.structuredContent.error.code, 'REVISION_CONFLICT');
+  const wrongPair = await call('read_note', { projectId, noteId: privateId });
+  assert.equal(wrongPair.structuredContent.error.code, 'NOTE_NOT_FOUND');
+  const unrecognized = await call('create_note', {
+    projectId,
+    title: 'Unexpected',
+    markdown: 'body',
+    useAdmin: true,
+  });
+  assert.equal(unrecognized.isError, true);
+  assert.equal(desktop.listNotes(project.id).length, 1);
+});
+
+test('search continuation requires the snapshot and unchanged scope or filters', async (t) => {
+  const { desktop, project, connect } = setup(t);
+  const projectId = desktop.publicProjectId(project.id);
+  desktop.createNote(project.id, 'First', 'Topic');
+  desktop.createNote(project.id, 'Second', 'Topic');
+  const call = await connect();
+  const filters = { projectIds: [projectId], limit: 1, query: 'Topic' };
+  const page = await call('search_library', filters);
+  await assert.rejects(
+    call('search_library', { ...filters, offset: page.nextOffset }),
+    /PAGINATION_CHANGED/,
+  );
+  await assert.rejects(
+    call('search_library', {
+      ...filters,
+      query: 'changed',
+      offset: page.nextOffset,
+      snapshot: page.snapshot,
+    }),
+    /PAGINATION_CHANGED/,
+  );
+  assert.equal(
+    (await call('search_library', { ...filters, offset: page.nextOffset, snapshot: page.snapshot }))
+      .nextOffset,
+    null,
+  );
+});
+
+test('local-file attachments are opt-in, confined to roots and reject symlinks', async (t) => {
+  const { desktop, project, connect } = setup(t);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'feder-attachment-root-')));
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), 'feder-attachment-outside-')));
+  t.after(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  });
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const allowedFile = join(root, 'allowed.png');
+  const outsideFile = join(outside, 'outside.png');
+  writeFileSync(allowedFile, Buffer.from(png, 'base64'));
+  writeFileSync(outsideFile, Buffer.from(png, 'base64'));
+  const projectId = desktop.publicProjectId(project.id);
+  const unrestricted = await connect();
+  const note = await unrestricted('create_note', {
+    projectId,
+    title: 'File import',
+    markdown: 'Body',
+  });
+  const ref = { projectId, noteId: note.noteId, expectedRevision: note.revision, alt: 'Test' };
+  await assert.rejects(
+    unrestricted('attach_image', { ...ref, filePath: allowedFile }),
+    /FILE_ACCESS_DENIED/,
+  );
+  const scoped = await connect(undefined, { FEDER_ATTACHMENT_ROOTS: [root].join(delimiter) });
+  await assert.rejects(
+    scoped('attach_image', { ...ref, filePath: outsideFile }),
+    /FILE_ACCESS_DENIED/,
+  );
+  await assert.rejects(
+    scoped('attach_image', { ...ref, filePath: allowedFile, data: png }),
+    /INVALID_IMAGE_INPUT/,
+  );
+  if (process.platform !== 'win32') {
+    const link = join(root, 'link.png');
+    symlinkSync(outsideFile, link);
+    await assert.rejects(scoped('attach_image', { ...ref, filePath: link }), /FILE_ACCESS_DENIED/);
+    const internal = join(root, 'internal-link.png');
+    symlinkSync(allowedFile, internal);
+    await assert.rejects(
+      scoped('attach_image', { ...ref, filePath: internal }),
+      /FILE_ACCESS_DENIED/,
+    );
+  }
+  const saved = await scoped('attach_image', { ...ref, filePath: allowedFile });
+  assert.equal(saved.revision, note.revision + 1);
+  assert.match(saved.markdown, /attachment\/[a-f0-9-]+/);
+});
+
+// Simulate different parent-directory mappings during realpath/open/lstat. The
+// pathname appears confined before/after opening, but the FD is actually outside.
+test(
+  'Linux local import checks the actual opened descriptor against the allowlist',
+  { skip: process.platform !== 'linux' },
+  async (t) => {
+    const { readAttachmentFile } = await import('./attachment-file.mts');
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'feder-attachment-race-')));
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'feder-attachment-private-')));
+    t.after(() => {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    });
+    const requested = join(root, 'image.png');
+    const privatePath = join(outside, 'image.png');
+    writeFileSync(requested, 'public');
+    writeFileSync(privatePath, 'private');
+    const open = fsPromises.open;
+    const lstat = fsPromises.lstat;
+    const mockedOpen = t.mock.method(fsPromises, 'open', (path, ...args) =>
+      open(path === requested ? privatePath : path, ...args),
+    );
+    const mockedLstat = t.mock.method(fsPromises, 'lstat', (path, ...args) =>
+      lstat(path === requested ? privatePath : path, ...args),
+    );
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(readAttachmentFile(requested, [root]), /FILE_ACCESS_DENIED/);
+    } finally {
+      mockedOpen.mock.restore();
+      mockedLstat.mock.restore();
+      syncBuiltinESMExports();
+    }
+  },
+);
