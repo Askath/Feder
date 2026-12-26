@@ -122,3 +122,60 @@ test('Apple keeps chat, selection editing and enabled completion on device', asy
   await editorPage.editor.press('ControlOrMeta+Shift+j');
   await expect(window.getByText('Processed on this Mac.', { exact: true })).toBeVisible();
 });
+
+test('AI menu and formatter preserve selections and response language', async ({
+  window,
+  app,
+  editorPage,
+}, info) => {
+  const menu = async (id: string, click = false) =>
+    app.evaluate(
+      ({ Menu, BrowserWindow }, { id, click }) => {
+        const item = Menu.getApplicationMenu()?.getMenuItemById(id);
+        if (!item) throw new Error('Missing AI menu item');
+        if (click) item.click(item, BrowserWindow.getAllWindows()[0], {});
+        return item.enabled;
+      },
+      { id, click },
+    );
+  const editor = editorPage.editor;
+  await editor.click();
+  expect(await menu('ai-ask')).toBe(false);
+  await window.keyboard.press('ControlOrMeta+,');
+  await window.getByRole('button', { name: 'AI', exact: true }).click();
+  await window.getByLabel('Enable AI').check();
+  const language = window.getByRole('combobox', { name: 'Response language' });
+  await language.selectOption('de_DE');
+  await window
+    .getByRole('dialog', { name: 'Settings' })
+    .getByRole('button', { name: 'Save', exact: true })
+    .click();
+  await window.reload();
+  await editor.click();
+  await expect.poll(() => menu('ai-ask')).toBe(true);
+  await window.keyboard.press('ControlOrMeta+,');
+  await window.getByRole('button', { name: 'AI', exact: true }).click();
+  await expect(language).toHaveValue('de_DE');
+  await window.screenshot({ path: info.outputPath('language.png') });
+  await window.keyboard.press('Escape');
+  await menu('ai-ask', true);
+  await expect(window.getByLabel('Question', { exact: true })).toBeFocused();
+  await window.keyboard.press('Escape');
+  await editor.fill('Der nächste Schritt');
+  await editor.press('End');
+  for (let i = 0; i < 7; i++) await editor.press('Shift+ArrowLeft');
+  const toolbar = window.getByRole('toolbar', { name: 'Format selection' });
+  await expect(toolbar).toBeVisible();
+  await window.screenshot({ path: info.outputPath('formatter.png') });
+  await toolbar.getByRole('button', { name: 'Writing tools' }).click();
+  const writing = window.getByRole('dialog', { name: 'Writing tools' });
+  await expect(writing).toBeVisible();
+  await window.keyboard.press('Escape');
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('ai-run');
+    ipcMain.handle('ai-run', (_, request) => request.text);
+  });
+  await menu('ai-write', true);
+  await writing.getByRole('button', { name: 'Proofread' }).click();
+  await expect(writing.getByRole('region', { name: 'Suggested Markdown' })).toHaveText('Schritt');
+});

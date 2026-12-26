@@ -2,6 +2,11 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   isMac: process.platform === 'darwin',
+  onAIAction: (callback) => {
+    const listener = (_, action) => callback(action);
+    ipcRenderer.on('ai-action', listener);
+    return () => ipcRenderer.removeListener('ai-action', listener);
+  },
   completeAI: (request) => ipcRenderer.invoke('ai-complete', request),
   aiProvider: () => ipcRenderer.invoke('ai-provider'),
   saveAI: (settings) => ipcRenderer.invoke('ai-settings', settings),

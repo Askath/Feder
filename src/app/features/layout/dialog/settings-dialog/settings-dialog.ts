@@ -107,6 +107,7 @@ export class SettingsDialog {
   protected readonly key = signal('');
   protected readonly aiEnabled = signal(false);
   protected readonly engine = signal('off');
+  protected readonly language = signal('auto');
   protected readonly scope = signal('note');
   protected readonly loadingAI = signal(false);
   protected readonly isMac = this.api?.isMac ?? false;
@@ -131,6 +132,7 @@ export class SettingsDialog {
       this.provider.set(saved.provider);
       this.engine.set(saved.engine);
       this.scope.set(saved.scope);
+      this.language.set(saved.language ?? 'auto');
       this.key.set('');
       this.error.set('');
     }
@@ -152,6 +154,7 @@ export class SettingsDialog {
     this.aiEnabled.set(saved.enabled);
     this.engine.set(saved.engine);
     this.scope.set(saved.scope);
+    this.language.set(saved.language ?? 'auto');
   }
   protected readonly error = signal('');
   protected readonly validSize = computed(() => {
@@ -228,6 +231,7 @@ export class SettingsDialog {
           this.key().trim() ||
           this.engine() !== saved.engine ||
           this.scope() !== saved.scope ||
+          this.language() !== (saved.language ?? 'auto') ||
           this.aiEnabled() !== saved.enabled)
       ) {
         if (this.engine() === 'api' && !this.usesKey()) {
@@ -249,6 +253,7 @@ export class SettingsDialog {
               enabled: this.aiEnabled(),
               engine: this.engine(),
               scope: this.scope(),
+              language: this.language(),
             },
             this.key().trim(),
           );

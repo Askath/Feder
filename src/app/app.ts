@@ -212,6 +212,10 @@ export class App implements AfterViewInit {
   });
 
   ngAfterViewInit(): void {
+    const unsubscribeAI = this.api?.onAIAction?.((action) => {
+      this.showAI(action);
+    });
+    if (unsubscribeAI) this.lifetime.onDestroy(unsubscribeAI);
     let narrow = window.innerWidth <= 980;
     let restoreSidebar = false;
     const adapt = () => {
@@ -235,6 +239,13 @@ export class App implements AfterViewInit {
     if (this.notes?.getProjects) void this.initializeLibrary();
   }
 
+  protected showAI(action: 'ask' | 'write') {
+    if (this.busy || !this.ai.current().enabled) return;
+    const projectId = this.library.projectId();
+    if (action === 'write') this.aiDialog().showWriting(this.editor()?.captureSelection());
+    else if (projectId) this.aiDialog().showQuestion(projectId);
+  }
+
   private readonly handleShortcut = (event: KeyboardEvent): void => {
     const modifier = this.isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
     if (!modifier || event.altKey || event.isComposing) return;
@@ -244,9 +255,7 @@ export class App implements AfterViewInit {
         event.preventDefault();
         event.stopPropagation();
         if (event.repeat) return;
-        const projectId = this.library.projectId();
-        if (key === 'j') this.aiDialog().showWriting(this.editor()?.captureSelection());
-        else if (projectId) this.aiDialog().showQuestion(projectId);
+        this.showAI(key === 'j' ? 'write' : 'ask');
       }
       return;
     }

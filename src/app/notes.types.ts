@@ -84,6 +84,8 @@ export interface NoteLibrary {
 }
 
 export interface AIConfig {
+  language?: string;
+  languages?: [string, string][];
   keyProvider?: string;
   provider: string;
   enabled: boolean;
@@ -110,6 +112,7 @@ declare global {
   interface Window {
     electronAPI?: NoteLibrary & {
       readonly isMac: boolean;
+      onAIAction?: (callback: (action: 'ask' | 'write') => void) => () => void;
       aiProvider?: () => Promise<AIConfig>;
       completeAI: (request: InlineRequest) => Promise<string | { error: string }>;
       saveAI: (settings: AIConfig & { key: string }) => Promise<void>;

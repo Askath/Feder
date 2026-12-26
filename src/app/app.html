@@ -163,6 +163,7 @@
     <app-editor
       [projectId]="library.projectId()"
       [noteId]="session.id()"
+      (writingRequested)="showAI('write')"
       (completionError)="warning.set($event)"
       [preferences]="settings.current()"
       [(viewMode)]="viewMode"

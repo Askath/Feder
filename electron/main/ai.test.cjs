@@ -221,3 +221,45 @@ test('switching to Apple preserves existing credentials only for their original 
   await handlers['ai-settings']({ ...settings, provider: 'off' });
   assert.equal((await handlers['ai-provider']()).keyProvider, undefined);
 });
+
+test('language instructions apply to chat, edits and both completion engines', async () => {
+  const { suggest } = require('./ai');
+  const library = {
+    getProjects: () => ({ lastProjectId: 'p' }),
+    listNotes: () => [{ title: 'Launch', id: '1' }],
+    searchNoteBodies: async () => [],
+    readNote: () => ({ markdown: 'English context' }),
+  };
+  const german = (messages) => {
+    assert.match(messages[0].content, /^The person's locale is de_DE\. You MUST respond in German/);
+    return Promise.resolve('weiter');
+  };
+  await german(
+    await messagesFor(library, { mode: 'ask', prompt: 'Wann?', projectId: 'p' }, true, 'de_DE'),
+  );
+  await german(
+    await messagesFor(
+      null,
+      { mode: 'write', prompt: 'Proofread', text: 'Guten Tag' },
+      false,
+      'de_DE',
+    ),
+  );
+  const request = { prefix: 'Wir machen ', suffix: '', projectId: 'p' };
+  for (const engine of ['apple', 'api']) {
+    assert.equal(
+      await suggest(
+        library,
+        request,
+        { engine, scope: 'project', language: 'de_DE' },
+        german,
+        german,
+      ),
+      'weiter',
+    );
+  }
+  await suggest(null, request, { engine: 'api', scope: 'note' }, null, async (messages) => {
+    assert.match(messages[0].content, /language of the sentence at the cursor/);
+    return 'weiter';
+  });
+});

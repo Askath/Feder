@@ -1,7 +1,7 @@
 import { inlineCompletion } from './inline-completion';
 import { AISettings } from '../ai/ai-settings';
 import { ELECTRON_API } from '../../electron-api';
-import { selectionTools } from './selection-tools';
+import { selectionTools, writingAction } from './selection-tools';
 import {
   AfterViewInit,
   Component,
@@ -32,7 +32,7 @@ import { defaultEditorPreferences, fontName } from './editor-preferences';
   imports: [Preview],
   templateUrl: './editor.html',
   styleUrl: './editor.css',
-  host: { class: 'flex min-h-0 min-w-0 flex-1' },
+  host: { class: 'flex min-h-0 min-w-0 flex-1', '[class.ai-enabled]': 'ai.current().enabled' },
 })
 export class Editor implements AfterViewInit, OnDestroy {
   readonly preferences = input(defaultEditorPreferences);
@@ -41,7 +41,8 @@ export class Editor implements AfterViewInit, OnDestroy {
   readonly projectId = input<string>();
   readonly noteId = input<string>();
   readonly completionError = output<string>();
-  private readonly ai = inject(AISettings);
+  protected readonly ai = inject(AISettings);
+  readonly writingRequested = output();
   private readonly api = inject(ELECTRON_API);
   readonly templateRequested = output<{ from: number; to: number }>();
 
@@ -345,6 +346,9 @@ export class Editor implements AfterViewInit, OnDestroy {
             this.completionError.emit(message);
           },
         ),
+        writingAction.of(() => {
+          this.writingRequested.emit();
+        }),
         selectionTools,
         basicSetup,
         markdown(),

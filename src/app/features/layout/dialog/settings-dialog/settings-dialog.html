@@ -253,6 +253,21 @@
                 tools.
               </p>
             }
+            <label class="flex items-center justify-between gap-2">
+              Response language
+              <select
+                #languageSelect
+                class="w-1/2 rounded border border-line p-2"
+                (change)="language.set(languageSelect.value)"
+              >
+                <option value="auto" [selected]="language() === 'auto'">Automatic</option>
+                @for (option of ai.current().languages; track option[0]) {
+                  <option [value]="option[0]" [selected]="language() === option[0]">
+                    {{ option[1] }}
+                  </option>
+                }
+              </select>
+            </label>
             <div class="grid grid-cols-2 gap-3 border-t border-line pt-3">
               <label
                 >Inline completion
