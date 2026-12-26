@@ -1,3 +1,4 @@
+import { AISettings } from './features/ai/ai-settings';
 import { AiDialog } from './features/ai/ai-dialog';
 import { PaneHandle } from './features/layout/pane-handle';
 import { Editor } from './features/editor/editor';
@@ -70,6 +71,7 @@ export class App implements AfterViewInit {
   private readonly saveDialog = viewChild.required(SaveDialog);
   private readonly unsavedDialog = viewChild.required(UnsavedDialog);
   private readonly importDialog = viewChild.required(ImportDialog);
+  protected readonly ai = inject(AISettings);
   private readonly aiDialog = viewChild.required(AiDialog);
   private readonly settingsDialog = viewChild.required(SettingsDialog);
   private readonly openNoteDialog = viewChild<OpenNoteDialog>('quickOpen');
@@ -238,7 +240,7 @@ export class App implements AfterViewInit {
     if (!modifier || event.altKey || event.isComposing) return;
     const key = event.key.toLowerCase();
     if (event.shiftKey) {
-      if ((key === 'a' || key === 'j') && !this.busy) {
+      if (this.ai.current().enabled && (key === 'a' || key === 'j') && !this.busy) {
         event.preventDefault();
         event.stopPropagation();
         if (event.repeat) return;

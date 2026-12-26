@@ -1,3 +1,4 @@
+import { AISettings } from '../../../ai/ai-settings';
 import { cssExample, compileStyles, fetchGitHubCSS, UserStyles } from '../../user-styles';
 import { ELECTRON_API } from '../../../../electron-api';
 import { themes } from '../../../../themes/themes';
@@ -101,27 +102,44 @@ export class SettingsDialog {
   protected readonly savingAI = signal(false);
   protected readonly saving = computed(() => this.settings.saving() || this.savingAI());
   protected readonly provider = signal('off');
-  protected readonly savedProvider = signal('off');
+  protected readonly ai = inject(AISettings);
+  protected readonly savedProvider = computed(() => this.ai.current().provider);
   protected readonly key = signal('');
+  protected readonly aiEnabled = signal(false);
+  protected readonly engine = signal('off');
+  protected readonly scope = signal('note');
   protected readonly loadingAI = signal(false);
-
+  protected readonly isMac = this.api?.isMac ?? false;
   private loadedAI = false;
+
+  protected toggleAI(enabled: boolean) {
+    this.aiEnabled.set(enabled);
+    if (!enabled) {
+      const saved = this.ai.current();
+      this.provider.set(saved.provider);
+      this.engine.set(saved.engine);
+      this.scope.set(saved.scope);
+      this.key.set('');
+      this.error.set('');
+    }
+  }
 
   protected async showAI() {
     this.page.set('ai');
     if (this.loadedAI || this.loadingAI()) return;
     this.loadingAI.set(true);
-    try {
-      const current = (await this.api?.aiProvider()) ?? 'off';
-      this.loadedAI = true;
-      this.savedProvider.set(current);
-      this.provider.set(current);
-      this.key.set('');
-    } catch {
+    const ready = await this.ai.ready;
+    this.loadingAI.set(false);
+    if (!ready) {
       this.error.set('Could not load AI settings.');
-    } finally {
-      this.loadingAI.set(false);
+      return;
     }
+    this.loadedAI = true;
+    const saved = this.ai.current();
+    this.provider.set(saved.provider);
+    this.aiEnabled.set(saved.enabled);
+    this.engine.set(saved.engine);
+    this.scope.set(saved.scope);
   }
   protected readonly error = signal('');
   protected readonly validSize = computed(() => {
@@ -137,6 +155,7 @@ export class SettingsDialog {
     this.draft.set(this.styles.text());
     this.enabled.set(this.styles.enabled());
     this.page.set('font');
+    this.loadedAI = false;
     this.key.set('');
     this.provider.set(this.savedProvider());
     this.theme.set(preferences.theme ?? 'dark');
@@ -190,17 +209,37 @@ export class SettingsDialog {
           return;
         }
       }
-      if (this.provider() !== this.savedProvider() || this.key().trim()) {
-        if (this.provider() !== 'off' && !this.key().trim()) {
+      const saved = this.ai.current();
+      if (
+        this.loadedAI &&
+        (this.provider() !== saved.provider ||
+          this.key().trim() ||
+          this.engine() !== saved.engine ||
+          this.scope() !== saved.scope ||
+          this.aiEnabled() !== saved.enabled)
+      ) {
+        if (this.engine() === 'api' && this.provider() === 'off') {
+          this.page.set('ai');
+          this.error.set('Select an API provider for inline completion.');
+          return;
+        }
+        if (this.provider() !== 'off' && this.provider() !== saved.provider && !this.key().trim()) {
           this.page.set('ai');
           this.error.set('Enter an API key for this provider.');
           return;
         }
         this.savingAI.set(true);
         try {
-          if (!this.api) throw new Error();
-          await this.api.saveAI({ provider: this.provider(), key: this.key().trim() });
-          this.savedProvider.set(this.provider());
+          await this.ai.save(
+            {
+              ...saved,
+              provider: this.provider(),
+              enabled: this.aiEnabled(),
+              engine: this.engine(),
+              scope: this.scope(),
+            },
+            this.key().trim(),
+          );
           this.key.set('');
         } catch {
           this.page.set('ai');

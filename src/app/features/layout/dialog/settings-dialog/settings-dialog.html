@@ -181,45 +181,124 @@
         >
       } @else if (page() === 'ai') {
         <h3 id="settings-page-title" class="mb-3 font-semibold">AI assistance</h3>
-        <fieldset class="grid gap-3 text-sm" [disabled]="saving() || loadingAI()">
-          <label
-            >AI provider
-            <select
-              #choice
-              class="mt-1 w-full rounded border border-line px-2 py-1.5"
-              [value]="provider()"
-              (change)="provider.set(choice.value); key.set('')"
-            >
-              <option value="off">Off</option>
-              <option value="openrouter">OpenRouter</option>
-              <option value="openai">OpenAI</option>
-            </select>
-          </label>
-          @if (provider() !== 'off') {
-            <label
-              >API key
-              <input
-                #secret
-                type="password"
-                autocomplete="new-password"
-                class="mt-1 w-full rounded border border-line px-2 py-1.5"
-                [value]="key()"
-                (input)="key.set(secret.value)"
-                [placeholder]="
-                  provider() === savedProvider() ? 'Saved · enter to replace' : 'Enter your API key'
-                "
-              />
-            </label>
-            <p>
-              GPT-4o mini receives your prompt and saved project excerpts or selected text. Provider
-              charges may apply.
-            </p>
-          }
-          <p class="text-muted">Keys are encrypted on this device. Saving Off removes the key.</p>
-          <p>
-            {{ modifier }} Shift A · Ask this project<br />{{ modifier }} Shift J · Writing tools
+        <label class="mb-3 flex items-center gap-2 font-semibold text-sm">
+          <input
+            #master
+            type="checkbox"
+            class="size-4 accent-accent"
+            [checked]="aiEnabled()"
+            [disabled]="saving() || loadingAI()"
+            (change)="toggleAI(master.checked)"
+          />Enable AI
+        </label>
+        @if (!aiEnabled()) {
+          <p class="text-sm text-muted">
+            Project chat, writing tools and inline completion are off. Saved settings and your
+            encrypted key are kept.
           </p>
-        </fieldset>
+        } @else {
+          <fieldset class="grid gap-2 text-sm" [disabled]="saving() || loadingAI()">
+            <div class="grid grid-cols-2 gap-3">
+              <label
+                >AI provider
+                <select
+                  #choice
+                  class="mt-1 w-full rounded border border-line px-2 py-1.5"
+                  [value]="provider()"
+                  (change)="
+                    provider.set(choice.value);
+                    key.set('');
+                    choice.value === 'off' && engine() === 'api' && engine.set('off')
+                  "
+                >
+                  <option value="off">Off</option>
+                  <option value="openrouter">OpenRouter</option>
+                  <option value="openai">OpenAI</option>
+                </select>
+              </label>
+              @if (provider() !== 'off') {
+                <label
+                  >API key
+                  <input
+                    #secret
+                    type="password"
+                    autocomplete="new-password"
+                    class="mt-1 w-full rounded border border-line px-2 py-1.5"
+                    [value]="key()"
+                    (input)="key.set(secret.value)"
+                    [placeholder]="
+                      provider() === savedProvider()
+                        ? 'Saved · enter to replace'
+                        : 'Enter your API key'
+                    "
+                  />
+                </label>
+              }
+            </div>
+            @if (provider() !== 'off') {
+              <p>
+                Chat and writing tools send prompts and note text to GPT-4o mini. Charges may apply.
+              </p>
+            }
+            <p class="text-muted">
+              Set the provider to Off to remove the encrypted key and disable chat and writing
+              tools.
+            </p>
+            <div class="grid grid-cols-2 gap-3 border-t border-line pt-3">
+              <label
+                >Inline completion
+                <select
+                  #model
+                  class="mt-1 w-full rounded border border-line p-2"
+                  [value]="engine()"
+                  (change)="engine.set(model.value)"
+                >
+                  <option value="off">Off</option>
+                  <option value="api" [disabled]="provider() === 'off'">API provider</option>
+                  @if (isMac || engine() === 'apple') {
+                    <option value="apple" [disabled]="!ai.current().apple">
+                      Apple · On device
+                    </option>
+                  }
+                </select>
+              </label>
+              <label
+                >Completion context
+                <select
+                  #context
+                  class="mt-1 w-full rounded border border-line p-2"
+                  [disabled]="engine() === 'off'"
+                  [value]="scope()"
+                  (change)="scope.set(context.value)"
+                >
+                  <option value="note">Current note</option>
+                  <option value="project">Whole project</option>
+                </select>
+              </label>
+            </div>
+            @if (isMac && !ai.current().apple) {
+              <p class="text-muted">
+                Local completion needs a compatible build, macOS 26+ and Apple Intelligence enabled
+                with the model ready.
+              </p>
+            }
+            @if (engine() !== 'off') {
+              <p>
+                {{
+                  engine() === 'apple'
+                    ? 'Processed on this Mac only.'
+                    : 'Sent to the provider as you type.'
+                }}
+                {{
+                  scope() === 'project'
+                    ? 'Includes nearby draft text and matching saved notes.'
+                    : 'Includes only nearby draft text.'
+                }}
+                Tab accepts · Esc dismisses.
+              </p>
+            }
+          </fieldset>
+        }
       } @else if (page() === 'keys') {
         <h3 id="settings-page-title" class="font-semibold">Keyboard shortcuts</h3>
         @for (item of shortcuts; track item[0]) {

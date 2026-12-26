@@ -1,3 +1,6 @@
+import { inlineCompletion } from './inline-completion';
+import { AISettings } from '../ai/ai-settings';
+import { ELECTRON_API } from '../../electron-api';
 import { selectionTools } from './selection-tools';
 import {
   AfterViewInit,
@@ -35,6 +38,11 @@ export class Editor implements AfterViewInit, OnDestroy {
   readonly preferences = input(defaultEditorPreferences);
   readonly viewMode = model<ViewMode>('split');
   readonly edited = output();
+  readonly projectId = input<string>();
+  readonly noteId = input<string>();
+  readonly completionError = output<string>();
+  private readonly ai = inject(AISettings);
+  private readonly api = inject(ELECTRON_API);
   readonly templateRequested = output<{ from: number; to: number }>();
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -328,6 +336,15 @@ export class Editor implements AfterViewInit, OnDestroy {
       doc: markdownText,
       extensions: [
         // Escape must dismiss formatting before CodeMirror collapses the selection.
+        inlineCompletion(
+          this.ai.current,
+          this.projectId,
+          this.noteId,
+          async (request) => this.api?.completeAI(request) ?? '',
+          (message) => {
+            this.completionError.emit(message);
+          },
+        ),
         selectionTools,
         basicSetup,
         markdown(),

@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   isMac: process.platform === 'darwin',
+  completeAI: (request) => ipcRenderer.invoke('ai-complete', request),
   aiProvider: () => ipcRenderer.invoke('ai-provider'),
   saveAI: (settings) => ipcRenderer.invoke('ai-settings', settings),
   runAI: (request) => ipcRenderer.invoke('ai-run', request),

@@ -7,6 +7,14 @@ test('AI settings, project questions and selection tools', async ({
   editorPage,
 }, info) => {
   await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('ai-provider');
+    ipcMain.handle('ai-provider', () => ({
+      provider: 'off',
+      enabled: true,
+      engine: 'off',
+      scope: 'note',
+      apple: false,
+    }));
     ipcMain.removeHandler('ai-run');
     ipcMain.handle('ai-run', (_, request) => {
       if (
@@ -23,6 +31,7 @@ test('AI settings, project questions and selection tools', async ({
       throw new Error('Unexpected request');
     });
   });
+  await window.reload();
   const editor = editorPage.editor;
   await editor.fill('Original draft');
   await window.keyboard.press('ControlOrMeta+,');

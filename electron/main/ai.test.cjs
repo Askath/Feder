@@ -69,3 +69,63 @@ test('follow-ups use recent dialogue for search and keep note evidence separate'
   const long = await messagesFor(library, { ...request, history: Array(12).fill(history[0]) });
   assert.equal(long.length, 14);
 });
+
+test('current-note completion needs no library and local failures never use the API', async () => {
+  const { suggest } = require('./ai');
+  const request = { prefix: 'The next step is ', suffix: '.', projectId: 'p' };
+  const settings = { engine: 'apple', scope: 'note' };
+  const remote = () => assert.fail('unexpected API request');
+  const local = async (messages) => {
+    assert.deepEqual(JSON.parse(messages[1].content), {
+      prefix: request.prefix,
+      suffix: '.',
+      notes: [],
+    });
+    return 'review\nmore';
+  };
+  assert.equal(await suggest(null, request, settings, local, remote), 'review');
+  await assert.rejects(
+    suggest(
+      null,
+      request,
+      settings,
+      async () => {
+        throw new Error('unavailable');
+      },
+      remote,
+    ),
+    /unavailable/,
+  );
+  assert.equal(await suggest(null, request, { engine: 'off' }, remote, remote), '');
+});
+
+test('project completion includes only matching saved notes and excludes the open note', async () => {
+  const { suggest } = require('./ai');
+  const library = {
+    getProjects: () => ({ lastProjectId: 'p' }),
+    listNotes: () => [
+      { id: '1', title: 'Launch' },
+      { id: '2', title: 'Unrelated' },
+      { id: '3', title: 'Launch plan' },
+    ],
+    searchNoteBodies: async () => [],
+    readNote: (project, id) => {
+      assert.equal(project, 'p');
+      assert.equal(id, '3');
+      return { markdown: 'May 12' };
+    },
+  };
+  const request = { projectId: 'p', noteId: '1', prefix: 'Launch ', suffix: '' };
+  const settings = { engine: 'api', scope: 'project' };
+  const remote = async (messages) => {
+    assert.deepEqual(JSON.parse(messages[1].content).notes, [
+      { title: 'Launch plan', text: 'May 12' },
+    ]);
+    return 'May 12';
+  };
+  assert.equal(await suggest(library, request, settings, null, remote), 'May 12');
+  await assert.rejects(
+    suggest(library, { ...request, projectId: 'other' }, settings, null, remote),
+    /Project changed/,
+  );
+});

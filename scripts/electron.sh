@@ -19,4 +19,5 @@ if [ ! -d "$app" ]; then
   cp build/Feder.icns "$app/Contents/Resources/electron.icns"
   codesign --force --sign - "$app"
 fi
+node scripts/build-completion.cjs
 exec "$app/Contents/MacOS/Electron" "$@"
