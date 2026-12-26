@@ -195,7 +195,7 @@ test('Feder skills cover the advertised MCP tools and keep discovery read-only',
     (name) => name.startsWith('feder-') || name === 'fill-out-template',
   );
   const readOnly = ['feder-library', 'feder-find-note', 'feder-search'];
-  const readme = readFileSync('README.md', 'utf8');
+  const guide = readFileSync('docs/site/mcp.md', 'utf8');
   for (const name of readOnly) assert.ok(names.includes(name), name);
   for (const name of names) {
     const file = [root, name, 'SKILL.md'].join('/');
@@ -203,7 +203,7 @@ test('Feder skills cover the advertised MCP tools and keep discovery read-only',
     const meta = parse(skill.split('---')[1]);
     assert.equal(meta.name, name);
     assert.ok(meta.description?.length > 20);
-    assert.ok(readme.includes(file), file);
+    assert.ok(guide.includes(file), file);
     const tools = [
       ...skill.matchAll(/`((?:list|search|read|create|update|patch|rename|move|attach)_[a-z_]+)`/g),
     ].map((match) => match[1]);
