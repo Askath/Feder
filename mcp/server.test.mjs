@@ -1,7 +1,7 @@
 import { parse } from 'yaml';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -16,12 +16,16 @@ function setup(t) {
     rmSync(root, { recursive: true, force: true });
   });
   const project = desktop.createProject('Work');
-  async function connect() {
+  async function connectClient() {
     const client = new Client({ name: 'test', version: '1' });
     await client.connect(
       new StdioClientTransport({ command: process.execPath, args: ['mcp/server.mts', root] }),
     );
     t.after(() => client.close());
+    return client;
+  }
+  async function connect() {
+    const client = await connectClient();
     return async (name, args = {}) => {
       const result = await client.callTool({ name, arguments: args });
       const text = result.content[0].text;
@@ -29,7 +33,7 @@ function setup(t) {
       return JSON.parse(text);
     };
   }
-  return { desktop, project, connect };
+  return { desktop, project, connect, connectClient };
 }
 
 test('a plan survives concurrent desktop edits and an agent restart', async (t) => {
@@ -179,4 +183,193 @@ test('fill-out-template can resume a reviewed search plan by reference alone', a
   assert.deepEqual(await fresh('read_note', { projectId, noteId: bug.noteId }), bug);
   assert.deepEqual(await template('Implementation plan'), plan);
   assert.equal((await fresh('list_notes', { projectId })).length, 3);
+});
+
+test('Feder skills cover the advertised MCP tools and keep discovery read-only', async (t) => {
+  const { connectClient } = setup(t);
+  const client = await connectClient();
+  const advertised = new Set((await client.listTools()).tools.map((tool) => tool.name));
+  const covered = new Set();
+  const root = '.agents/skills';
+  const names = readdirSync(root).filter(
+    (name) => name.startsWith('feder-') || name === 'fill-out-template',
+  );
+  const readOnly = ['feder-library', 'feder-find-note', 'feder-search'];
+  const readme = readFileSync('README.md', 'utf8');
+  for (const name of readOnly) assert.ok(names.includes(name), name);
+  for (const name of names) {
+    const file = [root, name, 'SKILL.md'].join('/');
+    const skill = readFileSync(file, 'utf8');
+    const meta = parse(skill.split('---')[1]);
+    assert.equal(meta.name, name);
+    assert.ok(meta.description?.length > 20);
+    assert.ok(readme.includes(file), file);
+    const tools = [
+      ...skill.matchAll(/`((?:list|search|read|create|update|patch|rename|move|attach)_[a-z_]+)`/g),
+    ].map((match) => match[1]);
+    if (readOnly.includes(name)) {
+      assert.ok(tools.includes('list_projects'));
+      assert.ok(
+        tools.every((tool) => /^(list|search|read)_/.test(tool)),
+        file,
+      );
+    }
+    for (const tool of tools) covered.add(tool);
+  }
+  assert.deepEqual(covered, advertised);
+});
+
+test('research by project, note ID, tag and content distinguishes identical titles', async (t) => {
+  const { connect, desktop } = setup(t);
+  desktop.createProject('Launch');
+  const call = await connect();
+  const projects = await call('list_projects');
+  const notes = [];
+  for (const { projectId, name } of projects) {
+    notes.push(
+      await call('create_note', {
+        projectId,
+        title: 'Decision',
+        markdown: `---\ntags: [Release, "${name}"]\n---\nRollout policy for ${name}`,
+      }),
+    );
+  }
+  const results = [];
+  for (const { projectId } of projects) {
+    const tags = await call('list_tags', { projectId });
+    assert.ok(tags.includes('Release'));
+    const hits = await call('search_notes', { projectId, query: 'roll pol' });
+    for (const hit of hits.filter((n) => n.tags.includes('Release'))) {
+      results.push(await call('read_note', { projectId, noteId: hit.noteId }));
+    }
+  }
+  assert.deepEqual(results, notes);
+  const target = notes.at(-1);
+  const matches = [];
+  for (const { projectId } of projects) {
+    const summaries = await call('list_notes', { projectId });
+    matches.push(...summaries.filter((note) => note.noteId === target.noteId));
+  }
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].projectId, target.projectId);
+  await assert.rejects(call('read_note', { projectId: notes[0].projectId, noteId: target.noteId }));
+});
+
+test('library discovery finds the owning project without silently widening scope', async (t) => {
+  const { connect } = setup(t);
+  const call = await connect();
+  const projects = await call('list_projects');
+  const projectIds = projects.map((p) => p.projectId);
+  const [first, second] = await Promise.all(
+    projects.map(({ projectId }) =>
+      call('create_note', {
+        projectId,
+        title: 'Shared',
+        markdown: '---\ntags: [Release]\n---\nLaunch window',
+      }),
+    ),
+  );
+  assert.deepEqual(await call('list_projects', { containingNoteId: second.noteId }), [projects[1]]);
+  const query = { projectIds, query: 'launch win', tag: 'release', limit: 1 };
+  const page = await call('search_library', query);
+  assert.equal(page.notes.length, 1);
+  assert.equal(page.nextOffset, 1);
+  const last = await call('search_library', { ...query, offset: page.nextOffset });
+  assert.equal(last.nextOffset, null);
+  assert.deepEqual(
+    new Set([page.notes[0].noteId, last.notes[0].noteId]),
+    new Set([first.noteId, second.noteId]),
+  );
+  assert.equal(
+    (await call('search_library', { ...query, projectIds: [first.projectId] })).notes[0].noteId,
+    first.noteId,
+  );
+  await assert.rejects(call('search_library', { query: 'launch' }));
+  await assert.rejects(
+    call('search_library', { ...query, projectIds: [...projectIds, 'p000000000000'] }),
+  );
+});
+
+test('organize, rename and patch a note with revision and folder checks', async (t) => {
+  const { connect, desktop, project } = setup(t);
+  const call = await connect();
+  const { projectId } = await call('create_project', { name: 'Archive' });
+  assert.equal(desktop.getProjects().lastProjectId, project.id);
+  const folder = await call('create_folder', { projectId, name: 'Plans' });
+  const child = await call('create_folder', { projectId, name: 'May', parentId: folder.id });
+  assert.ok(
+    (await call('list_folders', { projectId })).some(
+      (f) => f.id === child.id && f.parentId === folder.id,
+    ),
+  );
+  const note = await call('create_note', { projectId, title: 'Plan', markdown: 'one two one' });
+  const ref = { projectId, noteId: note.noteId, expectedRevision: note.revision };
+  await assert.rejects(call('patch_note', { ...ref, find: 'one', replacement: 'three' }), /unique/);
+  await assert.rejects(
+    call('patch_note', { ...ref, find: 'missing', replacement: 'three' }),
+    /unique/,
+  );
+  const patched = await call('patch_note', { ...ref, find: 'two', replacement: '$& three' });
+  assert.ok(patched.markdown.endsWith('one $& three one'));
+  await assert.rejects(call('rename_note', { ...ref, title: 'Old' }), /conflict/);
+  const renamed = await call('rename_note', {
+    ...ref,
+    expectedRevision: patched.revision,
+    title: 'New',
+  });
+  assert.equal(renamed.title, 'New');
+  assert.equal(renamed.markdown, patched.markdown);
+  const move = {
+    ...ref,
+    expectedRevision: renamed.revision,
+    fromFolderId: null,
+    folderId: child.id,
+  };
+  await assert.rejects(call('move_note', { ...move, fromFolderId: folder.id }), /conflict/);
+  await assert.rejects(
+    call('move_note', { ...move, folderId: desktop.createFolder(project.id, 'Other', null).id }),
+  );
+  const moved = await call('move_note', move);
+  assert.equal(moved.folderId, child.id);
+  assert.equal(moved.revision, renamed.revision + 1);
+  await assert.rejects(call('move_note', move), /conflict/);
+  const root = await call('move_note', {
+    ...move,
+    expectedRevision: moved.revision,
+    fromFolderId: child.id,
+    folderId: null,
+  });
+  assert.equal(root.folderId, null);
+});
+
+test('images are revision checked and readable only from their owning note', async (t) => {
+  const { connect, connectClient } = setup(t);
+  const call = await connect();
+  const { projectId } = (await call('list_projects'))[0];
+  const create = () => call('create_note', { projectId, title: 'Sketch', markdown: 'Draft' });
+  const note = await create();
+  const other = await create();
+  const args = {
+    projectId,
+    noteId: note.noteId,
+    expectedRevision: note.revision,
+    alt: 'Diagram',
+    data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  };
+  await assert.rejects(call('attach_image', { ...args, data: 'aGVsbG8=' }));
+  const saved = await call('attach_image', args);
+  assert.equal(saved.revision, note.revision + 1);
+  await assert.rejects(call('attach_image', args), /conflict/);
+  const imageId = /attachment\/([a-f0-9-]+)/.exec(saved.markdown)[1];
+  await assert.rejects(
+    call('read_image', { projectId, noteId: other.noteId, imageId }),
+    /not found/,
+  );
+  const client = await connectClient();
+  const result = await client.callTool({
+    name: 'read_image',
+    arguments: { projectId, noteId: note.noteId, imageId },
+  });
+  assert.equal(result.content[0].data, args.data);
+  assert.equal(result.content[0].mimeType, 'image/png');
 });

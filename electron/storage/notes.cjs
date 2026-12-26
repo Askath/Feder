@@ -363,9 +363,9 @@ function openLibrary(directory, { backgroundSearch = false, generateId } = {}) {
     throw error;
   }
 
-  function getExplorer(projectId) {
-    const notes = listNotes(projectId);
-    const folders = db
+  function listFolders(projectId) {
+    requireProject(projectId);
+    return db
       .prepare(
         `
       SELECT id, name, parent_id AS parentId FROM notebooks
@@ -373,25 +373,86 @@ function openLibrary(directory, { backgroundSearch = false, generateId } = {}) {
     `,
       )
       .all(projectId, projectId);
+  }
+
+  function getExplorer(projectId) {
+    const notes = listNotes(projectId);
+    const folders = listFolders(projectId);
     const sort = getSetting(`explorer-sort:${projectId}`) === 'name' ? 'name' : 'recent';
     return { notes, folders, sort };
   }
 
+  function saveNote({ projectId, title, markdown, noteId, expectedRevision }) {
+    if (noteId === undefined) {
+      const note = createNote(projectId, title, markdown);
+      setSetting(`last-note:${projectId}`, note.id);
+      return note;
+    }
+    requireProject(projectId);
+    const rename = title !== undefined;
+    if (
+      typeof noteId !== 'string' ||
+      (rename
+        ? typeof title !== 'string' || !title.trim() || markdown !== undefined
+        : typeof markdown !== 'string') ||
+      !Number.isSafeInteger(expectedRevision)
+    ) {
+      throw new Error('Invalid update');
+    }
+
+    const column = rename ? 'title' : 'markdown';
+    const current = db
+      .prepare('SELECT public_id FROM notes WHERE id=? AND project_id=? AND revision=?')
+      .get(noteId, projectId, expectedRevision);
+    if (!current) throw new Error('Note revision conflict');
+    const value = rename
+      ? title.trim()
+      : withIdentity(markdown, ids.project(projectId), current.public_id);
+    const note = db
+      .prepare(
+        `
+          UPDATE notes SET ${column} = ?, revision = revision + 1,
+            updated_at = CASE WHEN ${column} <> ? THEN MAX(updated_at + 1, ?) ELSE updated_at END
+          WHERE id = ? AND project_id = ? AND revision = ?
+          RETURNING ${noteColumns}, markdown
+        `,
+      )
+      .get(value, value, Date.now(), noteId, projectId, expectedRevision);
+    if (!note) throw new Error('Note revision conflict');
+    db.prepare('DELETE FROM notes_fts WHERE note_id = ?').run(note.id);
+    indexNote(note);
+    return { ...note, tags: indexMetadata(note) };
+  }
+
+  async function storeImage(projectId, noteId, bytes, mime, onStored) {
+    readNote(projectId, noteId);
+    const id = randomUUID();
+    const file = join(attachments, id);
+    await mkdir(attachments, { recursive: true });
+    await writeFile(file, bytes, { flag: 'wx' });
+    try {
+      return transaction(() => {
+        db.prepare('INSERT INTO images (id, note_id, mime) VALUES (?, ?, ?)').run(id, noteId, mime);
+        return onStored(id);
+      });
+    } catch (error) {
+      await unlink(file);
+      throw error;
+    }
+  }
+
   return {
     close,
-    async addImage(projectId, noteId, bytes, mime) {
-      readNote(projectId, noteId);
-      const id = randomUUID();
-      const file = join(attachments, id);
-      await mkdir(attachments, { recursive: true });
-      await writeFile(file, bytes, { flag: 'wx' });
-      try {
-        db.prepare('INSERT INTO images (id, note_id, mime) VALUES (?, ?, ?)').run(id, noteId, mime);
-        return id;
-      } catch (error) {
-        await unlink(file);
-        throw error;
-      }
+    addImage(projectId, noteId, bytes, mime) {
+      return storeImage(projectId, noteId, bytes, mime, (id) => id);
+    },
+    appendImage(projectId, noteId, expectedRevision, bytes, mime, alt) {
+      const note = readNote(projectId, noteId);
+      if (note.revision !== expectedRevision) throw new Error('Note revision conflict');
+      return storeImage(projectId, noteId, bytes, mime, (id) => {
+        const markdown = note.markdown + '\n\n![' + alt + '](attachment/' + id + ')';
+        return saveNote({ projectId, noteId, expectedRevision, markdown });
+      });
     },
     async readImage(projectId, noteId, id) {
       if (
@@ -470,6 +531,39 @@ function openLibrary(directory, { backgroundSearch = false, generateId } = {}) {
         lastNoteId: getSetting(`last-note:${lastProjectId}`) ?? null,
       };
     },
+    // Stream metadata for agents. A page should not render excerpts or look
+    // up two public IDs per result, especially across a large library.
+    *publicNotes(projectId, query = '', tag = '') {
+      requireProject(projectId);
+      const hits = query
+        ? new Set(searchBodies(db, projectId, query).map((hit) => hit.noteId))
+        : null;
+      const title = query.toLowerCase();
+      const key = tag.normalize('NFC').toLowerCase();
+      const rows = db
+        .prepare(
+          `SELECT id,public_id AS noteId, NULLIF(notebook_id,project_id) AS folderId,
+        title,revision,updated_at AS updatedAt,${tagColumn} FROM notes
+        WHERE project_id=? ORDER BY updated_at DESC,title COLLATE NOCASE,id`,
+        )
+        .iterate(projectId);
+      const owner = ids.project(projectId);
+      for (const row of rows) {
+        if (hits && !hits.has(row.id) && !row.title.toLowerCase().includes(title)) continue;
+        const { id, ...note } = decodeTags(row);
+        if (key && !note.tags.some((name) => name.toLowerCase() === key)) continue;
+        yield { ...note, projectId: owner };
+      }
+    },
+    listPublicProjects(containingNoteId) {
+      return db
+        .prepare(
+          `SELECT public_id AS projectId, name FROM projects
+        WHERE ? IS NULL OR id = (SELECT project_id FROM notes WHERE public_id = ?)
+        ORDER BY name,id`,
+        )
+        .all(containingNoteId ?? null, containingNoteId ?? null);
+    },
     resolveProject: ids.resolveProject,
     resolveNote: ids.resolveNote,
     publicProjectId: ids.project,
@@ -498,7 +592,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId } = {}) {
     },
     readTemplate: (id) => readTemplateNote(id).markdown,
     readTemplateNote,
-    createProject(name) {
+    createProject(name, { activate = true } = {}) {
       if (typeof name !== 'string' || !name.trim()) throw new Error('Project name is required');
       const trimmed = name.trim().normalize('NFC');
       return transaction(() => {
@@ -517,7 +611,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId } = {}) {
           ids.allocate('projects'),
         );
         ensureRootNotebook(id);
-        setSetting('last-project', id);
+        if (activate) setSetting('last-project', id);
         return { id, name: trimmed };
       });
     },
@@ -529,6 +623,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId } = {}) {
       });
     },
     getExplorer,
+    listFolders,
     async searchNoteBodies({ projectId, query }) {
       requireProject(projectId);
       if (typeof query !== 'string') throw new Error('Invalid search');
@@ -562,20 +657,32 @@ function openLibrary(directory, { backgroundSearch = false, generateId } = {}) {
           .get(randomUUID(), projectId, trimmed, parentId);
       });
     },
-    moveNote(projectId, noteId, folderId) {
+    /** @param {{expectedRevision:number, fromFolderId:string|null}|null} guard */
+    moveNote(projectId, noteId, folderId, guard = null) {
       requireProject(projectId);
       if (typeof noteId !== 'string') throw new Error('Invalid note ID');
       return transaction(() => {
+        // Desktop moves can change the folder without editing the Markdown.
+        // Compare both values while holding the same write lock as the move.
+        if (guard) {
+          const note = readNote(projectId, noteId);
+          if (
+            note.revision !== guard.expectedRevision ||
+            note.notebookId !== (guard.fromFolderId ?? projectId)
+          )
+            throw new Error('Note revision or folder conflict');
+        }
         if (folderId === null) ensureRootNotebook(projectId);
         else requireFolder(projectId, folderId);
         const result = db
           .prepare(
             `
-          UPDATE notes SET notebook_id = ? WHERE project_id = ? AND id = ?
+          UPDATE notes SET notebook_id = ?, revision = revision + ? WHERE project_id = ? AND id = ?
         `,
           )
-          .run(folderId ?? projectId, projectId, noteId);
+          .run(folderId ?? projectId, guard ? 1 : 0, projectId, noteId);
         if (!result.changes) throw new Error('Note not found');
+        if (guard) return readNote(projectId, noteId);
       });
     },
     setExplorerSort(projectId, sort) {
@@ -589,48 +696,8 @@ function openLibrary(directory, { backgroundSearch = false, generateId } = {}) {
       setSetting(`last-note:${projectId}`, note.id);
       return note;
     },
-    saveNote({ projectId, title, markdown, noteId, expectedRevision }) {
-      return transaction(() => {
-        if (noteId === undefined) {
-          const note = createNote(projectId, title, markdown);
-          setSetting(`last-note:${projectId}`, note.id);
-          return note;
-        }
-        requireProject(projectId);
-        const rename = title !== undefined;
-        if (
-          typeof noteId !== 'string' ||
-          (rename
-            ? typeof title !== 'string' || !title.trim() || markdown !== undefined
-            : typeof markdown !== 'string') ||
-          !Number.isSafeInteger(expectedRevision)
-        ) {
-          throw new Error('Invalid update');
-        }
-
-        const column = rename ? 'title' : 'markdown';
-        const current = db
-          .prepare('SELECT public_id FROM notes WHERE id=? AND project_id=? AND revision=?')
-          .get(noteId, projectId, expectedRevision);
-        if (!current) throw new Error('Note revision conflict');
-        const value = rename
-          ? title.trim()
-          : withIdentity(markdown, ids.project(projectId), current.public_id);
-        const note = db
-          .prepare(
-            `
-          UPDATE notes SET ${column} = ?, revision = revision + 1,
-            updated_at = CASE WHEN ${column} <> ? THEN MAX(updated_at + 1, ?) ELSE updated_at END
-          WHERE id = ? AND project_id = ? AND revision = ?
-          RETURNING ${noteColumns}, markdown
-        `,
-          )
-          .get(value, value, Date.now(), noteId, projectId, expectedRevision);
-        if (!note) throw new Error('Note revision conflict');
-        db.prepare('DELETE FROM notes_fts WHERE note_id = ?').run(note.id);
-        indexNote(note);
-        return { ...note, tags: indexMetadata(note) };
-      });
+    saveNote(request) {
+      return transaction(() => saveNote(request));
     },
     importNote(projectId, title, markdown) {
       return transaction(() => {

@@ -75,21 +75,57 @@ If you have unsaved edits, choose **Save a copy** to keep both versions, or
 Run `pnpm test:mcp` to type-check the server and exercise the stdio workflow
 against a temporary library.
 
-## Plan and resume work with Feder
+## Feder agent skills
 
-The [fill-out-template skill](.agents/skills/fill-out-template/SKILL.md) ships in
-this checkout's `.agents/skills` directory. For another Codex repository, run
-these commands from that repository's root, replacing the source path. If you
-already have a customized copy, review it before upgrading.
+[Connect the MCP server](#connect-an-mcp-client) and set your default project ID
+in the target repository's `AGENTS.md`. This checkout includes the skills under
+`.agents/skills`. To install the set in another Codex repository, run the following
+from that repository's root. Replace the source path and review any local
+customizations before upgrading.
 
 ```sh
 mkdir -p .agents/skills
-cp -R /path/to/Feder/.agents/skills/fill-out-template .agents/skills/
+cp -R /path/to/Feder/.agents/skills/feder-* /path/to/Feder/.agents/skills/fill-out-template .agents/skills/
 ```
 
-[Connect Feder](#connect-an-mcp-client), set the project ID in that repository's
-`AGENTS.md` and start a fresh Codex session. Confirm `$fill-out-template` appears
-in the skill picker and `list_projects` returns the configured ID.
+For a single skill, copy its directory instead. Start a fresh session. Ask in
+plain language or select a skill by name. Use the actual IDs from your library
+in place of the examples below.
+
+### Find information without changing notes
+
+| Skill                                                      | Example                                                                          |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [feder-library](.agents/skills/feder-library/SKILL.md)     | Show all my projects with IDs, folders, note counts and common tags.             |
+| [feder-find-note](.agents/skills/feder-find-note/SKILL.md) | Read note `n8c1f0ad329ba` in project `p7e63b0a829fc`.                            |
+| [feder-search](.agents/skills/feder-search/SKILL.md)       | Across all projects, compare decisions tagged release and cite the source notes. |
+
+With only a note ID, ask `$feder-find-note Which project owns n8c1f0ad329ba? Look across the library.`
+The server can find the owner with `list_projects` and `containingNoteId`.
+A full note read still requires the exact project and note IDs. If a pair fails,
+the agent should report the mismatch. Cross-project research uses `search_library`
+with an explicit list of project IDs, optional query and tag, and pages of up to
+100 summaries. These workflows are read-only by instruction. A connected client
+still has write access to the library.
+
+### Write and organize notes
+
+| Skill                                                          | Example                                                                   |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [feder-note-taking](.agents/skills/feder-note-taking/SKILL.md) | Save these meeting notes, tag them and attach the supplied diagram.       |
+| [feder-organize](.agents/skills/feder-organize/SKILL.md)       | Create a Research project and a Fieldwork folder with a May subfolder.    |
+| [feder-templates](.agents/skills/feder-templates/SKILL.md)     | Show available templates and create an agenda using the meeting template. |
+| [fill-out-template](.agents/skills/fill-out-template/SKILL.md) | Draft an implementation plan, wait for approval and track progress.       |
+| [feder-cleanup](.agents/skills/feder-cleanup/SKILL.md)         | Consolidate repeated findings while keeping all decisions and open tasks. |
+| [feder-split-note](.agents/skills/feder-split-note/SKILL.md)   | Turn this long reference into an overview with linked topic notes.        |
+| [feder-mermaid](.agents/skills/feder-mermaid/SKILL.md)         | Draw the approval flow for the split preview.                             |
+
+These skills cover saved library content. Desktop settings, window controls,
+library reset and unsaved editor buffers are outside the MCP interface.
+Moving notes stays within one project. Individual writes check revisions.
+A split creates several notes, so review any partial results before retrying.
+
+### Plan and resume work with Feder
 
 Save a rough note or insert **Implementation plan** with Cmd+T or Ctrl+T. Copy
 the two IDs from its YAML. The skill parses the link below as text.
