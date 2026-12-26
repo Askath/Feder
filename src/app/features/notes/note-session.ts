@@ -30,11 +30,12 @@ export class NoteSession {
   private readonly active = signal<NoteSummary | undefined>(undefined);
   private editVersion = 0;
   private readonly modified = signal(false);
-  readonly dirty = this.modified.asReadonly();
+  readonly draftTitle = signal('');
+  readonly dirty = computed(() => this.modified() || !!this.draftTitle().trim());
   readonly projectId = computed(() => this.active()?.projectId);
   readonly id = computed(() => this.active()?.id);
   readonly tags = computed(() => this.active()?.tags ?? []);
-  readonly title = computed(() => this.active()?.title ?? 'Untitled');
+  readonly title = computed(() => this.active()?.title ?? (this.draftTitle().trim() || 'Untitled'));
 
   edit(): void {
     this.editVersion++;
@@ -43,6 +44,7 @@ export class NoteSession {
 
   load(note: NoteSummary | undefined): void {
     this.active.set(note);
+    this.draftTitle.set('');
     this.editVersion = 0;
     this.modified.set(false);
   }
@@ -68,6 +70,7 @@ export class NoteSession {
         : { projectId, markdown, title: title ?? '' },
     );
     this.active.set(result);
+    this.draftTitle.set('');
     if (!rename) this.modified.set(this.editVersion !== version);
   }
 }

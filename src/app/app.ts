@@ -93,7 +93,8 @@ export class App implements AfterViewInit {
   private readonly native = inject(NativeRequests);
   private readonly lifetime = inject(DestroyRef);
   protected readonly session = inject(NoteSession);
-  private operation: 'idle' | 'placing' | 'saving' | 'switching' = 'idle';
+  protected originalTitle = '';
+  protected operation: 'idle' | 'placing' | 'saving' | 'switching' = 'idle';
   private readonly notes = inject(NOTE_LIBRARY);
   private pendingAction?: EditorAction;
   protected readonly library = inject(ProjectLibrary);
@@ -397,16 +398,22 @@ export class App implements AfterViewInit {
 
   protected handleTitleKey(event: KeyboardEvent, input: HTMLInputElement): void {
     if (event.isComposing) return;
-    if (event.key === 'Escape') input.value = this.session.title();
-    else if (event.key !== 'Enter') return;
+    if (event.key === 'Escape') {
+      input.value = this.originalTitle;
+      if (!this.session.id()) this.session.draftTitle.set(input.value);
+    } else if (event.key !== 'Enter') return;
     input.blur();
     this.editor()?.focus();
   }
 
   protected renameNote(input: HTMLInputElement): void {
     const title = input.value.trim();
+    if (!this.session.id()) {
+      this.session.draftTitle.set(title);
+      return;
+    }
     input.value = this.session.title();
-    if (!title || title === input.value || this.busy || !this.session.id()) return;
+    if (!title || title === input.value || this.busy) return;
     this.error.set('');
     void this.save(title);
   }
@@ -415,7 +422,9 @@ export class App implements AfterViewInit {
     if (this.busy) return;
     this.error.set('');
     if (!this.session.id()) {
-      this.saveDialog().show();
+      const title = this.session.draftTitle().trim();
+      if (title) void this.save(title);
+      else this.saveDialog().show();
       return;
     }
     void this.save();

@@ -3,6 +3,29 @@ import { join } from 'node:path';
 import { expect, test } from '../../fixtures';
 import { expectNoAccessibilityViolations } from '../../utils/accessibility';
 
+test('edits a new note title inline before saving', async ({ window, editorPage }) => {
+  const title = window.getByRole('textbox', { name: 'Note title' });
+  await title.click({ timeout: 5000 });
+  await expect(title).toBeFocused();
+  await title.fill('First draft');
+  await title.press('Enter');
+  await editorPage.newNote.click();
+  await editorPage.unsavedDialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(title).toHaveValue('First draft');
+  await title.fill('Canceled');
+  await title.press('Escape');
+  await expect(title).toHaveValue('First draft');
+  await editorPage.editor.fill('Body');
+  await title.fill('Final title');
+  await title.press('ControlOrMeta+s');
+  const explorer = window.getByRole('complementary', { name: 'Project explorer' });
+  await expect(explorer.getByRole('button', { name: /^Final title/ })).toBeVisible();
+  await editorPage.newNote.click();
+  await expect(title).toHaveValue('');
+  await expectNoAccessibilityViolations(window);
+  await window.screenshot({ path: test.info().outputPath('new-title.png') });
+});
+
 test('creates separate notes and protects unsaved changes', async ({ window, editorPage }) => {
   const editor = editorPage.editor;
   const newNote = editorPage.newNote;
