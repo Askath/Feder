@@ -424,7 +424,8 @@ const starterTitles = [
 test('adds starter templates once to existing libraries and preserves edits until reset', (t) => {
   const root = directory(t);
   let library = openLibrary(root);
-  const originals = library.listTemplates();
+  const summaries = () => library.listTemplates().map(({ id, title }) => ({ id, title }));
+  const originals = summaries();
   assert.deepEqual(
     originals.map(({ title }) => title),
     starterTitles,
@@ -440,7 +441,7 @@ test('adds starter templates once to existing libraries and preserves edits unti
   `);
   db.close();
   library = openLibrary(root);
-  assert.deepEqual(library.listTemplates(), originals);
+  assert.deepEqual(summaries(), originals);
   const original = library.readNote('default', originals[0].id);
   library.saveNote({
     projectId: 'default',
@@ -453,9 +454,9 @@ test('adds starter templates once to existing libraries and preserves edits unti
   library = openLibrary(root);
   t.after(() => library.close());
   assert.equal(library.readNote('default', original.id).markdown, 'My custom version');
-  assert.deepEqual(library.listTemplates(), originals.slice(1));
+  assert.deepEqual(summaries(), originals.slice(1));
   library.resetLibrary();
-  assert.deepEqual(library.listTemplates(), originals);
+  assert.deepEqual(summaries(), originals);
   assert.equal(library.readNote('default', original.id).markdown, original.markdown);
 });
 
@@ -552,6 +553,7 @@ test('global templates survive upgrades and recheck front matter on read', (t) =
   const work = library.createProject('Work').id;
   const markdown = '---\r\ntemplate: yes\r\nid: source\r\nprojectId: work\r\n---\r\n# Plan';
   const saved = library.saveNote({ projectId: work, title: 'Plan', markdown });
+  assert.equal(library.listNotes(work)[0].isTemplate, true);
   const plans = library.createFolder(work, 'Plans', null);
   const drafts = library.createFolder(work, 'Drafts', plans.id);
   library.moveNote(work, saved.id, drafts.id);
@@ -569,7 +571,10 @@ test('global templates survive upgrades and recheck front matter on read', (t) =
     { id: saved.id, title: 'Plan', project: 'Work' },
   ];
   const customTemplates = () =>
-    library.listTemplates().filter((note) => !starters.some((starter) => starter.id === note.id));
+    library
+      .listTemplates()
+      .filter((note) => !starters.some((starter) => starter.id === note.id))
+      .map(({ id, title, project }) => ({ id, title, project }));
   assert.deepEqual(customTemplates(), expected);
   library.close();
   const db = new DatabaseSync(join(root, 'notes.sqlite'));
@@ -584,6 +589,8 @@ test('global templates survive upgrades and recheck front matter on read', (t) =
   assert.equal(library.readTemplate(saved.id), '# Plan');
   assert.equal(library.readNote(work, saved.id).markdown, markdown);
   library.saveNote({ projectId: work, noteId: saved.id, expectedRevision: 1, markdown: 'Private' });
+  assert.equal(library.readNote(work, saved.id).markdown, 'Private');
+  assert.equal(library.listNotes(work).find((note) => note.id === saved.id).isTemplate, false);
   assert.deepEqual(customTemplates(), expected.slice(0, 1));
   assert.throws(() => library.readTemplate(saved.id));
   db.prepare("UPDATE notes SET markdown = 'Private' WHERE id = ?").run(imported.id);

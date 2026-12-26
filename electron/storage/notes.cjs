@@ -184,7 +184,9 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
     return db
       .prepare(
         `
-      SELECT ${noteColumns}, ${tagColumn}, substr(markdown, 1, 512) AS excerpt FROM notes
+      SELECT ${noteColumns}, ${tagColumn}, substr(markdown, 1, 512) AS excerpt,
+        EXISTS(SELECT 1 FROM note_templates WHERE note_id = notes.id) AS isTemplate
+      FROM notes
       WHERE project_id = ?
       ORDER BY updated_at DESC, title COLLATE NOCASE, id
     `,
@@ -192,6 +194,7 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
       .all(projectId)
       .map((row) => ({
         ...decodeTags(row),
+        isTemplate: Boolean(row.isTemplate),
         excerpt: row.excerpt
           .replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '')
           .replace(/^# .+?(?:\r?\n|$)/, '')
@@ -403,13 +406,14 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
       return db
         .prepare(
           `
-        SELECT n.id, n.title, p.name AS project FROM note_templates t
-        JOIN notes n ON n.id = t.note_id JOIN projects p ON p.id = n.project_id
-        ORDER BY n.title COLLATE NOCASE, p.name, n.id
+        SELECT ${noteColumns}, ${tagColumn},
+          (SELECT name FROM projects WHERE id = notes.project_id) AS project
+        FROM notes JOIN note_templates ON note_id = notes.id
+        ORDER BY title COLLATE NOCASE, project, id
       `,
         )
         .all()
-        .map((row) => ({ ...row }));
+        .map(decodeTags);
     },
     readTemplate(id) {
       const note =

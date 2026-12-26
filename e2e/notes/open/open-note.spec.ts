@@ -162,13 +162,15 @@ test('keeps the active option visible across virtual pages in both themes', asyn
 }, testInfo) => {
   test.slow(); // Seed 99 notes and navigate both virtual lists with real key presses.
   await expect(editorPage.project).toHaveText('Default project');
-  await window.evaluate(async () => {
+  const initialCount = await window.evaluate(async () => {
+    const initial = await window.electronAPI!.getExplorer('default');
     for (let i = 0; i < 99; i++)
       await globalThis.window.electronAPI?.saveNote({
         projectId: 'default',
         title: 'Long label '.repeat(8) + String(i),
         markdown: 'meeting',
       });
+    return initial.notes.length;
   });
   await editorPage.editor.fill('meeting');
   await editorPage.editor.press('ControlOrMeta+s');
@@ -181,7 +183,10 @@ test('keeps the active option visible across virtual pages in both themes', asyn
     await openNoteMenu(app);
     const input = window.getByRole('combobox');
     await expect(input).toBeFocused();
-    await expect(window.getByRole('option').first()).toHaveAttribute('aria-setsize', '103');
+    await expect(window.getByRole('option').first()).toHaveAttribute(
+      'aria-setsize',
+      String(initialCount + 100),
+    );
     expect(await window.getByRole('option').count()).toBeLessThanOrEqual(50);
     for (let i = 0; i < 60; i++) await input.press('ArrowDown');
     await expect(input).toHaveAttribute('aria-activedescendant', 'open-note-option-60');

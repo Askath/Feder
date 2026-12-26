@@ -5,6 +5,7 @@ import { Icon } from '../icon/icon';
 import { TagPill } from '../../tags/tag-pill';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import {
+  type ResourceStatus,
   afterNextRender,
   Component,
   computed,
@@ -48,6 +49,7 @@ export class ProjectExplorer {
   readonly pinned = input<ReadonlySet<string>>(new Set());
   readonly flat = input(false);
   readonly scope = input('all');
+  readonly templateStatus = input<ResourceStatus>();
   readonly scopeTitle = input('All notes');
   readonly favorites = input<ReadonlySet<string>>(new Set());
   readonly newNote = output();
@@ -122,7 +124,8 @@ export class ProjectExplorer {
             .slice(0, 5),
         ],
       ]);
-    else if (scope !== 'all') notes = notes.filter((note) => note.notebookId === scope);
+    else if (scope !== 'all' && scope !== 'templates')
+      notes = notes.filter((note) => note.notebookId === scope);
     return groupNotes({ ...explorer, notes }, this.projectId(), this.query(), true);
   });
   protected readonly outsideFilter = computed(() => {
@@ -206,11 +209,12 @@ export class ProjectExplorer {
     this.showAction({ kind: 'move', note });
   }
 
-  protected async showNoteContextMenu(event: Event, noteId: string): Promise<void> {
+  protected async showNoteContextMenu(event: Event, note: NoteSummary): Promise<void> {
     event.preventDefault();
     if (!this.api || this.pending() || this.actionOpen) return;
+    if (note.projectId !== this.projectId()) return;
     try {
-      await this.api.showNoteContextMenu(noteId);
+      await this.api.showNoteContextMenu(note.id);
     } catch {
       this.error.set('Could not open the note menu.');
     }

@@ -127,16 +127,24 @@
     </div>
   }
   @if (filtering() || flat()) {
-    @if (notesByFolder().get(null)?.length) {
+    @if (scope() === 'templates' && templateStatus() === 'error') {
+      <p class="px-2 text-sm text-danger" role="alert">Could not load templates.</p>
+    } @else if (scope() === 'templates' && templateStatus() === 'loading') {
+      <p class="px-2 text-sm text-muted" role="status">Loading templates…</p>
+    } @else if (notesByFolder().get(null)?.length) {
       <ng-container *ngTemplateOutlet="branch; context: { $implicit: null }" />
     } @else {
       <p class="px-2 text-sm text-muted">
         {{
-          query().text
-            ? 'No matching notes.'
-            : filtering()
-              ? 'No notes with this tag.'
-              : 'No notes here yet.'
+          scope() === 'templates'
+            ? filtering()
+              ? 'No matching templates.'
+              : 'No templates yet.'
+            : query().text
+              ? 'No matching notes.'
+              : filtering()
+                ? 'No notes with this tag.'
+                : 'No notes here yet.'
         }}
       </p>
     }
@@ -193,13 +201,13 @@
         <li>
           <button
             type="button"
-            [draggable]="!filtering()"
+            [draggable]="!filtering() && note.projectId === projectId()"
             [attr.aria-describedby]="'details-' + note.id"
             [attr.aria-current]="note.id === activeNoteId() ? 'true' : null"
             (click)="noteSelected.emit(note.id)"
-            (contextmenu)="showNoteContextMenu($event, note.id)"
-            (keydown.shift.f10)="showNoteContextMenu($event, note.id)"
-            (keydown.contextmenu)="showNoteContextMenu($event, note.id)"
+            (contextmenu)="showNoteContextMenu($event, note)"
+            (keydown.shift.f10)="showNoteContextMenu($event, note)"
+            (keydown.contextmenu)="showNoteContextMenu($event, note)"
             (dragstart)="startDrag($event, note)"
             (dragend)="endDrag()"
             class="note-entry flex min-w-0 w-full items-start gap-2 rounded px-2 py-1 text-left hover:bg-surface focus-visible:outline-2 aria-[current=true]:bg-surface"
@@ -217,6 +225,9 @@
               <span aria-hidden="true" [id]="'details-' + note.id">
                 @if (pinned().has(note.id)) {
                   <span class="sr-only">Pinned</span>
+                }
+                @if (note.project) {
+                  <span class="block truncate text-muted text-[12px]">{{ note.project }}</span>
                 }
                 @if (note.excerpt) {
                   <span class="excerpt">{{ note.excerpt }}</span>

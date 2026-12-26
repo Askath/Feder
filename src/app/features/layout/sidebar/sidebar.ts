@@ -23,7 +23,9 @@ export class Sidebar {
   readonly targeted = input<string | null>();
   readonly sectionSelected = output<string>();
   readonly addFolder = output();
-  readonly templatesRequested = output();
+  protected readonly noteCount = computed(
+    () => this.notes().filter((note) => !note.isTemplate).length,
+  );
   readonly searchRequested = output();
   readonly projects = output();
   readonly over = output<{ event: DragEvent; id: string | null }>();

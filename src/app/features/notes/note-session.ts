@@ -4,7 +4,7 @@ import type { NoteSummary, ProjectAction } from '../../notes.types';
 
 export type EditorAction =
   | { kind: 'new' }
-  | { kind: 'open'; noteId: string }
+  | { kind: 'open'; noteId: string; projectId?: string }
   | { kind: 'import'; projectId: string }
   | ProjectAction;
 
