@@ -26,6 +26,7 @@ Make a checklist or bring an existing file into your library.
 Insert a block with `/` and preview code, tasks and diagrams as you type.
 
 - [Markdown basics](markdown.md)
+- [AI tools](ai.md)
 - [Preview and diagrams](preview.md)
 - [Saving and recovery](saving.md)
 

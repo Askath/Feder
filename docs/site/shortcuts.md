@@ -33,6 +33,17 @@ On Mac, **⌘** means Command, **⌥** means Option and **⇧** means Shift. Som
 | ⌥↑ or ⌥↓  | Move the current line                                    |
 | ⌘Z or ⇧⌘Z | Undo or redo                                             |
 
+## AI tools
+
+[Enable AI in Settings](ai.md#ai-tools-choose-a-provider) to use these shortcuts.
+
+| Keys | Action                                                                           |
+| ---- | -------------------------------------------------------------------------------- |
+| ⌘⇧A  | [Ask this project](ai.md#ai-tools-ask-this-project)                              |
+| ⌘⇧J  | Open [Writing Tools](ai.md#ai-tools-revise-selected-text) for selected text      |
+| Tab  | Accept the visible [inline suggestion](ai.md#ai-tools-complete-text-as-you-type) |
+| Esc  | Dismiss a suggestion or close the AI dialog                                      |
+
 ## Resize panels
 
 Press **Tab** to focus a divider. Use **←** and **→** to move it, or **Home** and **End** to reach its limits. The [workspace guide](workspace.md) explains how to show hidden panels.
