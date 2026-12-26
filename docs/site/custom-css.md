@@ -72,7 +72,7 @@ main {
 | `--sidebar`        | Library background                              | `#f2f3f8` | `#252326` |
 | `--surface`        | Controls and raised surfaces                    | `#ffffff` | `#3d3c40` |
 | `--ink`            | Primary text and icons                          | `#22232e` | `#fcfcfa` |
-| `--muted`          | Secondary text, dates and line numbers          | `#606477` | `#bbb8bd` |
+| `--muted`          | Secondary text, dates and line numbers          | `#606477` | `#c8c5c9` |
 | `--accent`         | Selected controls, focus rings and highlights   | `#5146c7` | `#ffd866` |
 | `--on-accent`      | Text and icons on accent backgrounds            | `#ffffff` | `#252326` |
 | `--link`           | Preview links                                   | `#5146c7` | `#dcbaff` |
