@@ -2,6 +2,8 @@
 
 Use a local stylesheet to change how your workspace looks. The rules apply across projects on this device and leave the Markdown in your notes unchanged.
 
+<a href="/assets/guide/example.css" download="example.css">Download Firefly, a Monokai-inspired theme (example.css)</a>
+
 ## Try a heading style
 
 1. Open a note with a heading such as `# Saturday photo walk`. Choose **Side-by-side** so you can see the preview.
