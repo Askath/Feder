@@ -24,6 +24,16 @@ Clicking a result also runs it. Press **Esc** to leave without running anything.
 
 Remove the leading `>` to [search saved notes](search.md). To insert a Markdown block while writing, type `/` at the start of an empty line in the [editor](markdown.md).
 
+## Place an image
+
+Put the cursor where you want the image, or select text to replace. Press **⌘K**, type `place image` and choose **Place Image**. If the note is new, Feder asks you to save it first.
+
+Choose a PNG or JPEG up to 20 MB. Edit the text inside the square brackets to describe the image, then save the note. Leave the attachment ID in parentheses unchanged.
+
+![A saved note with the image reference in the editor and the local copy in the preview](/assets/guide/place-image.png)
+
+Feder keeps a copy in the library, so you can move or delete the original. Each image belongs to one note. To use it in another note, run **Place Image** again.
+
 ## Reuse a note as a template
 
 Feder includes **Bug fix**, **Codebase exploration**, **Implementation plan** and **Refactoring plan** at the top level of the Default project. Your edits survive restarts. Reset Library deletes your notes and restores the original templates and starter notes.

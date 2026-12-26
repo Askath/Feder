@@ -1,4 +1,5 @@
-const { app, BrowserWindow, ipcMain, Menu } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage } = require('electron');
+const { readFile, stat } = require('node:fs/promises');
 const path = require('node:path');
 const { openLibrary, isMarkdown, readMarkdown } = require('../storage/notes.cjs');
 const { peekImport, takeImport } = require('./markdown-import');
@@ -95,6 +96,29 @@ function registerNoteHandlers() {
   );
   handle('set-explorer-sort', (projectId, sort) => getLibrary().setExplorerSort(projectId, sort));
   handle('open-note', (projectId, id) => getLibrary().openNote(projectId, id));
+  ipcMain.handle('place-image', async (event, projectId, noteId) => {
+    const window = senderWindow(event);
+    const library = getLibrary();
+    library.readNote(projectId, noteId);
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, {
+      title: 'Place Image',
+      properties: ['openFile'],
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }],
+    });
+    if (canceled) return null;
+    const file = filePaths[0];
+    const info = await stat(file);
+    if (!info.isFile() || info.size > 20 * 1024 * 1024) throw new Error('Invalid image size');
+    const bytes = await readFile(file);
+    const png = bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
+    const jpeg = bytes.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'));
+    if ((!png && !jpeg) || nativeImage.createFromBuffer(bytes).isEmpty()) {
+      throw new Error('Invalid image');
+    }
+    const id = await library.addImage(projectId, noteId, bytes, png ? 'image/png' : 'image/jpeg');
+    return { id, name: path.parse(file).name };
+  });
+  handle('read-image', (projectId, noteId, id) => getLibrary().readImage(projectId, noteId, id));
   handle('save-note', (request) => getLibrary().saveNote(request));
   handle('peek-import', peekImport);
   handle('finish-import', (projectId) => {

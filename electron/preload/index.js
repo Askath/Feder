@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     };
   },
   getExplorer: (projectId) => ipcRenderer.invoke('get-explorer', projectId),
+  placeImage: (projectId, noteId) => ipcRenderer.invoke('place-image', projectId, noteId),
+  readImage: (projectId, noteId, id) => ipcRenderer.invoke('read-image', projectId, noteId, id),
   listTemplates: () => ipcRenderer.invoke('list-templates'),
   readTemplate: (id) => ipcRenderer.invoke('read-template', id),
   searchNoteBodies: (request) => ipcRenderer.invoke('search-note-bodies', request),

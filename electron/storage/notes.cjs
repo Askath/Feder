@@ -1,6 +1,7 @@
 const { searchBodies, startSearchWorker } = require('./body-search.cjs');
 const { randomUUID } = require('node:crypto');
-const { readdirSync, readFileSync } = require('node:fs');
+const { mkdir, readFile, unlink, writeFile } = require('node:fs/promises');
+const { constants, rmSync, readdirSync, readFileSync } = require('node:fs');
 const { extname, join, parse } = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { isScalar, isSeq, parseDocument } = require('yaml');
@@ -77,6 +78,7 @@ function readMarkdown(filename) {
 
 function openLibrary(directory, { backgroundSearch = false } = {}) {
   const filename = join(directory, 'notes.sqlite');
+  const attachments = join(directory, 'attachments');
   const db = new DatabaseSync(filename);
   let worker;
   const close = () => {
@@ -290,6 +292,11 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
         FOREIGN KEY (project_id, notebook_id) REFERENCES notebooks(project_id, id)
       );
       CREATE INDEX IF NOT EXISTS notes_by_project ON notes (project_id, updated_at DESC);
+      CREATE TABLE IF NOT EXISTS images (
+        id TEXT PRIMARY KEY NOT NULL,
+        note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+        mime TEXT NOT NULL CHECK (mime IN ('image/png', 'image/jpeg'))
+      );
       CREATE TABLE IF NOT EXISTS note_templates (
         note_id TEXT PRIMARY KEY NOT NULL REFERENCES notes(id) ON DELETE CASCADE
       );
@@ -352,7 +359,46 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
 
   return {
     close,
+    async addImage(projectId, noteId, bytes, mime) {
+      readNote(projectId, noteId);
+      const id = randomUUID();
+      const file = join(attachments, id);
+      await mkdir(attachments, { recursive: true });
+      await writeFile(file, bytes, { flag: 'wx' });
+      try {
+        db.prepare('INSERT INTO images (id, note_id, mime) VALUES (?, ?, ?)').run(id, noteId, mime);
+        return id;
+      } catch (error) {
+        await unlink(file);
+        throw error;
+      }
+    },
+    async readImage(projectId, noteId, id) {
+      if (
+        ![projectId, noteId, id].every((value) => typeof value === 'string') ||
+        !/^[a-f0-9-]{36}$/.test(id)
+      )
+        return null;
+      const image = db
+        .prepare(
+          `SELECT mime FROM images JOIN notes ON images.note_id = notes.id
+           WHERE notes.project_id = ? AND notes.id = ? AND images.id = ?`,
+        )
+        .get(projectId, noteId, id);
+      if (!image) return null;
+      try {
+        return {
+          bytes: await readFile(join(attachments, id), {
+            flag: constants.O_RDONLY | constants.O_NOFOLLOW,
+          }),
+          mime: image.mime,
+        };
+      } catch {
+        return null;
+      }
+    },
     resetLibrary() {
+      const images = db.prepare('SELECT id FROM images').all();
       transaction(() => {
         db.exec(`
           DELETE FROM notes_fts;
@@ -369,6 +415,9 @@ function openLibrary(directory, { backgroundSearch = false } = {}) {
         setSetting('last-project', defaultProjectId);
         setSetting(`last-note:${defaultProjectId}`, 'sample-welcome');
       });
+      for (const { id } of images) {
+        if (/^[a-f0-9-]{36}$/.test(id)) rmSync(join(attachments, id), { force: true });
+      }
     },
     getEditorPreferences() {
       const value = getSetting('editor-preferences');
