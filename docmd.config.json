@@ -25,6 +25,7 @@
       "title": "Write",
       "children": [
         { "title": "Markdown basics", "path": "/markdown" },
+        { "title": "AI tools", "path": "/ai" },
         { "title": "Preview and diagrams", "path": "/preview" },
         { "title": "Saving and recovery", "path": "/saving" }
       ]

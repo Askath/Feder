@@ -12,6 +12,8 @@ Press **⌘⇧F** on macOS or **Ctrl+Shift+F** on Windows and Linux to open the 
 
 With no selection, choose a format and type between the inserted markers. Quote applies to the current line. Selecting text opens the popup automatically. In that case use **Command+1–6** on macOS or **Alt+1–6** on Windows and Linux, since typing a digit alone replaces the selection.
 
+With AI enabled, choose [Writing Tools](ai.md#ai-tools-revise-selected-text) in the popup to preview a rewrite or turn the selection into a checklist.
+
 | Type this                    | Result          |
 | ---------------------------- | --------------- |
 | `## Route`                   | Section heading |

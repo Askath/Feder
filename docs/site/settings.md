@@ -19,3 +19,7 @@ To customize both modes with one stylesheet, follow [Create your own theme](crea
 ## Style individual parts of the workspace
 
 To change just the preview headings or the spacing of your Markdown, use [Custom CSS](custom-css.md). If a stylesheet hides the controls, choose **View → Disable Custom CSS**.
+
+## AI settings
+
+Select **AI** to enable project chat and Writing Tools, choose a response language or turn on inline completion. See [AI tools](ai.md) to choose between on-device and cloud processing and learn which note text each tool uses.
