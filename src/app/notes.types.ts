@@ -1,3 +1,7 @@
+import type { SaveNote } from '../../shared/save-note';
+
+export type { SaveNote };
+
 export interface EditorPreferences {
   fontFamily: 'default' | 'menlo' | 'consolas' | 'courier-new' | `local:${string}`;
   fontSize: number;
@@ -48,11 +52,6 @@ export interface Note extends NoteSummary {
 export interface BodyMatch {
   noteId: string;
 }
-
-export type SaveNote = { projectId: string } & (
-  | { title: string; markdown: string }
-  | ({ noteId: string; expectedRevision: number } & ({ markdown: string } | { title: string }))
-);
 
 export interface TemplateSummary extends NoteSummary {
   project: string;
@@ -116,38 +115,40 @@ export interface ProjectExchange {
   answer: string;
 }
 
+export interface DesktopAPI extends NoteLibrary {
+  readonly isMac: boolean;
+  onAIAction?: (callback: (action: 'ask' | 'write') => void) => () => void;
+  aiProvider?: () => Promise<AIConfig>;
+  completeAI: (
+    request: InlineRequest,
+    preview?: (text: string) => void,
+  ) => Promise<string | { error: string }>;
+  saveAI: (settings: AIConfig & { key: string }) => Promise<void>;
+  cancelAI?: () => void;
+  runAI: (
+    request:
+      | { mode: 'ask'; projectId: string; prompt: string; history: ProjectExchange[] }
+      | { mode: 'write'; text: string; prompt: string },
+    preview?: (text: string) => void,
+  ) => Promise<string | { error: string }>;
+  exportUserCSS?: (css: string) => Promise<void>;
+  onDisableUserStyles?: (callback: () => void) => () => void;
+  getEditorPreferences: () => Promise<EditorPreferences>;
+  saveEditorPreferences: (preferences: EditorPreferences) => Promise<void>;
+  takeProjectMenu: () => Promise<ProjectCommand | null>;
+  onProjectMenuAvailable: (callback: () => void) => () => void;
+  onOpenNoteRequested: (callback: () => void) => () => void;
+  peekImport: () => Promise<string | null>;
+  pickMarkdown: () => Promise<void>;
+  finishImport: (projectId?: string) => Promise<Note | null>;
+  onImportAvailable: (callback: () => void) => () => void;
+  showNoteContextMenu: (noteId: string) => Promise<void>;
+  setMoveNoteEnabled: (enabled: boolean) => Promise<void>;
+  onMoveNoteRequested: (callback: (noteId?: string) => void) => () => void;
+}
+
 declare global {
   interface Window {
-    electronAPI?: NoteLibrary & {
-      readonly isMac: boolean;
-      onAIAction?: (callback: (action: 'ask' | 'write') => void) => () => void;
-      aiProvider?: () => Promise<AIConfig>;
-      completeAI: (
-        request: InlineRequest,
-        preview?: (text: string) => void,
-      ) => Promise<string | { error: string }>;
-      saveAI: (settings: AIConfig & { key: string }) => Promise<void>;
-      cancelAI?: () => void;
-      runAI: (
-        request:
-          | { mode: 'ask'; projectId: string; prompt: string; history: ProjectExchange[] }
-          | { mode: 'write'; text: string; prompt: string },
-        preview?: (text: string) => void,
-      ) => Promise<string | { error: string }>;
-      exportUserCSS?: (css: string) => Promise<void>;
-      onDisableUserStyles?: (callback: () => void) => () => void;
-      getEditorPreferences: () => Promise<EditorPreferences>;
-      saveEditorPreferences: (preferences: EditorPreferences) => Promise<void>;
-      takeProjectMenu: () => Promise<ProjectCommand | null>;
-      onProjectMenuAvailable: (callback: () => void) => () => void;
-      onOpenNoteRequested: (callback: () => void) => () => void;
-      peekImport: () => Promise<string | null>;
-      pickMarkdown: () => Promise<void>;
-      finishImport: (projectId?: string) => Promise<Note | null>;
-      onImportAvailable: (callback: () => void) => () => void;
-      showNoteContextMenu: (noteId: string) => Promise<void>;
-      setMoveNoteEnabled: (enabled: boolean) => Promise<void>;
-      onMoveNoteRequested: (callback: (noteId?: string) => void) => () => void;
-    };
+    electronAPI?: DesktopAPI;
   }
 }

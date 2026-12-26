@@ -8,7 +8,8 @@ test('template entry points preserve selection, slash text and note identity', a
   const { editor } = editorPage;
   await editor.click();
   const source = await window.evaluate(async () => {
-    const api = window.electronAPI!;
+    const api = globalThis.window.electronAPI;
+    if (!api) throw new Error('Electron preload API unavailable');
     const project = await api.createProject('Planning');
     return api.saveNote({
       projectId: project.id,
@@ -24,14 +25,14 @@ test('template entry points preserve selection, slash text and note identity', a
   const destination = () =>
     window.evaluate(
       async () =>
-        (await window.electronAPI!.getExplorer('default')).notes.find(
+        (await globalThis.window.electronAPI?.getExplorer('default'))?.notes.find(
           (note) => note.title === 'Destination',
         )?.id,
     );
   await expect(editor).toContainText('note_id:');
   const saved = await editor.innerText();
   const id = await destination();
-  expect(id).toBeTruthy();
+  if (!id) throw new Error('Destination note missing');
   const picker = window.getByRole('dialog', { name: 'Add template' });
   const search = picker.getByRole('combobox');
   await editor.press('ControlOrMeta+a');
@@ -65,7 +66,8 @@ test('template entry points preserve selection, slash text and note identity', a
   await expect
     .poll(() =>
       window.evaluate(
-        async (noteId) => (await window.electronAPI!.openNote('default', noteId!)).markdown,
+        async (noteId) =>
+          (await globalThis.window.electronAPI?.openNote('default', noteId))?.markdown,
         id,
       ),
     )
@@ -79,7 +81,8 @@ test('template entry points preserve selection, slash text and note identity', a
   expect(await destination()).toBe(id);
   expect(
     await window.evaluate(
-      async (note) => (await window.electronAPI!.openNote(note.projectId, note.id)).markdown,
+      async (note) =>
+        (await globalThis.window.electronAPI?.openNote(note.projectId, note.id))?.markdown,
       source,
     ),
   ).toBe(source.markdown);
@@ -92,7 +95,8 @@ test('browses global templates separately and opens the source in its own projec
   const button = editorPage.library.getByRole('button', { name: 'Templates', exact: true });
   await expect(button).toBeVisible();
   await window.evaluate(async () => {
-    const api = window.electronAPI!;
+    const api = globalThis.window.electronAPI;
+    if (!api) throw new Error('Electron preload API unavailable');
     const project = await api.createProject('Research');
     const folder = await api.createFolder(project.id, 'Reports', null);
     const note = await api.saveNote({

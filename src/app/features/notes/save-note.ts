@@ -1,4 +1,4 @@
-import { applySavedMarkdown } from '../editor/saved-markdown';
+import { applyLocalSave } from '../editor/saved-markdown';
 import type { Editor } from '../editor/editor';
 import type { ProjectLibrary } from '../projects/project-library';
 import type { NoteSession } from './note-session';
@@ -17,7 +17,7 @@ export async function finishSave(
     // A copy is a different note, with independent attachment IDs. Do not retain
     // undo history that could restore the old note's identity/URLs.
     if (copy) editor.load(canonical ?? editor.markdown);
-    else if (canonical !== undefined) editor.applySavedMarkdown(canonical, applySavedMarkdown);
+    else if (canonical !== undefined) editor.applySavedMarkdown(canonical, applyLocalSave);
   }
   const noteId = session.id();
   if (folder && projectId && noteId) {

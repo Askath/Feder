@@ -17,10 +17,10 @@
     "test": "ng test",
     "benchmark:search": "node scripts/benchmark-search.mjs",
     "test:unit": "ng test --watch=false",
-    "test:e2e": "pnpm build && playwright test",
+    "test:e2e": "tsc -p e2e && pnpm build && playwright test",
     "test:mcp": "tsc -p mcp && node --test mcp/server.test.mjs",
     "test:storage": "node --test electron/storage/notes.test.cjs",
-    "test:main": "node --test electron/main/*.test.cjs",
+    "test:main": "tsc -p electron && node --test electron/main/*.test.cjs",
     "test:all": "pnpm test:unit && pnpm test:storage && pnpm test:mcp && pnpm test:main && pnpm test:e2e",
     "lint": "ng lint"
   },

@@ -1,5 +1,5 @@
-import { _electron as electron, type Page } from '@playwright/test';
-import { expect, test } from '../../fixtures';
+import { type Page } from '@playwright/test';
+import { expect, launchElectron, test } from '../../fixtures';
 import { EditorPage } from '../../pages/editor-page';
 import { expectNoAccessibilityViolations } from '../../utils/accessibility';
 
@@ -16,8 +16,7 @@ async function openSettings(window: Page) {
 test('applies editor typography, keeps undo history, and restores preferences on launch', async ({
   dataDir,
 }, testInfo) => {
-  const launch = () => electron.launch({ args: ['.', `--user-data-dir=${dataDir}`] });
-  let app = await launch();
+  let app = await launchElectron(dataDir);
   try {
     let window = await app.firstWindow();
     const editor = new EditorPage(window).editor;
@@ -55,7 +54,7 @@ test('applies editor typography, keeps undo history, and restores preferences on
     await expect(editor).toBeEmpty();
     await app.close();
 
-    app = await launch();
+    app = await launchElectron(dataDir);
     window = await app.firstWindow();
     await expect(new EditorPage(window).editor).toHaveCSS('font-size', '24px');
     await expect(new EditorPage(window).editor).toHaveCSS('font-family', expectedFont);

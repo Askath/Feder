@@ -335,31 +335,7 @@ export class App implements AfterViewInit {
     }
   }
 
-  private async initializeLibrary(): Promise<void> {
-    let lastNoteId: string | null = null;
-    try {
-      lastNoteId = await this.library.initialize();
-    } catch {
-      this.error.set('Could not open the note library. Please restart the app to retry.');
-    }
-    if (this.notes?.libraryVersion) {
-      const { watchNote, reloadEditor } = await import('./features/notes/watch-note');
-      if (this.lifetime.destroyed) return;
-      this.lifetime.onDestroy(
-        watchNote(
-          this.notes,
-          this.session,
-          () => this.busy,
-          reloadEditor(this.editor),
-          () => {
-            this.conflict.set({});
-          },
-          () => this.library.refresh(true),
-          () => this.lifetime.destroyed || this.operation !== 'idle',
-        ),
-      );
-    }
-    if (this.lifetime.destroyed) return;
+  private listenForNativeRequests(): void {
     this.native.listen(
       () => {
         void this.offerFileRequest();
@@ -374,6 +350,37 @@ export class App implements AfterViewInit {
         if (note) this.projectExplorer().showMove(note);
       },
     );
+  }
+
+  private async initializeLibrary(): Promise<void> {
+    const isDestroyed = () => this.lifetime.destroyed;
+    let lastNoteId: string | null = null;
+    try {
+      lastNoteId = await this.library.initialize();
+    } catch {
+      this.error.set('Could not open the note library. Please restart the app to retry.');
+    }
+    // The project name is already visible. Subscribe before loading the
+    // watcher chunk so a native Open Note command cannot be lost in between.
+    if (isDestroyed()) return;
+    this.listenForNativeRequests();
+    if (this.notes?.libraryVersion) {
+      const { watchNote, reloadEditor } = await import('./features/notes/watch-note');
+      if (isDestroyed()) return;
+      this.lifetime.onDestroy(
+        watchNote(
+          this.notes,
+          this.session,
+          () => this.busy,
+          reloadEditor(this.editor),
+          () => {
+            this.conflict.set({});
+          },
+          () => this.library.refresh(true),
+          () => isDestroyed() || this.operation !== 'idle',
+        ),
+      );
+    }
     await this.library.refresh();
     if (!this.library.explorer().notes.some(({ id }) => id === lastNoteId)) lastNoteId = null;
     if (lastNoteId && !this.session.dirty() && !this.session.id() && !this.busy) {

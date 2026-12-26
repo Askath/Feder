@@ -308,7 +308,6 @@ registerTool(
     const project = resolveProject(projectId);
     return full(
       library.saveNote({
-        title: undefined,
         projectId: project,
         noteId: resolveNote(project, noteId),
         expectedRevision,
@@ -426,7 +425,6 @@ registerTool(
         noteId: resolveNote(project, noteId),
         title,
         expectedRevision,
-        markdown: undefined,
       }),
     );
   },
@@ -478,7 +476,6 @@ registerTool(
         noteId: id,
         expectedRevision,
         markdown,
-        title: undefined,
       }),
     );
   },

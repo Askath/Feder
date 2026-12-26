@@ -1,0 +1,17 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "module": "NodeNext",
+    "types": ["node"]
+  },
+  "include": [
+    "../shared/save-note.spec.ts",
+    "preload/index.js",
+    "main/library-session.js",
+    "main/dialog-runs.js"
+  ]
+}

@@ -13,10 +13,11 @@ test('Place Image saves first and previews the library copy after reopening', as
   const source = join(dataDir, 'Light theme.png');
   const pick = (file: string) =>
     app.evaluate(({ dialog }, filename) => {
-      dialog.showOpenDialog = async () => ({
-        canceled: !filename,
-        filePaths: filename ? [filename] : [],
-      });
+      dialog.showOpenDialog = () =>
+        Promise.resolve({
+          canceled: !filename,
+          filePaths: filename ? [filename] : [],
+        });
     }, file);
   const place = async () => {
     await editor.press('ControlOrMeta+k');
@@ -41,10 +42,12 @@ test('Place Image saves first and previews the library copy after reopening', as
   await expect
     .poll(() =>
       window.evaluate(async () => {
-        const api = window.electronAPI!;
+        const api = globalThis.window.electronAPI;
+        if (!api) throw new Error('Electron preload API unavailable');
         const note = (await api.getExplorer('default')).notes.find(
           (n) => n.title === 'Workspace comparison',
-        )!;
+        );
+        if (!note) return undefined;
         return (await api.openNote('default', note.id)).markdown;
       }),
     )

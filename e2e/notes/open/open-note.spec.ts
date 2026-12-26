@@ -1,6 +1,6 @@
 import { EditorPage } from '../../pages/editor-page';
-import { _electron as electron, type ElectronApplication } from '@playwright/test';
-import { expect, test } from '../../fixtures';
+import { type ElectronApplication } from '@playwright/test';
+import { expect, launchElectron, test } from '../../fixtures';
 import { expectNoAccessibilityViolations } from '../../utils/accessibility';
 
 async function openNoteMenu(app: ElectronApplication) {
@@ -8,7 +8,8 @@ async function openNoteMenu(app: ElectronApplication) {
     const item = Menu.getApplicationMenu()?.getMenuItemById('open-note');
     if (!item) return null;
     const window = BrowserWindow.getAllWindows()[0];
-    item.click(undefined, window, window?.webContents);
+    const click = item.click as (menuItem: typeof item, target: typeof window) => void;
+    click(item, window);
     return item.accelerator;
   });
   expect(accelerator).toBe('CommandOrControl+O');
@@ -108,26 +109,36 @@ for (const action of ['Cancel', 'Discard', 'Save'] as const) {
 }
 
 test('restores the last viewed note on launch', async ({ dataDir }) => {
-  const launch = () => electron.launch({ args: ['.', `--user-data-dir=${dataDir}`] });
-  let app = await launch();
+  async function expectGuide(app: ElectronApplication) {
+    const window = await app.firstWindow();
+    await expect(window.getByRole('heading', { name: 'How to use Feder', level: 2 })).toBeVisible();
+    await expect(new EditorPage(window).editor).toContainText('# How to use Feder');
+    await expect(
+      window.getByRole('region', { name: 'Markdown preview' }).getByRole('heading', {
+        name: 'How to use Feder',
+        exact: true,
+      }),
+    ).toBeVisible();
+  }
+
+  const first = await launchElectron(dataDir);
   try {
-    let window = await app.firstWindow();
+    const window = await first.firstWindow();
     await expect(new EditorPage(window).project).toHaveText('Default project');
-    await openNoteMenu(app);
+    await openNoteMenu(first);
     const dialog = window.getByRole('dialog', { name: 'Open note' });
     await dialog.getByRole('combobox').fill('How to use Feder');
     await dialog.getByRole('option', { name: /How to use Feder/ }).click();
-    await expect(window.getByRole('heading', { name: 'How to use Feder', level: 2 })).toBeVisible();
-    await app.close();
-
-    app = await launch();
-    window = await app.firstWindow();
-    await expect(window.getByRole('heading', { name: 'How to use Feder', level: 2 })).toBeVisible();
-    await expect(window.getByRole('textbox', { name: 'Markdown editor' })).toContainText(
-      '# How to use Feder',
-    );
+    await expectGuide(first);
   } finally {
-    await app.close();
+    await first.close();
+  }
+
+  const reopened = await launchElectron(dataDir);
+  try {
+    await expectGuide(reopened);
+  } finally {
+    await reopened.close();
   }
 });
 
@@ -163,9 +174,11 @@ test('keeps the active option visible across virtual pages in both themes', asyn
   test.slow(); // Seed 99 notes and navigate both virtual lists with real key presses.
   await expect(editorPage.project).toHaveText('Default project');
   const initialCount = await window.evaluate(async () => {
-    const initial = await window.electronAPI!.getExplorer('default');
+    const api = globalThis.window.electronAPI;
+    if (!api) throw new Error('Electron preload API unavailable');
+    const initial = await api.getExplorer('default');
     for (let i = 0; i < 99; i++)
-      await globalThis.window.electronAPI?.saveNote({
+      await api.saveNote({
         projectId: 'default',
         title: 'Long label '.repeat(8) + String(i),
         markdown: 'meeting',
@@ -234,8 +247,7 @@ test('keeps arrow selection while waiting for body matches', async ({
 test('renames from the heading and restores the title in Recent and search', async ({
   dataDir,
 }) => {
-  const launch = () => electron.launch({ args: ['.', `--user-data-dir=${dataDir}`] });
-  let app = await launch();
+  let app = await launchElectron(dataDir);
   try {
     let window = await app.firstWindow();
     const page = new EditorPage(window);
@@ -277,7 +289,7 @@ test('renames from the heading and restores the title in Recent and search', asy
     await expect(explorer.getByRole('button', { name: 'Revised title' })).toBeVisible();
     await app.close();
 
-    app = await launch();
+    app = await launchElectron(dataDir);
     window = await app.firstWindow();
     await expect(window.getByRole('heading', { name: 'Revised title', level: 2 })).toBeVisible();
     await expect(new EditorPage(window).editor).toContainText('Saved body');

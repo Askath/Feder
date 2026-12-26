@@ -170,6 +170,7 @@ describe('App', () => {
           lastNoteId: null,
         }),
         getExplorer,
+        libraryVersion: vi.fn().mockResolvedValue('1'),
         takeProjectMenu: vi.fn().mockResolvedValue(null),
         peekImport,
         onProjectMenuAvailable: () => unsubscribe,
@@ -195,6 +196,7 @@ describe('App', () => {
     try {
       await vi.waitFor(() => {
         expect(requestOpenNote).toBeTypeOf('function');
+        expect(getExplorer).toHaveBeenCalledOnce();
       });
       resolveExplorer({ notes: [], folders: [], sort: 'recent' });
       await vi.waitFor(() => {

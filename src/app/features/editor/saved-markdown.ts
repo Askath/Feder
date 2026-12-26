@@ -1,3 +1,4 @@
+import { prependedIdentity } from './identity-history';
 import { historyField, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { diff } from '@codemirror/merge';
 import {
@@ -102,5 +103,24 @@ export function applySavedMarkdown(view: EditorView, markdownText: string): void
         ? historyReset.reconfigure(reset)
         : StateEffect.appendConfig.of(historyReset.of(reset))
       : undefined,
+  });
+}
+
+export function applyLocalSave(view: EditorView, markdownText: string): void {
+  const before = view.state.doc.toString();
+  const after = view.state.toText(markdownText).toString();
+  // A local save can prepend the managed identity without changing the body.
+  // This insertion belongs before even a whole-document edit at offset zero.
+  // Keep the conservative overlap checks for remote and in-place changes.
+  if (!after.endsWith(before)) {
+    applySavedMarkdown(view, markdownText);
+    return;
+  }
+  if (after === before) return;
+  const prefix = after.slice(0, after.length - before.length);
+  view.dispatch({
+    changes: { from: 0, insert: prefix },
+    userEvent: 'saved',
+    annotations: [Transaction.addToHistory.of(false), prependedIdentity.of(prefix)],
   });
 }

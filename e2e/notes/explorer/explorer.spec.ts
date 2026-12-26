@@ -1,5 +1,5 @@
-import { _electron as electron, type Locator, type Page } from '@playwright/test';
-import { expect, test } from '../../fixtures';
+import { type Locator, type Page } from '@playwright/test';
+import { expect, launchElectron, test } from '../../fixtures';
 import { EditorPage } from '../../pages/editor-page';
 import { expectNoAccessibilityViolations } from '../../utils/accessibility';
 
@@ -192,8 +192,7 @@ test('creates nested folders and moves a dirty note by drag and context menu', a
 });
 
 test('remembers Name sort and nested folders after restarting', async ({ dataDir }) => {
-  const launch = () => electron.launch({ args: ['.', `--user-data-dir=${dataDir}`] });
-  let app = await launch();
+  let app = await launchElectron(dataDir);
   try {
     let window = await app.firstWindow();
     let explorer = await openExplorer(window);
@@ -216,7 +215,7 @@ test('remembers Name sort and nested folders after restarting', async ({ dataDir
     await expect(noteButtons().first()).toContainText('Alpha');
     await app.close();
 
-    app = await launch();
+    app = await launchElectron(dataDir);
     window = await app.firstWindow();
     explorer = await openExplorer(window);
     await expect(noteButtons().first()).toContainText('Alpha');

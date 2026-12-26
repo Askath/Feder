@@ -9,6 +9,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EditorPage } from './pages/editor-page';
 
+export function launchElectron(dataDir: string): Promise<ElectronApplication> {
+  return electron.launch({ args: ['.', `--user-data-dir=${dataDir}`] });
+}
+
 type ElectronFixtures = {
   dataDir: string;
   app: ElectronApplication;
@@ -26,7 +30,7 @@ export const test = base.extend<ElectronFixtures>({
     }
   },
   app: async ({ dataDir }, use) => {
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${dataDir}`] });
+    const app = await launchElectron(dataDir);
     try {
       await use(app);
     } finally {

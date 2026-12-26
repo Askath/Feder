@@ -70,6 +70,20 @@ function markdownBody(markdown) {
   return frontMatter ? markdown.slice(frontMatter[0].length).replace(/^\r?\n/, '') : markdown;
 }
 
+function explorerExcerpt(prefix) {
+  const body = markdownBody(prefix);
+  // A long header can outlast the 512-character SQL prefix. Omit the
+  // excerpt rather than displaying metadata or fetching the entire note.
+  if (body === prefix && /^\uFEFF?---[ \t]*(?:\r?\n|$)/.test(prefix)) return '';
+  return body
+    .replace(/^# .+?(?:\r?\n|$)/, '')
+    .replace(/!?\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/[*#_`>]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 144);
+}
+
 function isMarkdown(filename) {
   return ['.md', '.markdown'].includes(extname(filename).toLowerCase());
 }
@@ -233,14 +247,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       .map((row) => ({
         ...decodeTags(row),
         isTemplate: Boolean(row.isTemplate),
-        excerpt: row.excerpt
-          .replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '')
-          .replace(/^# .+?(?:\r?\n|$)/, '')
-          .replace(/!?\[([^\]]*)\]\([^)]+\)/g, '$1')
-          .replace(/[*#_`>]+/g, '')
-          .replace(/\s+/g, ' ')
-          .trim()
-          .slice(0, 144),
+        excerpt: explorerExcerpt(row.excerpt),
       }));
   }
 
@@ -841,6 +848,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       setSetting(`last-note:${projectId}`, note.id);
       return note;
     },
+    /** @param {import('../../shared/save-note').SaveNote} request */
     saveNote(request) {
       return transaction(() => saveNote(request));
     },

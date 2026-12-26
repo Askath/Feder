@@ -1,5 +1,5 @@
-import { _electron as electron, type ElectronApplication } from '@playwright/test';
-import { expect, test } from '../../fixtures';
+import { type ElectronApplication } from '@playwright/test';
+import { expect, launchElectron, test } from '../../fixtures';
 import { EditorPage } from '../../pages/editor-page';
 import { expectNoAccessibilityViolations } from '../../utils/accessibility';
 
@@ -65,8 +65,7 @@ test('creates and opens a project after saving the current draft', async ({
 test('preserves the current project on cancel and restores the last opened project on restart', async ({
   dataDir,
 }) => {
-  const launch = () => electron.launch({ args: ['.', `--user-data-dir=${dataDir}`] });
-  let app = await launch();
+  let app = await launchElectron(dataDir);
   let closedByWindow = false;
   try {
     let window = await app.firstWindow();
@@ -88,7 +87,7 @@ test('preserves the current project on cancel and restores the last opened proje
     await expect(editorPage.editor).toContainText('Unfinished');
     await app.close();
 
-    app = await launch();
+    app = await launchElectron(dataDir);
     window = await app.firstWindow();
     await expect(new EditorPage(window).project).toHaveText('Research');
     await clickProjectMenu(app, 'open-project');

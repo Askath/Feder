@@ -6,26 +6,21 @@ const { openLibrary, isMarkdown, readMarkdown } = require('../storage/notes.cjs'
 const { validateImage, MAX_IMAGE_BYTES } = require('../storage/image-validation.cjs');
 const { readBoundedFile } = require('../storage/bounded-file.cjs');
 const { peekImport, takeImport } = require('./markdown-import');
+const { DialogRuns } = require('./dialog-runs');
+const { LibrarySession } = require('./library-session');
 
-const activeDialogs = new WeakMap();
+const dialogs = new DialogRuns();
 const pendingProjectMenus = new WeakMap();
-let library;
-let libraryDirectory;
+const session = new LibrarySession((directory) =>
+  openLibrary(directory, { backgroundSearch: true }),
+);
 
 function getLibrary() {
-  const directory = app.getPath('userData');
-  if (directory !== libraryDirectory) {
-    library?.close();
-    library = undefined;
-    libraryDirectory = undefined;
-    library = openLibrary(directory, { backgroundSearch: true });
-    libraryDirectory = directory;
-  }
-  return library;
+  return session.get(app.getPath('userData'));
 }
 
 function closeLibrary() {
-  library?.close();
+  session.close();
 }
 
 function resetLibrary() {
@@ -50,16 +45,7 @@ function handle(channel, operation) {
           event.senderFrame?.send('ai-preview', request.streamId, text);
       };
       if (channel === 'ai-complete') return operation(request, preview);
-      const sender = event.sender;
-      activeDialogs.get(sender)?.abort();
-      const controller = new AbortController();
-      activeDialogs.set(sender, controller);
-      const cancel = () => controller.abort();
-      sender.once('destroyed', cancel);
-      return operation(request, preview, controller.signal).finally(() => {
-        sender.removeListener('destroyed', cancel);
-        if (activeDialogs.get(sender) === controller) activeDialogs.delete(sender);
-      });
+      return dialogs.run(event.sender, (signal) => operation(request, preview, signal));
     }
     return operation(...args);
   });
@@ -79,7 +65,7 @@ function queueProjectMenu(window, command) {
 function registerNoteHandlers() {
   require('./ai').registerAI(handle, getLibrary);
   ipcMain.on('ai-cancel', (event) => {
-    if (event.senderFrame === event.sender.mainFrame) activeDialogs.get(event.sender)?.abort();
+    if (event.senderFrame === event.sender.mainFrame) dialogs.cancel(event.sender);
   });
   ipcMain.handle('take-project-menu', (event) => {
     const window = senderWindow(event);

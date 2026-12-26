@@ -59,6 +59,22 @@ test('retries migration without duplicates after a source read fails', (t) => {
   library.close();
 });
 
+test('keeps managed front matter out of bounded explorer excerpts', (t) => {
+  const library = openLibrary(directory(t));
+  t.after(() => library.close());
+  const { id } = library.createProject('Excerpts');
+  library.importNote(id, 'BOM', '\uFEFF# Heading\r\n**Visible** body');
+  library.importNote(id, 'Padded', '--- \r\ntags: [work]\r\n---\t\r\n\r\n# Heading\r\nBody');
+  library.importNote(id, 'Long', '---\ndescription: ' + 'x'.repeat(600) + '\n---\nBody');
+
+  const { notes } = library.getExplorer(id);
+  assert.deepEqual(Object.fromEntries(notes.map(({ title, excerpt }) => [title, excerpt])), {
+    BOM: 'Visible body',
+    Padded: 'Body',
+    Long: '',
+  });
+});
+
 test('scopes notes to projects and updates revisions and FTS together', (t) => {
   const root = directory(t);
   const library = openLibrary(root);

@@ -1,5 +1,5 @@
 import { isolateHistory, redo, undo, undoDepth } from '@codemirror/commands';
-import { applySavedMarkdown } from './saved-markdown';
+import { applyLocalSave, applySavedMarkdown } from './saved-markdown';
 import { TestBed } from '@angular/core/testing';
 import { EditorView, keymap } from '@codemirror/view';
 import type { WritableSignal } from '@angular/core';
@@ -192,5 +192,37 @@ it('detects an overlapping older undo event behind a disjoint edit', () => {
   component.applySavedMarkdown('prefix line remote end', applySavedMarkdown);
   expect(undo(view)).toBe(false);
   expect(component.markdown).toBe('prefix line remote end');
+  fixture.destroy();
+});
+
+it('keeps template undo and redo after a local save prepends the note identity', () => {
+  const fixture = TestBed.createComponent(Editor);
+  fixture.detectChanges();
+  const component = fixture.componentInstance;
+  const host = fixture.nativeElement as HTMLElement;
+  const element = host.querySelector<HTMLElement>('.cm-editor');
+  if (!element) throw Error('Editor element not found');
+  const view = EditorView.findFromDOM(element);
+  if (!view) throw Error('Editor not found');
+  const prefix = '---\nproject_id: p35b937ddea13\nnote_id: n1099ed7b92e8\n---\n';
+  component.load(prefix + 'Original');
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: '/template' },
+    annotations: isolateHistory.of('full'),
+    userEvent: 'input.type',
+  });
+  view.dispatch({ changes: { from: 0, to: 9, insert: '# Discuss' }, userEvent: 'input.insert' });
+  const edited = vi.fn();
+  component.edited.subscribe(edited);
+  component.applySavedMarkdown(prefix + '# Discuss', applyLocalSave);
+  expect(edited).not.toHaveBeenCalled();
+  expect(undo(view)).toBe(true);
+  expect(component.markdown).toBe(prefix + '/template');
+  expect(undo(view)).toBe(true);
+  expect(component.markdown).toBe(prefix + 'Original');
+  expect(redo(view)).toBe(true);
+  expect(component.markdown).toBe(prefix + '/template');
+  expect(redo(view)).toBe(true);
+  expect(component.markdown).toBe(prefix + '# Discuss');
   fixture.destroy();
 });

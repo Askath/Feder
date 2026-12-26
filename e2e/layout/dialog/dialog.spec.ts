@@ -1,11 +1,7 @@
 import { expect, test } from '../../fixtures';
 import { expectNoAccessibilityViolations } from '../../utils/accessibility';
 
-for (const [name, tabs] of [
-  ['Settings', 6],
-  ['Open note', 2],
-  ['Save note', 2],
-] as const) {
+for (const name of ['Settings', 'Open note', 'Save note'] as const) {
   test(`${name} resizes and keeps actions reachable by keyboard`, async ({
     editorPage,
     window,
@@ -23,8 +19,13 @@ for (const [name, tabs] of [
 
     const dialog = window.getByRole('dialog', { name });
     await expect(dialog).toBeVisible();
+    async function bounds() {
+      const box = await dialog.boundingBox();
+      if (!box) throw new Error(`${name} dialog is no longer visible`);
+      return box;
+    }
     async function dragCorner(distance: number) {
-      const box = (await dialog.boundingBox())!;
+      const box = await bounds();
       const x = box.x + box.width - 5;
       const y = box.y + box.height - 5;
       await window.mouse.move(x, y);
@@ -32,13 +33,13 @@ for (const [name, tabs] of [
       await window.mouse.move(x + distance, y + distance);
       await window.mouse.up();
     }
-    const original = (await dialog.boundingBox())!;
+    const original = await bounds();
     await dragCorner(35);
-    const larger = (await dialog.boundingBox())!;
+    const larger = await bounds();
     expect(larger.width).toBeGreaterThan(original.width);
     expect(larger.height).toBeGreaterThan(original.height);
     await dragCorner(-300);
-    const smaller = (await dialog.boundingBox())!;
+    const smaller = await bounds();
     expect(smaller.width).toBeLessThan(larger.width);
     expect(smaller.height).toBeLessThan(larger.height);
     expect(
@@ -47,9 +48,13 @@ for (const [name, tabs] of [
       ),
     ).toBe(true);
     const cancel = dialog.getByRole('button', { name: 'Cancel' });
-    for (let i = 0; i < tabs; i++) {
+    // Focus can start on the resize surface or a control. Allow a full pass
+    // through the dialog, including Chromium's focusable scroll containers.
+    const limit = await dialog.locator('*').count();
+    for (let i = 0; i < limit; i++) {
       await window.keyboard.press('Tab');
       await expect(dialog.locator(':focus')).toHaveCount(1);
+      if (await cancel.evaluate((button) => button.matches(':focus'))) break;
     }
     await expect(cancel).toBeFocused();
     await expect(cancel).toBeInViewport();

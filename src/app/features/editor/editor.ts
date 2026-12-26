@@ -1,3 +1,4 @@
+import { dispatchWithIdentity, savedIdentity } from './identity-history';
 import { inlineCompletion } from './inline-completion';
 import { AISettings } from '../ai/ai-settings';
 import { ELECTRON_API } from '../../electron-api';
@@ -133,6 +134,7 @@ export class Editor implements AfterViewInit, OnDestroy {
 
   ngAfterViewInit(): void {
     this.editor = new EditorView({
+      dispatchTransactions: dispatchWithIdentity,
       parent: this.editorHost().nativeElement,
       state: this.createEditorState(),
     });
@@ -361,6 +363,7 @@ export class Editor implements AfterViewInit, OnDestroy {
         }),
         selectionTools,
         basicSetup,
+        savedIdentity,
         markdown(),
         slashCommands((from, to) => {
           this.templateRequested.emit({ from, to });
