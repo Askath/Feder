@@ -919,7 +919,7 @@ export class App implements AfterViewInit {
     } catch (error) {
       this.deferredSave.cancel();
       const message = error instanceof Error ? error.message : '';
-      const createdId = message.match(/CREATION_CHANGED: ([a-f0-9-]{36})$/)?.[1];
+      const createdId = /CREATION_CHANGED: ([a-f0-9-]{36})$/.exec(message)?.[1];
       if (createdId || message.includes('Note revision conflict')) {
         if (!this.lifetime.destroyed) this.conflict.set({ createdId });
         return;
