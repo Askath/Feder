@@ -74,3 +74,39 @@ test('a cloud AI request uses one cancellable excerpt batch for the active proje
     /Project changed/,
   );
 });
+
+test('late saves, opens and catalog reads cannot undo a newer selection', async (t) => {
+  const held = Promise.withResolvers();
+  let block = false;
+  t.mock.method(global, 'fetch', async (_, init) => {
+    const { method, args } = JSON.parse(init.body);
+    const stale = block;
+    if (stale) await held.promise;
+    if (method === 'getProjects')
+      return Response.json({
+        result: { projects: stale ? projects.slice(0, 1) : projects, lastProjectId: 'p1' },
+      });
+    const result =
+      method === 'saveNote'
+        ? { projectId: args[0].projectId, id: 'new' }
+        : { projectId: args[0], id: args[1] };
+    return Response.json({ result });
+  });
+  const a = httpLibrary(url, 'a');
+  await a.openNote('p1', 'first');
+  block = true;
+  const late = [
+    a.openNote('p1', 'old'),
+    a.getProjects(),
+    a.saveNote({ projectId: 'p1', title: 'Saved', markdown: 'body' }),
+  ];
+  block = false;
+  await a.openNote('p2', 'second');
+  held.resolve();
+  await Promise.all(late);
+  await a.saveNote({ projectId: 'p1', noteId: 'old', expectedRevision: 1, markdown: 'edited' });
+  assert.equal((await a.getProjects()).lastProjectId, 'p2');
+  assert.equal((await a.getProjects()).lastNoteId, 'second');
+  await a.openProject('p1');
+  assert.equal((await a.getProjects()).lastNoteId, 'first');
+});

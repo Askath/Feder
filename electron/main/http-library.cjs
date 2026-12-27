@@ -65,12 +65,13 @@ function httpLibrary(url, token, directory = undefined) {
           method,
           async (...args) => {
             if (method === 'addImage') args[2] = Buffer.from(args[2]).toString('base64');
+            const generation = profile.start(method);
             const result = creates(method, args)
               ? await pending(method, args, (id) => send(method, args, undefined, id))
               : await send(method, args);
             if (method === 'readImage' && result)
               result.bytes = Buffer.from(result.bytes, 'base64');
-            return profile.apply(method, args, result);
+            return profile.apply(method, args, result, generation);
           },
         ]),
       )
