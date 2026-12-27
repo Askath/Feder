@@ -273,7 +273,11 @@ test('project context batches searches and reads while honoring grants and budge
     await remote.saveNote({ projectId, title: 'Unrelated ' + i, markdown: 'tiny' });
   const long = '漢'.repeat(800);
   const first = await remote.saveNote({ projectId, title: 'Cobalt', markdown: 'ribbon' });
-  await remote.saveNote({ projectId, title: 'Second', markdown: 'café '.repeat(300) + long });
+  await remote.saveNote({
+    projectId,
+    title: 'Second',
+    markdown: 'café '.repeat(300) + long + ' end'.repeat(220),
+  });
   await remote.restricted.openProject(projectId);
   const terms = ['cafe', 'cobalt', 'rib', long, ...Array.from({ length: 8 }, (_, i) => 'x' + i)];
   const queries = [];
@@ -299,7 +303,7 @@ test('project context batches searches and reads while honoring grants and budge
   assert.equal(complete.length, 1);
   assert.equal(complete[0].title, 'Second');
   assert.equal(complete[0].text.length, 800);
-  assert.ok(complete[0].text.includes('漢'));
+  assert.equal(complete[0].text, long);
   // Bypass the desktop's active-project check and exercise the server grant directly.
   const forbidden = await fetch(remote.url + '/library', {
     method: 'POST',
@@ -344,6 +348,102 @@ test('project context disconnect cancels a blocked PostgreSQL read', async (t) =
     blocker.release();
   }
   assert.deepEqual((await remote.getExplorer('default')).notes, []);
+});
+
+test('creation retries survive grant changes and check current access before every replay', async (t) => {
+  const pool = await database(t);
+  const owner = randomUUID();
+  const token = randomUUID();
+  const otherToken = randomUUID();
+  const serve = async (projects) => {
+    const server = await createBackend(pool, owner, undefined, {
+      [token]: projects,
+      [otherToken]: ['default'],
+    });
+    t.after(() => server.close());
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    return 'http://127.0.0.1:' + server.address().port;
+  };
+  const initial = await serve(['default', 'other']);
+  const reordered = await serve(['other', 'default']);
+  const revoked = await serve(['other']);
+  const restored = await serve(['default']);
+  const client = httpLibrary(initial, token);
+  const request = global.fetch;
+  let target = initial;
+  const originals = [];
+  // Model a server restart at a stable public URL and lose the first replies.
+  t.mock.method(global, 'fetch', async (_, init) => {
+    const reply = await request(target + '/library', init);
+    if (target === initial) {
+      assert.equal(reply.status, 200);
+      originals.push({ init, result: (await reply.json()).result });
+      throw Error('Reply lost');
+    }
+    return reply;
+  });
+  const note = () => client.saveNote({ projectId: 'default', title: 'Private', markdown: 'Text' });
+  await assert.rejects(note(), /Reply lost/);
+  const folder = () => client.createFolder('default', 'Work', null);
+  const image = require('pngjs').PNG.sync.write({
+    width: 1,
+    height: 1,
+    data: Buffer.from([1, 2, 3, 255]),
+  });
+  const attach = () => client.addImage('default', originals[0].result.id, image, 'image/png');
+  await assert.rejects(folder(), /Reply lost/);
+  await assert.rejects(attach(), /Reply lost/);
+  target = reordered;
+  assert.equal((await note()).id, originals[0].result.id);
+  target = revoked;
+  for (const { init } of originals) {
+    for (const [origin, secret] of [
+      [revoked, token],
+      [restored, otherToken],
+    ]) {
+      const denied = await request(origin + '/library', {
+        ...init,
+        headers: { ...init.headers, authorization: 'Bearer ' + secret },
+      });
+      assert.equal(denied.status, 403);
+      assert.equal(await denied.text(), '');
+    }
+  }
+  await assert.rejects(folder(), /Request rejected/);
+  await assert.rejects(attach(), /Request rejected/);
+  target = restored;
+  assert.equal((await folder()).id, originals[1].result.id);
+  assert.equal(await attach(), originals[2].result);
+  assert.equal((await pool.query('SELECT id FROM creation_receipts')).rowCount, 3);
+});
+
+test('legacy creation receipts replay only after the original grant is verified', async (t) => {
+  const { pool, url, scoped } = await setup(t);
+  const operationId = randomUUID();
+  const args = ['default', 'Work', null];
+  const method = 'createFolder';
+  const id = randomUUID();
+  const legacy = require('node:crypto')
+    .createHash('sha256')
+    .update(JSON.stringify([scoped, ['default'], method]))
+    .update(JSON.stringify(args))
+    .digest('hex');
+  await pool.query('INSERT INTO creation_receipts VALUES ($1,$2,$3)', [operationId, legacy, id]);
+  const replay = (params) =>
+    fetch(url + '/library', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + scoped },
+      body: JSON.stringify({ operationId, method, args: params }),
+    });
+  assert.equal((await replay(['default', 'Different', null])).status, 403);
+  const response = await replay(args);
+  assert.equal((await response.json()).result.id, id);
+  assert.equal((await replay(args)).status, 200);
+  assert.notEqual(
+    (await pool.query('SELECT fingerprint FROM creation_receipts')).rows[0].fingerprint,
+    legacy,
+  );
 });
 
 test('retries after lost replies keep one note and one set of copied images', async (t) => {
@@ -451,4 +551,23 @@ test('retry identifies a committed draft edited elsewhere and retires its receip
   assert.equal((await remote.getExplorer('default')).notes.length, 1);
   assert.match((await remote.openNote('default', first.id)).markdown, /Thursday/);
   assert.notEqual((await remote.saveNote(create)).id, first.id);
+});
+
+test('the last partial AI excerpt retains the matching passage', async (t) => {
+  const remote = await setup(t);
+  const projectId = 'default';
+  await remote.openProject(projectId);
+  for (let i = 0; i < 4; i++) {
+    await remote.saveNote({
+      projectId,
+      title: 'Entry ' + i,
+      markdown: 'before '.repeat(200) + 'cobalt ' + 'after '.repeat(250),
+    });
+  }
+  const results = await remote.projectExcerpts(projectId, ['cobalt'], { local: true });
+  assert.deepEqual(
+    results.map(({ text }) => text.length),
+    [1200, 1200, 1200, 400],
+  );
+  assert.ok(results.every(({ text }) => text.includes('cobalt')));
 });
