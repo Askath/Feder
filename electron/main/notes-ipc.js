@@ -1,4 +1,5 @@
 // @ts-check
+const { translate: t } = require('./language');
 const { registerHandlers, notify } = require('./ipc-router');
 const { createAI } = require('./ai');
 const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
@@ -9,6 +10,7 @@ const { validateImage, MAX_IMAGE_BYTES } = require('../storage/image-validation.
 const { readSelectedFile, readMarkdownFile, isMarkdown } = require('../storage/bounded-file.cjs');
 const { peekImport, takeImport, pickMarkdown } = require('./markdown-import');
 const { DialogRuns } = require('./dialog-runs');
+const { LibraryConnection } = require('./library-connection.cjs');
 const { LibrarySession } = require('./library-session');
 
 const dialogs = new DialogRuns();
@@ -18,7 +20,16 @@ const session = new LibrarySession((directory) =>
   openLibrary(directory, { backgroundSearch: true }),
 );
 
+const connection = new LibraryConnection(
+  path.join(app.getPath('userData'), 'library-connection.json'),
+  require('electron').safeStorage,
+  process.env,
+);
 function getLibrary() {
+  return connection.current() ?? localLibrary();
+}
+
+function localLibrary() {
   return session.get(app.getPath('userData'));
 }
 
@@ -27,7 +38,8 @@ function closeLibrary() {
 }
 
 function resetLibrary() {
-  getLibrary().resetLibrary();
+  if (connection.remote) throw Error('Local libraries only');
+  localLibrary().resetLibrary();
 }
 
 /** @param {boolean} enabled */
@@ -54,6 +66,7 @@ function previewFor(event, streamId) {
 }
 
 function registerNoteHandlers() {
+  connection.announce();
   const ai = createAI(getLibrary);
   registerHandlers(
     ipcMain,
@@ -68,55 +81,75 @@ function registerNoteHandlers() {
           ai.run(request, previewFor(event, request.streamId), signal),
         ),
       'pick-markdown': () => pickMarkdown(),
+      'get-library-connection': () => connection.status(),
+      'switch-library': async ({ window }, choice) => {
+        if (!choice.remote) localLibrary().getProjects();
+        await connection.select(choice);
+        window.webContents.reload();
+      },
       'maintain-library': async ({ window }, action) => {
-        const library = getLibrary();
+        if (connection.remote) throw Error('Local libraries only');
+        const library = localLibrary();
         if (action === 'remove') {
           const { response } = await dialog.showMessageBox(window, {
             type: 'warning',
-            message: 'Remove default notes and templates?',
-            detail:
+            message: t('Remove default notes and templates?'),
+            detail: t(
               'Only unchanged starter notes and templates in the project root will be removed. Feder will reload.',
-            buttons: ['Cancel', 'Remove'],
+            ),
+            buttons: [t('Cancel'), t('Remove')],
             defaultId: 0,
             cancelId: 0,
           });
           if (response !== 1) return false;
           library.removeDefaults();
+          window.webContents.reload();
           return true;
         }
         const exporting = action === 'export';
         const { canceled, filePaths } = await dialog.showOpenDialog(window, {
-          title: exporting ? 'Choose backup destination' : 'Select a Feder backup folder',
+          title: exporting ? t('Choose backup destination') : t('Select a Feder backup folder'),
           properties: ['openDirectory', 'createDirectory'],
         });
         if (canceled || !filePaths[0]) return false;
         if (exporting) {
           const folder = await library.exportLibrary(filePaths[0]);
           await dialog.showMessageBox(window, {
-            message: 'Library exported',
+            message: t('Library exported'),
             detail: path.basename(folder),
           });
           return false;
         }
         const { response } = await dialog.showMessageBox(window, {
           type: 'warning',
-          message: 'Replace all projects from this backup?',
-          detail:
+          message: t('Replace all projects from this backup?'),
+          detail: t(
             'Only restore trusted Feder backups. A safety copy of your current library will be saved in the database folder. Feder will reload.',
-          buttons: ['Cancel', 'Restore'],
+          ),
+          buttons: [t('Cancel'), t('Restore')],
           defaultId: 0,
           cancelId: 0,
         });
         if (response !== 1) return false;
-        const version = library.libraryVersion();
-        await library.exportLibrary(app.getPath('userData'));
-        if (library.libraryVersion() !== version) throw Error('Library changed');
-        library.restoreLibrary(filePaths[0]);
-        return true;
+        const restored = await library.restoreLibrary(filePaths[0], async () => {
+          const answer = await dialog.showMessageBox(window, {
+            type: 'warning',
+            message: t('Restore with an incomplete safety copy?'),
+            detail: t(
+              'Some current attachments are missing. The safety copy contains the database, available attachments and missing-attachments.json. It cannot fully undo this restore.',
+            ),
+            buttons: [t('Cancel'), t('Restore anyway')],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          return answer.response === 1;
+        });
+        if (restored) window.webContents.reload();
+        return restored;
       },
       'export-user-css': async ({ window: parent }, css) => {
         const { canceled, filePath } = await dialog.showSaveDialog(parent, {
-          title: 'Save custom CSS',
+          title: t('Save custom CSS'),
           defaultPath: 'user.css',
           filters: [{ name: 'CSS stylesheet', extensions: ['css'] }],
         });
@@ -135,7 +168,7 @@ function registerNoteHandlers() {
         const menu = Menu.buildFromTemplate([
           {
             id: 'context-move-note',
-            label: 'Move Note…',
+            label: t('Move Note…'),
             click: () => {
               if (!window.isDestroyed()) notify(window.webContents, 'move-note-requested', noteId);
             },
@@ -146,10 +179,14 @@ function registerNoteHandlers() {
 
       'create-project': (_, name) => getLibrary().createProject(name),
       'open-project': (_, projectId) => getLibrary().openProject(projectId),
-      'get-editor-preferences': () => getLibrary().getEditorPreferences(),
+      'set-language': (_, language) => require('./language').setLanguage(language),
+      'get-editor-preferences': () => localLibrary().getEditorPreferences(),
       'save-editor-preferences': (_, preferences) =>
-        getLibrary().saveEditorPreferences(preferences),
-      'get-projects': () => getLibrary().getProjects(),
+        localLibrary().saveEditorPreferences(preferences),
+      'get-projects': async () => ({
+        ...(await getLibrary().getProjects()),
+        remote: connection.remote,
+      }),
       'get-explorer': (_, projectId) => getLibrary().getExplorer(projectId),
       'list-templates': () => getLibrary().listTemplates(),
       'read-template': (_, id) => getLibrary().readTemplate(id),
@@ -169,9 +206,9 @@ function registerNoteHandlers() {
       'open-note': (_, projectId, id) => getLibrary().openNote(projectId, id),
       'place-image': async ({ window }, projectId, noteId) => {
         const library = getLibrary();
-        library.readNote(projectId, noteId);
+        if (!(await library.readNote(projectId, noteId))) throw Error('Note not found');
         const { canceled, filePaths } = await dialog.showOpenDialog(window, {
-          title: 'Place Image',
+          title: t('Place Image'),
           properties: ['openFile'],
           filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }],
         });
@@ -193,7 +230,7 @@ function registerNoteHandlers() {
         if (Buffer.byteLength(markdown) > 5 * 1024 * 1024)
           throw new Error('Markdown file too large');
         const result = await dialog.showSaveDialog(window, {
-          title: 'Save Markdown to disk',
+          title: t('Save Markdown to disk'),
           defaultPath: 'Untitled.md',
           filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }],
         });

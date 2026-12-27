@@ -1,4 +1,7 @@
+import { LibrarySettings } from './library-settings';
+import type { LibraryChoice } from '../../../../notes.types';
 import { NoteSession } from '../../../notes/note-session';
+import { translate, applyLanguage, interfaceLanguage } from '../../../../language';
 import { AISettings } from '../../../ai/ai-settings';
 import { cssExample, compileStyles, fetchGitHubCSS, UserStyles } from '../../user-styles';
 import { ELECTRON_API } from '../../../../electron-api';
@@ -12,12 +15,21 @@ import {
   EditorSettings,
 } from '../../../editor/editor-preferences';
 
+type SettingsPage = 'font' | 'theme' | 'css' | 'library' | 'keys' | 'ai';
+
 @Component({
   selector: 'app-settings-dialog',
-  imports: [Dialog],
+  imports: [Dialog, LibrarySettings],
   templateUrl: './settings-dialog.html',
 })
 export class SettingsDialog {
+  protected readonly choice = signal<LibraryChoice | undefined>(undefined);
+  protected readonly switching = signal(false);
+  protected readonly t = translate;
+  protected readonly uiLanguage = signal(interfaceLanguage());
+  protected chooseLanguage(value: string) {
+    if (value === 'system' || value === 'de' || value === 'en') this.uiLanguage.set(value);
+  }
   readonly saved = output<EditorPreferences>();
   readonly dismissed = output();
 
@@ -26,7 +38,7 @@ export class SettingsDialog {
   protected readonly themes = themes;
   protected readonly fonts = signal<string[]>([]);
   protected readonly fontError = signal(false);
-  protected readonly page = signal<'font' | 'theme' | 'css' | 'library' | 'keys' | 'ai'>('font');
+  protected readonly page = signal<SettingsPage>('font');
   protected readonly styles = inject(UserStyles);
   private readonly api = inject(ELECTRON_API);
   protected readonly draft = signal('');
@@ -111,7 +123,7 @@ export class SettingsDialog {
     this.working.set(true);
     this.error.set('');
     try {
-      if (await this.api.maintainLibrary(action)) window.location.reload();
+      await this.api.maintainLibrary(action);
     } catch {
       this.error.set(
         'Library operation failed. Check folder permissions, available space and backup contents.',
@@ -123,7 +135,7 @@ export class SettingsDialog {
 
   protected readonly savingAI = signal(false);
   protected readonly saving = computed(
-    () => this.settings.saving() || this.savingAI() || this.working(),
+    () => this.settings.saving() || this.savingAI() || this.working() || this.switching(),
   );
   protected readonly provider = signal('off');
   protected readonly ai = inject(AISettings);
@@ -162,8 +174,15 @@ export class SettingsDialog {
     }
   }
 
+  protected selectPage(page: SettingsPage): void {
+    // Leaving Library destroys the fields, including on CSS or AI validation errors.
+    // Never submit credentials that are no longer visible to the user.
+    if (page !== 'library') this.choice.set(undefined);
+    this.page.set(page);
+  }
+
   protected async showAI() {
-    this.page.set('ai');
+    this.selectPage('ai');
     if (this.loadedAI || this.loadingAI()) return;
     this.loadingAI.set(true);
     const ready = await this.ai.ready;
@@ -193,7 +212,8 @@ export class SettingsDialog {
   show(preferences: EditorPreferences): void {
     this.draft.set(this.styles.text());
     this.enabled.set(this.styles.enabled());
-    this.page.set('font');
+    this.uiLanguage.set(interfaceLanguage());
+    this.selectPage('font');
     this.loadedAI = false;
     this.key.set('');
     this.provider.set(this.savedProvider());
@@ -223,6 +243,7 @@ export class SettingsDialog {
   }
 
   protected cancel(): void {
+    this.selectPage('font');
     this.key.set('');
     this.importing()?.abort();
     this.importing.set(null);
@@ -233,6 +254,12 @@ export class SettingsDialog {
   protected async save(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (this.saving() || this.importing() || !this.validSize()) return;
+    const choice = this.page() === 'library' ? this.choice() : undefined;
+    if (choice && this.session.dirty()) {
+      this.error.set('Save changes before managing the library.');
+      return;
+    }
+    this.switching.set(!!choice);
     const preferences: EditorPreferences = {
       fontFamily: this.fontFamily() ? `local:${this.fontFamily()}` : 'default',
       fontSize: Number(this.fontSize()),
@@ -245,7 +272,7 @@ export class SettingsDialog {
         try {
           compileStyles(this.draft());
         } catch (error) {
-          this.page.set('css');
+          this.selectPage('css');
           this.error.set(error instanceof Error ? error.message : 'Invalid CSS.');
           return;
         }
@@ -261,12 +288,12 @@ export class SettingsDialog {
           this.aiEnabled() !== saved.enabled)
       ) {
         if (this.engine() === 'api' && !this.usesKey()) {
-          this.page.set('ai');
+          this.selectPage('ai');
           this.error.set('Select an API provider for inline completion.');
           return;
         }
         if (this.usesKey() && !this.hasKey() && !this.key().trim()) {
-          this.page.set('ai');
+          this.selectPage('ai');
           this.error.set('Enter an API key for this provider.');
           return;
         }
@@ -285,20 +312,44 @@ export class SettingsDialog {
           );
           this.key.set('');
         } catch {
-          this.page.set('ai');
+          this.selectPage('ai');
           this.error.set('Could not save AI settings. Check your system keyring.');
           return;
         } finally {
           this.savingAI.set(false);
         }
       }
-      await this.settings.save(preferences);
+      const current = this.settings.current();
+      if (
+        !choice ||
+        fontName(current.fontFamily) !== this.fontFamily() ||
+        current.fontSize !== preferences.fontSize ||
+        (current.theme ?? 'dark') !== preferences.theme ||
+        !!current.vim !== !!preferences.vim
+      )
+        await this.settings.save(preferences);
+      await applyLanguage(this.uiLanguage());
       if (this.draft() !== this.styles.text() || this.enabled() !== this.styles.enabled())
         this.styles.save(this.draft(), this.enabled());
+      if (choice) {
+        try {
+          if (!this.api?.switchLibrary) throw Error('Unavailable');
+          await this.api.switchLibrary(choice);
+        } catch {
+          this.error.set(
+            choice.remote
+              ? 'Could not connect. Check the Feder server URL and access token.'
+              : 'Could not open the local library.',
+          );
+        }
+        return;
+      }
       this.dialog().close();
       this.saved.emit(preferences);
     } catch {
       this.error.set('Could not save settings. Try again.');
+    } finally {
+      this.switching.set(false);
     }
   }
 }

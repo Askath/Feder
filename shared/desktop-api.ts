@@ -61,6 +61,7 @@ export interface TemplateSummary extends NoteSummary {
 export interface NoteLibrary {
   getProjects: () => Promise<{
     projects: Project[];
+    remote?: boolean;
     lastProjectId: string;
     lastNoteId: string | null;
   }>;
@@ -121,6 +122,14 @@ export interface ProjectExchange {
   answer: string;
 }
 
+export type LibraryChoice = { remote: false } | { remote: true; url: string; token: string };
+export interface LibraryConnectionInfo {
+  remote: boolean;
+  url: string;
+  hasToken: boolean;
+  secure: boolean;
+}
+
 export interface DesktopAPI extends NoteLibrary {
   readonly isMac: boolean;
   onAIAction?: (callback: (action: 'ask' | 'write') => void) => () => void;
@@ -137,9 +146,12 @@ export interface DesktopAPI extends NoteLibrary {
       | { mode: 'write'; text: string; prompt: string },
     preview?: (text: string) => void,
   ) => Promise<string | { error: string }>;
+  getLibraryConnection?: () => Promise<LibraryConnectionInfo>;
+  switchLibrary?: (choice: LibraryChoice) => Promise<void>;
   maintainLibrary?: (action: 'export' | 'restore' | 'remove') => Promise<boolean>;
   exportUserCSS?: (css: string) => Promise<void>;
   onDisableUserStyles?: (callback: () => void) => () => void;
+  setLanguage?: (language: 'en' | 'de') => Promise<void>;
   getEditorPreferences: () => Promise<EditorPreferences>;
   saveEditorPreferences: (preferences: EditorPreferences) => Promise<void>;
   takeProjectMenu: () => Promise<ProjectCommand | null>;
