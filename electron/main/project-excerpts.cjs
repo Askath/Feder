@@ -7,6 +7,17 @@ function excerptLimits({ completion, local }) {
   };
 }
 
+// A shortened final excerpt needs its own window around the matching term.
+function clipExcerpt(markdown, terms, size) {
+  if (markdown.length <= size) return markdown;
+  const lower = markdown.toLowerCase();
+  const hit = terms.toSorted((a, b) => b.length - a.length).find((term) => lower.includes(term));
+  const start = hit
+    ? Math.max(0, Math.min(lower.indexOf(hit) - Math.floor(size / 3), markdown.length - size))
+    : 0;
+  return markdown.slice(start, start + size);
+}
+
 // Shared by SQLite and the PostgreSQL endpoint. Only the search terms and
 // selection bounds need to travel to the note service.
 async function excerpts(library, projectId, terms, { completion, local, signal }) {
@@ -37,12 +48,7 @@ async function excerpts(library, projectId, terms, { completion, local, signal }
     if (remaining <= 0) break;
     const { markdown } = await library.readNote(projectId, id);
     const size = Math.min(limits.size, remaining);
-    const lower = markdown.toLowerCase();
-    const hit = terms.toSorted((a, b) => b.length - a.length).find((term) => lower.includes(term));
-    const start = hit
-      ? Math.max(0, Math.min(lower.indexOf(hit) - Math.floor(size / 3), markdown.length - size))
-      : 0;
-    const text = markdown.slice(start, start + size);
+    const text = clipExcerpt(markdown, terms, size);
     excerpts.push({ title: title.slice(0, limits.title), text });
     remaining -= text.length;
   }
@@ -50,4 +56,4 @@ async function excerpts(library, projectId, terms, { completion, local, signal }
   return excerpts;
 }
 
-module.exports = { excerpts, excerptLimits };
+module.exports = { excerpts, excerptLimits, clipExcerpt };

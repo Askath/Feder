@@ -1,4 +1,4 @@
-const { excerptLimits } = require('../electron/main/project-excerpts.cjs');
+const { excerptLimits, clipExcerpt } = require('../electron/main/project-excerpts.cjs');
 const { prefixHits, terms } = require('./search.cjs');
 
 // Score once per matching prefix even when a note spans many search chunks.
@@ -56,7 +56,7 @@ async function projectContext(pool, db, project, words, options, signal) {
     for (const row of rows) {
       if (!remaining) break;
       // JS counts UTF-16 units while PostgreSQL counts characters.
-      const text = row.text.slice(0, Math.min(remaining, limits.size));
+      const text = clipExcerpt(row.text, words, Math.min(remaining, limits.size));
       results.push({ title: row.title.slice(0, limits.title), text });
       remaining -= text.length;
     }

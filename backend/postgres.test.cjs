@@ -452,3 +452,22 @@ test('retry identifies a committed draft edited elsewhere and retires its receip
   assert.match((await remote.openNote('default', first.id)).markdown, /Thursday/);
   assert.notEqual((await remote.saveNote(create)).id, first.id);
 });
+
+test('the last partial AI excerpt retains the matching passage', async (t) => {
+  const remote = await setup(t);
+  const projectId = 'default';
+  await remote.openProject(projectId);
+  for (let i = 0; i < 4; i++) {
+    await remote.saveNote({
+      projectId,
+      title: 'Entry ' + i,
+      markdown: 'before '.repeat(200) + 'cobalt ' + 'after '.repeat(250),
+    });
+  }
+  const results = await remote.projectExcerpts(projectId, ['cobalt'], { local: true });
+  assert.deepEqual(
+    results.map(({ text }) => text.length),
+    [1200, 1200, 1200, 400],
+  );
+  assert.ok(results.every(({ text }) => text.includes('cobalt')));
+});
