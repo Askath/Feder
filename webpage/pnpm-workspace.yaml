@@ -1,0 +1,9 @@
+allowBuilds:
+  esbuild: true
+  sharp: true
+autoInstallPeers: false
+# The site imports only Raven's CSS tokens.
+peerDependencyRules:
+  ignoreMissing:
+    - '@angular/*'
+    - rxjs
