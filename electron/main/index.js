@@ -176,7 +176,7 @@ function installMenu() {
         ],
       },
       { role: 'windowMenu' },
-      ...(!app.isPackaged
+      ...(!app.isPackaged && !process.env['FEDER_LIBRARY_URL']
         ? [
             {
               label: t('Development'),

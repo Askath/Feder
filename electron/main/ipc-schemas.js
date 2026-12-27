@@ -142,6 +142,7 @@ const responses = {
   'save-editor-preferences': z.undefined(),
   'get-projects': z.strictObject({
     projects: z.array(project),
+    remote: z.boolean().optional(),
     lastProjectId: id,
     lastNoteId: id.nullable(),
   }),

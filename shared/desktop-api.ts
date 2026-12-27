@@ -61,6 +61,7 @@ export interface TemplateSummary extends NoteSummary {
 export interface NoteLibrary {
   getProjects: () => Promise<{
     projects: Project[];
+    remote?: boolean;
     lastProjectId: string;
     lastNoteId: string | null;
   }>;

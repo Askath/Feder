@@ -50,6 +50,7 @@
       <button
         type="button"
         class="rounded px-3 py-1.5 aria-pressed:bg-accent aria-pressed:text-on-accent"
+        [hidden]="remote()"
         [attr.aria-pressed]="page() === 'library'"
         (click)="page.set('library')"
       >

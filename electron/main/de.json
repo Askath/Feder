@@ -373,5 +373,6 @@
   "Save changes before leaving this note?": "Änderungen vor dem Verlassen dieser Notiz speichern?",
   "Dismiss error": "Fehlermeldung schließen",
   "Dismiss warning": "Warnung schließen",
-  "Dismiss library error": "Bibliotheksfehler schließen"
+  "Dismiss library error": "Bibliotheksfehler schließen",
+  "Saved to server": "Auf Server gespeichert"
 }

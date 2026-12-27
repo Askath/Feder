@@ -10,6 +10,7 @@ export class Footer {
   protected readonly t = translate;
   protected readonly locale = locale;
   readonly dirty = input(false);
+  readonly remote = input(false);
   readonly saved = input(false);
   readonly words = input(0);
   readonly position = input('');

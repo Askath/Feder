@@ -12,6 +12,7 @@ export class ProjectLibrary {
     computation: (): Explorer => ({ notes: [], folders: [], sort: 'recent' }),
   });
   private load = 0;
+  readonly remote = signal(false);
   readonly projects = this.list.asReadonly();
   readonly projectId = this.selected.asReadonly();
   readonly explorer = this.data.asReadonly();
@@ -25,7 +26,8 @@ export class ProjectLibrary {
   }
 
   async initialize(): Promise<string | null> {
-    const { projects, lastProjectId, lastNoteId } = await this.bridge.getProjects();
+    const { projects, lastProjectId, lastNoteId, remote } = await this.bridge.getProjects();
+    this.remote.set(!!remote);
     this.list.set(projects);
     this.selected.set(lastProjectId);
     return lastNoteId;

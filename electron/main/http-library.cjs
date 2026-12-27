@@ -10,6 +10,7 @@ const methods = [
   'openNote',
   'changedNote',
   'saveNote',
+  'importNote',
   'copyNote',
   'listTemplates',
   'readTemplate',
@@ -28,6 +29,7 @@ function httpLibrary(url, token) {
   )
     throw Error('Use HTTPS or loopback with a token');
   /** @typedef {Omit<Required<import('../../shared/desktop-api').NoteLibrary>,'placeImage'> & {
+    importNote:(note:{projectId:string,title:string,markdown:string})=>ReturnType<import('../../shared/desktop-api').NoteLibrary['saveNote']>
     addImage:(project:string,note:string,bytes:Uint8Array,mime:string)=>Promise<string>
   }} Remote */
   const library = /** @type {Remote} */ (
@@ -59,7 +61,7 @@ function httpLibrary(url, token) {
     ...library,
     readNote: (project, id) => library.changedNote(project, id, 0),
     listNotes: async (project) => (await library.getExplorer(project)).notes,
-    importNote: (projectId, title, markdown) => library.saveNote({ projectId, title, markdown }),
+    importNote: (projectId, title, markdown) => library.importNote({ projectId, title, markdown }),
   };
 }
 module.exports = { httpLibrary, methods };

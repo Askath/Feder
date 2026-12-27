@@ -54,7 +54,10 @@ async function createBackend(pool, token, source, scopedTokens = {}) {
       if (!methods.includes(method)) throw Error('Unknown method');
       const channel = method.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
       let params;
-      if (method === 'addImage') {
+      if (method === 'importNote') {
+        params = requests['save-note'].parse(args);
+        if (params[0].noteId) throw Error('Expected a new note');
+      } else if (method === 'addImage') {
         const [project, note, encoded] = args;
         requests['place-image'].parse([project, note]);
         const bytes = Buffer.from(encoded, 'base64');

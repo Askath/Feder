@@ -205,6 +205,7 @@
   </div>
   <app-footer
     [dirty]="session.dirty()"
+    [remote]="library.remote() && !!session.id()"
     [saved]="!!session.id() || !!session.temporary()"
     [words]="editor()?.words() ?? 0"
     [position]="editor()?.position() ?? ''"
@@ -244,7 +245,11 @@
     (canceled)="offerFileRequest()"
   />
 }
-<app-settings-dialog (saved)="offerFileRequest()" (dismissed)="offerFileRequest()" />
+<app-settings-dialog
+  [remote]="library.remote()"
+  (saved)="offerFileRequest()"
+  (dismissed)="offerFileRequest()"
+/>
 @defer (on immediate) {
   <app-ai-dialog #aiDialog (dismissed)="offerFileRequest()" />
 }
