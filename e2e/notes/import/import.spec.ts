@@ -183,7 +183,7 @@ test('temporary Markdown stays outside the library until explicitly imported', a
   await expect(editorPage.project).toHaveText('Default project');
   await app.evaluate(
     ({ app, dialog }, { source, output }) => {
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath: output });
+      dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath: output });
       app.emit('open-file', { preventDefault: () => undefined }, source);
     },
     { source, output },
@@ -200,4 +200,38 @@ test('temporary Markdown stays outside the library until explicitly imported', a
   await expect(explorer.getByRole('button', { name: /^Review notes/ })).toHaveCount(0);
   await window.getByRole('button', { name: 'Import into library' }).click();
   await expect(explorer.getByRole('button', { name: /^Review notes/ })).toHaveCount(1);
+});
+
+test('opens and saves temporary files when project lookup fails', async ({
+  app,
+  dataDir,
+  window,
+  editorPage,
+}) => {
+  await expect(editorPage.project).toHaveText('Default project');
+  const source = join(dataDir, 'Offline.md');
+  const output = join(dataDir, 'Saved.md');
+  await writeFile(source, 'Source');
+  await app.evaluate(
+    ({ app, dialog, ipcMain }, { source, output }) => {
+      ipcMain.removeHandler('get-projects');
+      ipcMain.handle('get-projects', () => {
+        throw Error('Offline');
+      });
+      dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath: output });
+      app.emit('open-file', { preventDefault: () => undefined }, source);
+    },
+    { source, output },
+  );
+  const dialog = window.getByRole('dialog', { name: 'Import Markdown' });
+  await expect(dialog.getByRole('status')).toContainText('Library unavailable');
+  await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
+  await expectNoAccessibilityViolations(window);
+  await window.screenshot({ path: test.info().outputPath('offline.png') });
+  await dialog.getByRole('button', { name: 'Open temporarily' }).click();
+  await expect(editorPage.editor).toHaveText('Source');
+  await editorPage.editor.fill('New content');
+  await editorPage.editor.press('ControlOrMeta+s');
+  await expect.poll(() => readFile(output, 'utf8').catch(() => undefined)).toBe('New content');
+  expect(await readFile(source, 'utf8')).toBe('Source');
 });

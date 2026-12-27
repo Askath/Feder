@@ -135,3 +135,57 @@ test('keeps newer edits when saving before a new note', async ({ app, window, ed
   await expect(editor).toContainText('Newer edits');
   await expect(window.getByRole('main').getByText('Unsaved changes')).toBeVisible();
 });
+
+test('a title stays with its saved note across close, cancelled navigation and a failed rename', async ({
+  app,
+  window,
+  editorPage,
+}) => {
+  const title = window.getByRole('textbox', { name: 'Note title' });
+  await expect(editorPage.project).toHaveText('Default project');
+  await title.fill('Original');
+  await title.press('ControlOrMeta+s');
+  await expect(window.getByText('Saved locally')).toBeVisible();
+  await title.fill('Edited title');
+  await title.press('ControlOrMeta+n');
+  const prompt = editorPage.unsavedDialog;
+  await expect(prompt).toBeVisible();
+  await prompt.getByRole('button', { name: 'Cancel' }).click();
+  await expect(title).toHaveValue('Edited title');
+  await app.evaluate(({ dialog, BrowserWindow }) => {
+    dialog.showMessageBoxSync = () => 0;
+    BrowserWindow.getAllWindows()[0].close();
+  });
+  await expect(title).toHaveValue('Edited title');
+  await expect(window.getByRole('main').getByText('Unsaved changes')).toBeVisible();
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('save-note');
+    ipcMain.handle('save-note', () => {
+      throw Error('Synthetic failure');
+    });
+  });
+  await title.press('ControlOrMeta+n');
+  await prompt.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(window.getByRole('alert')).toContainText('Could not save');
+  await expect(title).toHaveValue('Edited title');
+  await title.press('ControlOrMeta+n');
+  await prompt.getByRole('button', { name: 'Discard' }).click();
+  await expect(title).toHaveValue('');
+  await expect(window.getByRole('button', { name: /^Original/ })).toBeVisible();
+});
+
+test('saving a pending title before New renames only the previous note', async ({
+  window,
+  editorPage,
+}) => {
+  await expect(editorPage.project).toHaveText('Default project');
+  const title = window.getByRole('textbox', { name: 'Note title' });
+  await title.fill('Old');
+  await title.press('ControlOrMeta+s');
+  await expect(window.getByText('Saved locally')).toBeVisible();
+  await title.fill('Renamed');
+  await title.press('ControlOrMeta+n');
+  await editorPage.unsavedDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(title).toHaveValue('');
+  await expect(window.getByRole('button', { name: /^Renamed/ })).toBeVisible();
+});

@@ -33,11 +33,20 @@ export class ProjectLibrary {
     return lastNoteId;
   }
 
-  async importDestination(): Promise<string> {
+  readonly importReady = signal(false);
+  private importRequest = 0;
+  async importDestination() {
+    const request = ++this.importRequest;
+    this.importReady.set(false);
     const { projects, lastProjectId } = await this.bridge.getProjects();
-    this.list.set(projects);
+    if (request === this.importRequest) {
+      this.list.set(projects);
+      this.importReady.set(projects.length > 0);
+    }
     const current = this.projectId();
-    return current && projects.some(({ id }) => id === current) ? current : lastProjectId;
+    const destination =
+      current && projects.some(({ id }) => id === current) ? current : lastProjectId;
+    return { projects, destination };
   }
 
   async switchProject(action: ProjectAction): Promise<void> {
