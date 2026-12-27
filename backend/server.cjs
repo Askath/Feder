@@ -1,0 +1,84 @@
+const { createServer } = require('node:http');
+const { timingSafeEqual } = require('node:crypto');
+const { Pool } = require('pg');
+const { initialize, perform } = require('./storage.cjs');
+const { requests } = require('../electron/main/ipc-schemas.js');
+const { methods } = require('../electron/main/http-library.cjs');
+const { validateImage } = require('../electron/storage/image-validation.cjs');
+async function transaction(pool, operation) {
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const result = await operation(db);
+    await db.query('COMMIT');
+    return result;
+  } catch (error) {
+    await db.query('ROLLBACK');
+    throw error;
+  } finally {
+    db.release();
+  }
+}
+
+async function createBackend(pool, token, source, scopedTokens = {}) {
+  if (!token || token.length < 32) throw Error('Set a high-entropy owner token (32+ characters)');
+  const grants = Object.entries(scopedTokens);
+  for (const [secret, allowed] of grants) {
+    if (
+      secret.length < 32 ||
+      secret === token ||
+      !Array.isArray(allowed) ||
+      allowed.some((id) => typeof id !== 'string')
+    )
+      throw Error('Invalid project grant');
+  }
+  grants.unshift([token, null]);
+  await transaction(pool, (db) => initialize(db, source));
+  return createServer(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const credential = Buffer.from(req.headers.authorization ?? '');
+    const grant = grants.find(([secret]) => {
+      const expected = Buffer.from('Bearer ' + secret);
+      return expected.length === credential.length && timingSafeEqual(expected, credential);
+    });
+    if (!grant || req.method !== 'POST' || req.url !== '/library') return res.writeHead(403).end();
+    try {
+      let size = 0;
+      const parts = [];
+      for await (const part of req) {
+        size += part.length;
+        if (size > 30 * 1024 * 1024) return res.writeHead(413).end();
+        parts.push(part);
+      }
+      const { method, args } = JSON.parse(Buffer.concat(parts).toString('utf8'));
+      if (!methods.includes(method)) throw Error('Unknown method');
+      const channel = method.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
+      let params;
+      if (method === 'addImage') {
+        const [project, note, encoded] = args;
+        requests['place-image'].parse([project, note]);
+        const bytes = Buffer.from(encoded, 'base64');
+        params = [project, note, bytes, validateImage(bytes)];
+      } else if (method === 'changedNote' && args[2] === 0) {
+        params = [...requests['open-note'].parse(args.slice(0, 2)), 0];
+      } else params = requests[channel].parse(args);
+      const result = await transaction(pool, (db) => perform(db, method, params, grant[1]));
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ result }));
+    } catch (error) {
+      res.writeHead(error.message === 'Conflict' ? 409 : 400).end();
+    }
+  });
+}
+
+if (require.main === module) {
+  const { DATABASE_URL, FEDER_TOKEN, FEDER_MIGRATE_FROM, FEDER_GRANTS, PORT } = process.env;
+  if (!DATABASE_URL) throw Error('Set DATABASE_URL');
+  createBackend(
+    new Pool({ connectionString: DATABASE_URL }),
+    FEDER_TOKEN,
+    FEDER_MIGRATE_FROM,
+    JSON.parse(FEDER_GRANTS ?? '{}'),
+  ).then((server) => server.listen(Number(PORT ?? 3131), '127.0.0.1'));
+}
+module.exports = { createBackend };

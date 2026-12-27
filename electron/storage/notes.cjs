@@ -940,4 +940,12 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
   };
 }
 
-module.exports = { openLibrary, isMarkdown, readMarkdown };
+module.exports = {
+  openLibrary,
+  isMarkdown,
+  readMarkdown,
+  parseFrontMatter,
+  parseTags,
+  markdownBody,
+  explorerExcerpt,
+};

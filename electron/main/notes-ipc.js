@@ -10,6 +10,7 @@ const { validateImage, MAX_IMAGE_BYTES } = require('../storage/image-validation.
 const { readSelectedFile, readMarkdownFile, isMarkdown } = require('../storage/bounded-file.cjs');
 const { peekImport, takeImport, pickMarkdown } = require('./markdown-import');
 const { DialogRuns } = require('./dialog-runs');
+const { httpLibrary } = require('./http-library.cjs');
 const { LibrarySession } = require('./library-session');
 
 const dialogs = new DialogRuns();
@@ -19,7 +20,15 @@ const session = new LibrarySession((directory) =>
   openLibrary(directory, { backgroundSearch: true }),
 );
 
+const remote = process.env['FEDER_LIBRARY_URL']
+  ? httpLibrary(process.env['FEDER_LIBRARY_URL'], process.env['FEDER_TOKEN'])
+  : undefined;
+
 function getLibrary() {
+  return remote ?? localLibrary();
+}
+
+function localLibrary() {
   return session.get(app.getPath('userData'));
 }
 
@@ -28,7 +37,8 @@ function closeLibrary() {
 }
 
 function resetLibrary() {
-  getLibrary().resetLibrary();
+  if (remote) throw Error('Local libraries only');
+  localLibrary().resetLibrary();
 }
 
 /** @param {boolean} enabled */
@@ -70,7 +80,8 @@ function registerNoteHandlers() {
         ),
       'pick-markdown': () => pickMarkdown(),
       'maintain-library': async ({ window }, action) => {
-        const library = getLibrary();
+        if (remote) throw Error('Local libraries only');
+        const library = localLibrary();
         if (action === 'remove') {
           const { response } = await dialog.showMessageBox(window, {
             type: 'warning',
@@ -150,9 +161,9 @@ function registerNoteHandlers() {
       'create-project': (_, name) => getLibrary().createProject(name),
       'open-project': (_, projectId) => getLibrary().openProject(projectId),
       'set-language': (_, language) => require('./language').setLanguage(language),
-      'get-editor-preferences': () => getLibrary().getEditorPreferences(),
+      'get-editor-preferences': () => localLibrary().getEditorPreferences(),
       'save-editor-preferences': (_, preferences) =>
-        getLibrary().saveEditorPreferences(preferences),
+        localLibrary().saveEditorPreferences(preferences),
       'get-projects': () => getLibrary().getProjects(),
       'get-explorer': (_, projectId) => getLibrary().getExplorer(projectId),
       'list-templates': () => getLibrary().listTemplates(),
@@ -173,7 +184,7 @@ function registerNoteHandlers() {
       'open-note': (_, projectId, id) => getLibrary().openNote(projectId, id),
       'place-image': async ({ window }, projectId, noteId) => {
         const library = getLibrary();
-        library.readNote(projectId, noteId);
+        if (!(await library.readNote(projectId, noteId))) throw Error('Note not found');
         const { canceled, filePaths } = await dialog.showOpenDialog(window, {
           title: t('Place Image'),
           properties: ['openFile'],

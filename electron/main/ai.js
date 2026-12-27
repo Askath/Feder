@@ -44,8 +44,9 @@ function languageInstruction(language, mode) {
 }
 
 async function projectNotes(library, projectId, question, { completion, local = false } = {}) {
-  if (projectId !== library.getProjects().lastProjectId) throw new Error('Project changed.');
-  const notes = library.listNotes(projectId);
+  if (projectId !== (await library.getProjects()).lastProjectId)
+    throw new Error('Project changed.');
+  const notes = await library.listNotes(projectId);
   if (!notes.length && !completion) throw new Error('Save a note in this project first.');
   const words = question.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const terms = [...new Set(completion ? words.reverse() : words)].slice(0, completion ? 5 : 12);
@@ -66,7 +67,7 @@ async function projectNotes(library, projectId, question, { completion, local = 
     : notes.slice(0, local ? 5 : 32);
   for (const { id, title } of candidates) {
     if (remaining <= 0) break;
-    const { markdown } = library.readNote(projectId, id);
+    const { markdown } = await library.readNote(projectId, id);
     const size = Math.min(completion ? 800 : local ? 1200 : 12000, remaining);
     const lower = markdown.toLowerCase();
     const hit = terms.toSorted((a, b) => b.length - a.length).find((term) => lower.includes(term));
