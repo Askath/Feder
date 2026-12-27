@@ -1,0 +1,27 @@
+<app-dialog labelledBy="unsaved-title" (canceled)="canceled.emit()">
+  <h2 id="unsaved-title" class="text-lg font-semibold">{{ t('Unsaved changes') }}</h2>
+  <p class="mt-2">{{ t('Save changes before leaving this note?') }}</p>
+  <div class="mt-4 flex gap-3">
+    <button
+      type="button"
+      (click)="choose('save')"
+      class="rounded bg-accent px-3 py-2 text-on-accent"
+    >
+      {{ t('Save') }}
+    </button>
+    <button
+      type="button"
+      (click)="choose('discard')"
+      class="rounded border border-gray-500 px-3 py-2"
+    >
+      {{ t('Discard') }}
+    </button>
+    <button
+      type="button"
+      (click)="choose('cancel')"
+      class="rounded border border-gray-500 px-3 py-2"
+    >
+      {{ t('Cancel') }}
+    </button>
+  </div>
+</app-dialog>

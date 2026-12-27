@@ -1188,3 +1188,15 @@ test('export and restore include attachments and reject incomplete backups befor
   assert.throws(() => second.restoreLibrary(backup));
   assert.equal(second.readNote('default', fresh.id).title, 'B');
 });
+
+test('restores a schema v1 backup created before note history', async (t) => {
+  const library = openLibrary(directory(t));
+  t.after(() => library.close());
+  const note = library.saveNote({ projectId: 'default', title: 'Old', markdown: 'Archived' });
+  const backup = await library.exportLibrary(directory(t));
+  const legacy = new DatabaseSync(join(backup, 'notes.sqlite'));
+  legacy.exec('DROP TABLE note_history');
+  legacy.close();
+  library.restoreLibrary(backup);
+  assert.deepEqual(library.readNote('default', note.id), note);
+});
