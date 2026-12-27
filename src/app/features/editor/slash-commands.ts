@@ -1,3 +1,4 @@
+import { translate } from '../../language';
 import {
   type IconDefinition,
   faFileLines,
@@ -132,7 +133,11 @@ const commands: Command[] = [
 
 function score(query: string, command: Command): number {
   if (!query) return 1;
-  const words = [command.label.toLowerCase(), ...command.keywords.split(' ')];
+  const words = [
+    translate(command.label).toLowerCase(),
+    command.label.toLowerCase(),
+    ...command.keywords.split(' '),
+  ];
   let total = 0;
   for (const part of query.split(/\s+/)) {
     let best = 0;
@@ -160,7 +165,7 @@ export function slashCompletion(
 ): CompletionResult | null {
   const line = context.state.doc.lineAt(context.pos);
   const prefix = context.state.sliceDoc(line.from, context.pos);
-  const match = /^\s*\/([\w ]*)$/.exec(prefix);
+  const match = /^\s*\/([\p{L}\p{M}\d_ ]*)$/u.exec(prefix);
   if (!match) return null;
   let node = syntaxTree(context.state).resolveInner(Math.max(0, context.pos - 1), -1);
   do {
@@ -179,9 +184,9 @@ export function slashCompletion(
     )
     .sort((a, b) => b.rank - a.rank);
   const options: Completion[] = found.map(({ command }) => ({
-    label: command.label,
+    label: translate(command.label),
     section: {
-      name: command.section,
+      name: translate(command.section),
       rank: ['BASIC BLOCKS', 'HEADINGS', 'LISTS', 'FORMATTING'].indexOf(command.section),
     },
     apply(view, _completion, from, to) {
@@ -251,7 +256,7 @@ class SearchPlaceholder extends WidgetType {
   override toDOM(): HTMLElement {
     const span = document.createElement('span');
     span.className = 'cm-slash-placeholder';
-    span.textContent = 'Search keyword...';
+    span.textContent = translate('Search keyword...');
     span.setAttribute('aria-hidden', 'true');
     return span;
   }
@@ -276,7 +281,7 @@ const searchPlaceholder = ViewPlugin.fromClass(
         return Decoration.set([
           Decoration.line({
             class: 'cm-insert-hint',
-            attributes: { 'data-hint': 'Type / to insert…' },
+            attributes: { 'data-hint': translate('Type / to insert…') },
           }).range(line.from),
         ]);
       }
@@ -302,7 +307,7 @@ export const slashCommands = (requestTemplate: RequestTemplate) => [
       {
         position: 20,
         render: (completion) => {
-          const command = commands.find(({ label }) => label === completion.label);
+          const command = commands.find(({ label }) => translate(label) === completion.label);
           if (!command) return null;
           const [width, height, , , path] = command.icon.icon;
           const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');

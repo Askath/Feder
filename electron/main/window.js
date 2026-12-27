@@ -1,7 +1,21 @@
+const { translate: t } = require('./language');
+const { recordSecurityEvent } = require('./security-events');
 const { app, BrowserWindow, screen, shell } = require('electron');
 const path = require('node:path');
 
 const { minimum, readBounds, saveBounds } = require('./window-bounds');
+
+const productionPreferences = Object.freeze({
+  preload: path.join(__dirname, '../preload/index.js'),
+  contextIsolation: true,
+  sandbox: true,
+  webSecurity: true,
+  nodeIntegration: false,
+  nodeIntegrationInWorker: false,
+  nodeIntegrationInSubFrames: false,
+  webviewTag: false,
+  allowRunningInsecureContent: false,
+});
 
 function createWindow() {
   const directory = app.getPath('userData');
@@ -21,11 +35,18 @@ function createWindow() {
     // Preserve native display modes and migrate existing profiles on their first launch.
     windowStatePersistence: { bounds: !bounds, displayMode: true },
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' } : {}),
-    webPreferences: {
-      preload: path.join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      enableRemoteModule: false,
-    },
+    webPreferences: { ...productionPreferences },
+  });
+  win.webContents.on('will-prevent-unload', (event) => {
+    const answer = require('electron').dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      message: t('Discard unsaved edits?'),
+      detail: t('Keep editing to save your changes before leaving.'),
+      buttons: [t('Keep editing'), t('Discard')],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (answer === 1) event.preventDefault();
   });
   win.on('close', () => saveBounds(directory, win.getNormalBounds()));
   const openExternal = (target) => {
@@ -36,8 +57,8 @@ function createWindow() {
       return;
     }
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      void shell.openExternal(parsed.href).catch((error) => {
-        console.error('Could not open external link:', error);
+      void shell.openExternal(parsed.href).catch(() => {
+        recordSecurityEvent('operation-failed');
       });
     }
   };

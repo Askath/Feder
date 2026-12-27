@@ -48,7 +48,7 @@ export class NativeRequests {
   async check(ui: {
     busy: () => boolean;
     project: (command: ProjectCommand) => void;
-    importFile: (filename: string) => Promise<void>;
+    importFile: (filename: string) => Promise<void> | void;
     open: () => void;
     error: (message: string) => void;
   }): Promise<void> {

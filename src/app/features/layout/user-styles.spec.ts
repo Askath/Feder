@@ -6,6 +6,19 @@ describe('GitHub stylesheet imports', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it('keeps theme diagnostics local and omits the private URL and exception', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const marker = 'private-token';
+    try {
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(Error(marker)));
+      await expect(fetchGitHubCSS(raw + marker, signal)).rejects.toThrow();
+      expect(warn.mock.calls[0]?.[0]).toMatchObject({ code: 'theme-rejected' });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(marker);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('only requests public HTTPS raw GitHub files', async () => {
     const request = vi.fn();
     vi.stubGlobal('fetch', request);

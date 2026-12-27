@@ -42,3 +42,21 @@ test('rejects non-regular file handles before reading', async () => {
   };
   await assert.rejects(readBoundedFile(handle, 8), /regular/i);
 });
+
+test('Markdown imports enforce the byte boundary, extension and UTF-8 before use', async (t) => {
+  const { readMarkdownFile } = require('../storage/bounded-file.cjs');
+  const root = await mkdtemp(join(tmpdir(), 'feder-md-'));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const file = join(root, 'Example.MARKDOWN');
+  const limit = 5 * 1024 * 1024;
+  for (const size of [limit - 1, limit]) {
+    const source = 'ü' + 'x'.repeat(size - 2);
+    await writeFile(file, source);
+    assert.equal(await readMarkdownFile(file), source);
+  }
+  await writeFile(file, Buffer.alloc(limit + 1));
+  await assert.rejects(readMarkdownFile(file), /size/);
+  await writeFile(file, Buffer.from([0xff]));
+  await assert.rejects(readMarkdownFile(file), /utf-8/i);
+  await assert.rejects(readMarkdownFile(join(root, 'image.png')), /Markdown/);
+});

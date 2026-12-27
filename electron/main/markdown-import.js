@@ -1,4 +1,5 @@
 // @ts-check
+const { translate: t } = require('./language');
 const { notify } = require('./ipc-router');
 const { app, BrowserWindow, dialog } = require('electron');
 const path = require('node:path');
@@ -25,13 +26,13 @@ async function pickMarkdown() {
     const window =
       BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0] ?? createWindow();
     const result = await dialog.showOpenDialog(window, {
-      title: 'Import Markdown',
+      title: t('Import Markdown'),
       properties: ['openFile'],
       filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }],
     });
     if (!result.canceled && result.filePaths[0]) enqueueImport(result.filePaths[0]);
   } catch {
-    dialog.showErrorBox('Import Markdown', 'Could not open the file picker.');
+    dialog.showErrorBox(t('Import Markdown'), t('Could not open the file picker.'));
   } finally {
     pickingFile = false;
   }

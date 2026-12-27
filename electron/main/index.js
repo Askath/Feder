@@ -1,7 +1,10 @@
 // @ts-check
+const { recordSecurityEvent } = require('./security-events');
+const { translate: t } = require('./language');
 const { notify } = require('./ipc-router');
 const { openLibraryFolder, restoreLibraryFolder } = require('./library-folder');
 const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
+restoreLibraryFolder(app);
 const { enqueueImport, pickMarkdown } = require('./markdown-import');
 const {
   registerNoteHandlers,
@@ -12,12 +15,34 @@ const {
 } = require('./notes-ipc');
 const { createWindow } = require('./window');
 
-process.on('uncaughtException', (error) => {
-  console.error('Unexpected error: ', error);
+process.on('uncaughtException', () => {
+  recordSecurityEvent('operation-failed');
 });
 
-restoreLibraryFolder(app);
+const { markdownArguments } = require('./cli');
+const files = markdownArguments(process.argv, process.cwd());
+if (!app.requestSingleInstanceLock({ files })) {
+  app.exit(0);
+}
 registerNoteHandlers();
+files.forEach(enqueueImport);
+app.on('second-instance', (_event, _argv, _directory, data) => {
+  if (
+    data &&
+    typeof data === 'object' &&
+    'files' in data &&
+    Array.isArray(data.files) &&
+    data.files.length
+  ) {
+    for (const file of data.files) {
+      if (typeof file === 'string') enqueueImport(file);
+    }
+    return;
+  }
+  const window = BrowserWindow.getAllWindows()[0] ?? createWindow();
+  if (window.isMinimized()) window.restore();
+  window.focus();
+});
 
 app.on('open-file', (event, filename) => {
   event.preventDefault();
@@ -36,45 +61,47 @@ function showProjectDialog(command, focusedWindow) {
 function confirmLibraryReset() {
   const answer = dialog.showMessageBoxSync({
     type: 'warning',
-    message: 'Reset the entire note library?',
-    detail:
+    message: t('Reset the entire note library?'),
+    detail: t(
       'This permanently deletes all projects, folders, notes and unsaved edits. The Default project will be recreated with three starter notes and four templates. Editor preferences will be kept.',
-    buttons: ['Cancel', 'Reset Library'],
+    ),
+    buttons: [t('Cancel'), t('Reset Library')],
     defaultId: 0,
     cancelId: 0,
   });
   if (answer !== 1) return;
   try {
     resetLibrary();
-  } catch (error) {
-    console.error('Library reset failed', error);
-    dialog.showErrorBox('Library reset failed', 'Could not reset the note library.');
+  } catch {
+    recordSecurityEvent('operation-failed');
+    dialog.showErrorBox(t('Library reset failed'), t('Could not reset the note library.'));
     return;
   }
   for (const window of BrowserWindow.getAllWindows()) window.reload();
 }
 
-app.whenReady().then(() => {
+function installMenu() {
+  const previous = Menu.getApplicationMenu();
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       ...(process.platform === 'darwin' ? [/** @type {const} */ ({ role: 'appMenu' })] : []),
       {
-        label: 'File',
+        label: t('File'),
         submenu: [
           {
             id: 'new-project',
-            label: 'New Project…',
+            label: t('New Project…'),
             click: (_item, window) => showProjectDialog('new', window),
           },
           {
             id: 'open-project',
-            label: 'Open Project…',
+            label: t('Open Project…'),
             click: (_item, window) => showProjectDialog('open', window),
           },
           { type: 'separator' },
           {
             id: 'open-note',
-            label: 'Open Note…',
+            label: t('Open Note…'),
             accelerator: 'CommandOrControl+O',
             click: (_item, window) => {
               window instanceof BrowserWindow && notify(window.webContents, 'open-note-requested');
@@ -82,14 +109,14 @@ app.whenReady().then(() => {
           },
           {
             id: 'import-markdown',
-            label: 'Import Markdown…',
+            label: t('Import Markdown…'),
             click: () => {
               void pickMarkdown();
             },
           },
           {
             id: 'move-note',
-            label: 'Move Note…',
+            label: t('Move Note…'),
             enabled: false,
             click: (_item, window) => {
               window instanceof BrowserWindow && notify(window.webContents, 'move-note-requested');
@@ -98,7 +125,7 @@ app.whenReady().then(() => {
           { type: 'separator' },
           {
             id: 'open-library-folder',
-            label: 'Open Database Folder',
+            label: t('Open Database Folder'),
             click: () => openLibraryFolder({ app, shell, dialog }),
           },
           { role: 'close' },
@@ -106,11 +133,11 @@ app.whenReady().then(() => {
       },
       { role: 'editMenu' },
       {
-        label: 'AI',
+        label: t('AI'),
         submenu: [
           {
             id: 'ai-ask',
-            label: 'Ask This Project…',
+            label: t('Ask This Project…'),
             accelerator: 'CommandOrControl+Shift+A',
             enabled: false,
             click: (_, window) =>
@@ -118,7 +145,7 @@ app.whenReady().then(() => {
           },
           {
             id: 'ai-write',
-            label: 'Writing Tools…',
+            label: t('Writing Tools…'),
             accelerator: 'CommandOrControl+Shift+J',
             enabled: false,
             click: (_, window) =>
@@ -127,7 +154,7 @@ app.whenReady().then(() => {
         ],
       },
       {
-        label: 'View',
+        label: t('View'),
         submenu: [
           { role: 'reload' },
           { role: 'forceReload' },
@@ -140,7 +167,7 @@ app.whenReady().then(() => {
           { role: 'togglefullscreen' },
           {
             id: 'disable-user-css',
-            label: 'Disable Custom CSS',
+            label: t('Disable Custom CSS'),
             click: () => {
               for (const window of BrowserWindow.getAllWindows())
                 notify(window.webContents, 'disable-user-css');
@@ -149,14 +176,14 @@ app.whenReady().then(() => {
         ],
       },
       { role: 'windowMenu' },
-      ...(!app.isPackaged
+      ...(!app.isPackaged && !process.env['FEDER_LIBRARY_URL']
         ? [
             {
-              label: 'Development',
+              label: t('Development'),
               submenu: [
                 {
                   id: 'reset-library',
-                  label: 'Reset Library…',
+                  label: t('Reset Library…'),
                   click: confirmLibraryReset,
                 },
               ],
@@ -165,6 +192,15 @@ app.whenReady().then(() => {
         : []),
     ]),
   );
+  for (const id of ['move-note', 'ai-ask', 'ai-write']) {
+    const item = Menu.getApplicationMenu()?.getMenuItemById(id);
+    const old = previous?.getMenuItemById(id);
+    if (item && old) item.enabled = old.enabled;
+  }
+}
+app.whenReady().then(() => {
+  installMenu();
+  require('./language').events.on('change', installMenu);
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
 });
 app.on('window-all-closed', () => {

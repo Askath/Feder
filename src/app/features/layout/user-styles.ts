@@ -7,6 +7,21 @@ export const cssExample =
 const invalid = 'Use plain CSS rules with no imports, nesting, escapes or external resources.';
 
 export async function fetchGitHubCSS(value: string, signal: AbortSignal): Promise<string> {
+  try {
+    return await downloadCSS(value, signal);
+  } catch (error) {
+    if (!signal.aborted) {
+      try {
+        console.warn({ code: 'theme-rejected', time: new Date().toISOString() });
+      } catch {
+        // Preserve the original failure if local diagnostics are unavailable.
+      }
+    }
+    throw error;
+  }
+}
+
+async function downloadCSS(value: string, signal: AbortSignal): Promise<string> {
   const url = URL.parse(value);
   if (
     url?.protocol !== 'https:' ||

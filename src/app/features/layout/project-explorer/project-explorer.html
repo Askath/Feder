@@ -12,33 +12,38 @@
     >
       {{ flat() ? scopeTitle() : projectName() }}
     </h2>
-    <button class="nb-icon" aria-label="Create note" title="Create note" (click)="newNote.emit()">
+    <button
+      class="nb-icon"
+      [attr.aria-label]="t('Create note')"
+      [title]="t('Create note')"
+      (click)="newNote.emit()"
+    >
       <svg class="nb"><use href="#nb-square-pen" /></svg>
     </button>
     <button
       #newFolderButton
       type="button"
-      aria-label="New folder"
-      title="New folder"
+      [attr.aria-label]="t('New folder')"
+      [title]="t('New folder')"
       [hidden]="!!tagFilter() || flat()"
       [disabled]="!projectId() || pending()"
       (click)="showAction({ kind: 'create', parentId: selectedFolder() })"
       class="shrink-0 rounded p-1.5 text-muted hover:bg-surface focus-visible:outline-2"
     >
-      <ng-container *ngTemplateOutlet="glyph; context: { $implicit: icons.create }" />
+      <svg class="nb" aria-hidden="true"><use href="#nb-plus" /></svg>
     </button>
     <button
       #sortButton
       type="button"
-      aria-label="Sort"
-      title="Sort"
+      [attr.aria-label]="t('Sort')"
+      [title]="t('Sort')"
       [attr.aria-controls]="sortOpen() ? 'explorer-sort' : null"
       [attr.aria-expanded]="sortOpen()"
       [disabled]="!projectId()"
       (click)="sortOpen.set(!sortOpen())"
       class="shrink-0 rounded p-1.5 text-muted hover:bg-surface focus-visible:outline-2"
     >
-      <ng-container *ngTemplateOutlet="glyph; context: { $implicit: icons.sort }" />
+      <svg class="nb" aria-hidden="true"><use href="#nb-arrow-up-down" /></svg>
     </button>
   </header>
 
@@ -49,7 +54,7 @@
       (keydown.escape)="closeSort()"
       class="mb-2 flex gap-3 rounded border border-line p-2 text-sm"
     >
-      <legend class="sr-only">Sort notes</legend>
+      <legend class="sr-only">{{ t('Sort notes') }}</legend>
       <label class="flex items-center gap-1">
         <input
           type="radio"
@@ -57,7 +62,7 @@
           [checked]="explorer().sort === 'recent'"
           (change)="sortNotes('recent')"
         />
-        Recent
+        {{ t('Recent') }}
       </label>
       <label class="flex items-center gap-1">
         <input
@@ -66,23 +71,23 @@
           [checked]="explorer().sort === 'name'"
           (change)="sortNotes('name')"
         />
-        Name
+        {{ t('Name') }}
       </label>
     </fieldset>
   }
 
   @if (error() && !action()) {
-    <p role="alert" class="px-2 py-1 text-sm text-danger">{{ error() }}</p>
+    <p role="alert" class="px-2 py-1 text-sm text-danger">{{ t(error()) }}</p>
   }
 
   <div class="mb-2 flex flex-wrap items-center gap-2 px-2 text-sm">
-    <label class="sr-only" for="explorer-tag-search">Search titles and tags</label>
+    <label class="sr-only" for="explorer-tag-search">{{ t('Search titles and tags') }}</label>
     <input
       #tagSearch
       id="explorer-tag-search"
       type="search"
-      aria-label="Search titles and tags"
-      placeholder="Title or #tag"
+      [attr.aria-label]="t('Search titles and tags')"
+      [placeholder]="t('Title or #tag')"
       [value]="tagFilter() ?? ''"
       (input)="updateTagFilter(tagSearch.value)"
       class="min-w-0 flex-1 rounded border border-line bg-canvas px-2 py-1.5 text-sm focus-visible:outline-2"
@@ -90,11 +95,11 @@
     @if (filtering()) {
       <button
         type="button"
-        aria-label="Clear filter"
+        [attr.aria-label]="t('Clear filter')"
         (click)="clearTagFilter()"
         class="cursor-pointer rounded border border-line bg-canvas px-2 py-1.5 text-ink hover:bg-surface focus-visible:outline-2"
       >
-        Clear
+        {{ t('Clear') }}
       </button>
     }
   </div>
@@ -110,27 +115,29 @@
     [class.ring-2]="dropTarget() === null"
     class="mb-1 flex w-full items-center gap-2 rounded px-2 py-1 text-left text-sm ring-inset ring-blue-700 hover:bg-surface focus-visible:outline-2 aria-pressed:bg-surface"
   >
-    <ng-container *ngTemplateOutlet="glyph; context: { $implicit: icons.openFolder }" />
-    Project root
+    <svg class="nb" aria-hidden="true"><use href="#nb-folder-open" /></svg>
+    {{ t('Project root') }}
   </button>
   @if (outsideFilter()) {
-    <p role="status" class="mb-2 px-2 text-sm text-muted">Open note is outside this filter.</p>
+    <p role="status" class="mb-2 px-2 text-sm text-muted">
+      {{ t('Open note is outside this filter.') }}
+    </p>
   }
   @if (projectId() && !explorer().notes.length && scope() === 'all' && !tagFilter()) {
     <div class="my-3 flex flex-col gap-2 px-2 text-sm">
       <button class="rounded bg-accent px-3 py-2 text-on-accent" (click)="newNote.emit()">
-        Start writing
+        {{ t('Start writing') }}
       </button>
       <button class="rounded border border-line px-3 py-2" (click)="importRequested.emit()">
-        Import Markdown
+        {{ t('Import Markdown') }}
       </button>
     </div>
   }
   @if (filtering() || flat()) {
     @if (scope() === 'templates' && templateStatus() === 'error') {
-      <p class="px-2 text-sm text-danger" role="alert">Could not load templates.</p>
+      <p class="px-2 text-sm text-danger" role="alert">{{ t('Could not load templates.') }}</p>
     } @else if (scope() === 'templates' && templateStatus() === 'loading') {
-      <p class="px-2 text-sm text-muted" role="status">Loading templates…</p>
+      <p class="px-2 text-sm text-muted" role="status">{{ t('Loading templates…') }}</p>
     } @else if (notesByFolder().get(null)?.length) {
       <ng-container *ngTemplateOutlet="branch; context: { $implicit: null }" />
     } @else {
@@ -138,20 +145,20 @@
         {{
           scope() === 'templates'
             ? filtering()
-              ? 'No matching templates.'
-              : 'No templates yet.'
+              ? t('No matching templates.')
+              : t('No templates yet.')
             : query().text
-              ? 'No matching notes.'
+              ? t('No matching notes.')
               : filtering()
-                ? 'No notes with this tag.'
-                : 'No notes here yet.'
+                ? t('No notes with this tag.')
+                : t('No notes here yet.')
         }}
       </p>
     }
   } @else if (explorer().notes.length || explorer().folders.length) {
     <ng-container *ngTemplateOutlet="branch; context: { $implicit: null }" />
   } @else {
-    <p class="px-2 text-sm text-muted">No notes yet.</p>
+    <p class="px-2 text-sm text-muted">{{ t('No notes yet.') }}</p>
   }
 </div>
 
@@ -174,14 +181,11 @@
           class="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-sm ring-inset ring-blue-700 hover:bg-surface focus-visible:outline-2 aria-pressed:bg-surface"
         >
           <span [class.rotate-90]="expanded().has(folder.id)">
-            <ng-container *ngTemplateOutlet="glyph; context: { $implicit: icons.chevron }" />
+            <svg class="nb" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg>
           </span>
-          <ng-container
-            *ngTemplateOutlet="
-              glyph;
-              context: { $implicit: expanded().has(folder.id) ? icons.openFolder : icons.folder }
-            "
-          />
+          <svg class="nb" aria-hidden="true">
+            <use [attr.href]="expanded().has(folder.id) ? '#nb-folder-open' : '#nb-folder'" />
+          </svg>
           <span class="truncate">{{ folder.name }}</span>
         </button>
         @if (expanded().has(folder.id)) {
@@ -213,7 +217,7 @@
             class="note-entry flex min-w-0 w-full items-start gap-2 rounded px-2 py-1 text-left hover:bg-surface focus-visible:outline-2 aria-[current=true]:bg-surface"
           >
             <span class="mt-1 shrink-0">
-              <ng-container *ngTemplateOutlet="glyph; context: { $implicit: icons.note }" />
+              <svg class="nb" aria-hidden="true"><use href="#nb-file-text" /></svg>
             </span>
             <span class="min-w-0">
               <span class="flex items-center gap-1"
@@ -224,7 +228,7 @@
               </span>
               <span aria-hidden="true" [id]="'details-' + note.id">
                 @if (pinned().has(note.id)) {
-                  <span class="sr-only">Pinned</span>
+                  <span class="sr-only">{{ t('Pinned') }}</span>
                 }
                 @if (note.project) {
                   <span class="block truncate text-muted text-[12px]">{{ note.project }}</span>
@@ -239,9 +243,18 @@
                     }
                   </span>
                 }
-                <span class="block text-xs text-muted">{{
-                  note.updatedAt | date: 'MMM d, h:mm a'
-                }}</span>
+                <span class="block text-xs text-muted">
+                  @if (unread(note)) {
+                    <span
+                      [title]="t('Unread')"
+                      class="inline-block size-2 rounded-full bg-accent mr-1"
+                      ><span class="sr-only">{{ t('Unread') }}</span></span
+                    >
+                  } @else {
+                    <span class="sr-only">{{ t('Read') }}</span>
+                  }
+                  {{ formatDate(note.updatedAt) }}</span
+                >
               </span>
             </span>
           </button>
@@ -251,47 +264,43 @@
   }
 </ng-template>
 
-<ng-template #glyph let-icon>
-  <app-icon class="h-4 w-4 shrink-0" [icon]="icon" />
-</ng-template>
-
 <app-dialog labelledBy="explorer-dialog-title" [cancelable]="!pending()" (canceled)="clearAction()">
   @if (action()?.kind === 'create') {
     <form (submit)="submitAction($event, dialogInput.value)">
-      <h2 id="explorer-dialog-title" class="text-lg font-semibold">New folder</h2>
-      <label for="explorer-folder-name" class="mt-3 block">Folder name</label>
+      <h2 id="explorer-dialog-title" class="text-lg font-semibold">{{ t('New folder') }}</h2>
+      <label for="explorer-folder-name" class="mt-3 block">{{ t('Folder name') }}</label>
       <input
         #dialogInput
         id="explorer-folder-name"
         required
         class="block w-full rounded border border-line p-2"
       />
-      <ng-container *ngTemplateOutlet="dialogActions; context: { $implicit: 'Create folder' }" />
+      <ng-container *ngTemplateOutlet="dialogActions; context: { $implicit: t('Create folder') }" />
     </form>
   } @else if (action()?.kind === 'move') {
     <form (submit)="submitAction($event, dialogInput.value)">
-      <h2 id="explorer-dialog-title" class="text-lg font-semibold">Move note</h2>
-      <label for="explorer-destination" class="mt-3 block">Destination</label>
+      <h2 id="explorer-dialog-title" class="text-lg font-semibold">{{ t('Move note') }}</h2>
+      <label for="explorer-destination" class="mt-3 block">{{ t('Destination') }}</label>
       <select
         #dialogInput
         id="explorer-destination"
         class="block w-full rounded border border-line p-2"
       >
-        <option value="" [selected]="destination() === ''">Project root</option>
+        <option value="" [selected]="destination() === ''">{{ t('Project root') }}</option>
         @for (folder of folderChoices(); track folder.id) {
           <option [value]="folder.id" [selected]="destination() === folder.id">
             {{ folder.path }}
           </option>
         }
       </select>
-      <ng-container *ngTemplateOutlet="dialogActions; context: { $implicit: 'Move' }" />
+      <ng-container *ngTemplateOutlet="dialogActions; context: { $implicit: t('Move') }" />
     </form>
   }
 </app-dialog>
 
 <ng-template #dialogActions let-submitLabel>
   @if (error()) {
-    <p role="alert" class="mt-2 text-sm text-danger">{{ error() }}</p>
+    <p role="alert" class="mt-2 text-sm text-danger">{{ t(error()) }}</p>
   }
   <div class="mt-4 flex gap-3">
     <button type="submit" [disabled]="pending()" class="rounded bg-accent px-3 py-2 text-on-accent">
@@ -303,7 +312,7 @@
       (click)="cancelAction()"
       class="rounded border border-line px-3 py-2"
     >
-      Cancel
+      {{ t('Cancel') }}
     </button>
   </div>
 </ng-template>
