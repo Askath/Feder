@@ -187,7 +187,8 @@ describe('App', () => {
     const blocks = await fixture.getDeferBlocks();
     for (const block of blocks) {
       await block.render(DeferBlockState.Complete);
-      if ((fixture.nativeElement as HTMLElement).querySelector('app-open-note-dialog dialog')) break;
+      if ((fixture.nativeElement as HTMLElement).querySelector('app-open-note-dialog dialog'))
+        break;
     }
     const dialog = (fixture.nativeElement as HTMLElement).querySelector<HTMLDialogElement>(
       'app-open-note-dialog dialog',
