@@ -12,7 +12,7 @@
         [disabled]="switching()"
         [attr.aria-pressed]="page() === 'font'"
         class="cursor-pointer rounded px-3 py-1.5 aria-pressed:bg-accent aria-pressed:text-on-accent hover:bg-ink/15 aria-pressed:hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-        (click)="choice.set(undefined); page.set('font')"
+        (click)="selectPage('font')"
       >
         {{ t('Font') }}
       </button>
@@ -21,7 +21,7 @@
         [disabled]="switching()"
         [attr.aria-pressed]="page() === 'theme'"
         class="cursor-pointer rounded px-3 py-1.5 aria-pressed:bg-accent aria-pressed:text-on-accent hover:bg-ink/15 aria-pressed:hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-        (click)="choice.set(undefined); page.set('theme')"
+        (click)="selectPage('theme')"
       >
         {{ t('Theme') }}
       </button>
@@ -30,7 +30,7 @@
         class="rounded px-3 py-1.5"
         [disabled]="switching()"
         [attr.aria-pressed]="page() === 'css'"
-        (click)="choice.set(undefined); page.set('css')"
+        (click)="selectPage('css')"
       >
         {{ t('Custom CSS') }}
       </button>
@@ -39,7 +39,7 @@
         class="rounded px-3 py-1.5"
         [disabled]="switching()"
         [attr.aria-pressed]="page() === 'keys'"
-        (click)="choice.set(undefined); page.set('keys')"
+        (click)="selectPage('keys')"
       >
         {{ t('Shortcuts') }}
       </button>
@@ -48,7 +48,7 @@
         class="rounded px-3 py-1.5 aria-pressed:bg-accent aria-pressed:text-on-accent"
         [disabled]="switching()"
         [attr.aria-pressed]="page() === 'ai'"
-        (click)="choice.set(undefined); showAI()"
+        (click)="showAI()"
       >
         {{ t('AI') }}
       </button>
@@ -57,7 +57,7 @@
         class="rounded px-3 py-1.5 aria-pressed:bg-accent aria-pressed:text-on-accent"
         [disabled]="switching()"
         [attr.aria-pressed]="page() === 'library'"
-        (click)="page.set('library')"
+        (click)="selectPage('library')"
       >
         {{ t('Library') }}
       </button>
