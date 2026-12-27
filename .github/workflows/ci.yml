@@ -96,6 +96,13 @@ jobs:
           version: 12.30.1
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:dev
+      - name: Install docmd CLI
+        run: npm install --global @docmd/core@0.10.3
+      - name: Build and verify GitHub Pages artifact
+        working-directory: .
+        run: |
+          pnpm build-pages
+          pnpm test:pages
 
   postgres:
     runs-on: ubuntu-24.04

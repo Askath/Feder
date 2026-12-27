@@ -7,7 +7,7 @@ description: Write local Markdown notes on macOS, preview diagrams and find save
 
 Write in Markdown, see the finished page beside your draft and keep your notes on your Mac. When you need an idea again, press **⌘O** and search by title, tag or a phrase you remember.
 
-[Write your first note](first-note.md){.docmd-button} [Browse keyboard shortcuts](shortcuts.md)
+[Write your first note](first-note.md){.docmd-button} [Browse keyboard shortcuts](shortcuts.md) · [Feder website](https://askath.github.io/Feder/)
 
 ![The Photo walk checklist in light mode, with the original Markdown and its preview side by side](/assets/guide/photo-walk.png)
 

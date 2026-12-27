@@ -6,7 +6,10 @@ import dark from '../../../.github/images/feder-dark.png';
 
 const repository = 'https://github.com/Askath/Feder';
 const releases = repository + '/releases';
-const guides = 'https://askath.github.io/Feder/';
+const guides =
+  import.meta.env.BASE_URL === '/'
+    ? 'https://askath.github.io/Feder/guide/'
+    : import.meta.env.BASE_URL.replace(/\/$/, '') + '/guide/';
 const links = [
   ['Overview', '#overview'],
   ['Features', '#features'],

@@ -7,6 +7,8 @@
     "ng": "ng",
     "start": "ng serve",
     "electron": "ng build && scripts/electron.sh .",
+    "build-pages": "pnpm --dir webpage build:pages && pnpm build-docs && node scripts/assemble-pages.cjs",
+    "test:pages": "node --test scripts/pages.test.cjs",
     "build-docs": "docmd build && cp assets/guide/example.css assets/guide/classic-dark.css guide-site/assets/guide/",
     "serve-docs": "docmd serve",
     "build-specs": "docmd build -c docmd.spec.json",
