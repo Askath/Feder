@@ -390,7 +390,12 @@ test('validates editor preferences and persists them across library sessions', (
     fontSize: 14,
     theme: 'dark',
   });
-  const preferences = { fontFamily: 'local:Helvetica Neue', fontSize: 21, theme: 'dark' };
+  const preferences = {
+    fontFamily: 'local:Helvetica Neue',
+    fontSize: 21,
+    theme: 'dark',
+    vim: true,
+  };
   library.saveEditorPreferences(preferences);
   for (const invalid of [
     null,
@@ -399,6 +404,7 @@ test('validates editor preferences and persists them across library sessions', (
     { ...preferences, fontFamily: 'local:Foo\nBar' },
     { ...preferences, fontFamily: 'local:' + 'A'.repeat(257) },
     { ...preferences, fontSize: 14.5 },
+    { ...preferences, vim: 'yes' },
     { ...preferences, fontSize: 9 },
     { ...preferences, fontSize: 33 },
   ]) {

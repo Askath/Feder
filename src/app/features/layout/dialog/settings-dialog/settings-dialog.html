@@ -366,6 +366,19 @@
         </fieldset>
       } @else if (page() === 'keys') {
         <h3 id="settings-page-title" class="font-semibold">Keyboard shortcuts</h3>
+        <label class="my-3 flex items-center gap-2">
+          <input
+            #vimMode
+            type="checkbox"
+            [checked]="vim()"
+            (change)="vim.set(vimMode.checked)"
+            [disabled]="saving()"
+          />
+          Vim mode
+        </label>
+        @if (vim()) {
+          <p class="text-sm">Press i to insert, Escape for normal mode and :w to save.</p>
+        }
         @for (item of shortcuts; track item[0]) {
           <p class="flex justify-between py-2 border-b border-line">
             {{ item[1] }} <kbd>{{ modifier }} {{ item[0] }}</kbd>

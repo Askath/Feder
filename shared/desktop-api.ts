@@ -6,6 +6,7 @@ export interface EditorPreferences {
   fontFamily: 'default' | 'menlo' | 'consolas' | 'courier-new' | `local:${string}`;
   fontSize: number;
   theme?: string;
+  vim?: boolean;
 }
 
 export interface Project {

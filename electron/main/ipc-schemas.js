@@ -32,6 +32,7 @@ const saveNote = z.union([
 ]);
 
 const preferences = z.strictObject({
+  vim: z.boolean().optional(),
   fontFamily: z.union([
     z.enum(['default', 'menlo', 'consolas', 'courier-new']),
     z.templateLiteral(['local:', z.string().min(1).max(256)]),

@@ -98,6 +98,7 @@ export class SettingsDialog {
 
   protected readonly fontFamily = signal('');
   protected readonly fontSize = signal(String(defaultEditorPreferences.fontSize));
+  protected readonly vim = signal(false);
   protected readonly theme = signal('dark');
   private readonly settings = inject(EditorSettings);
   protected readonly session = inject(NoteSession);
@@ -194,6 +195,7 @@ export class SettingsDialog {
     this.loadedAI = false;
     this.key.set('');
     this.provider.set(this.savedProvider());
+    this.vim.set(preferences.vim ?? false);
     this.theme.set(preferences.theme ?? 'dark');
     this.fontFamily.set(fontName(preferences.fontFamily));
     void this.loadFonts();
@@ -233,6 +235,7 @@ export class SettingsDialog {
       fontFamily: this.fontFamily() ? `local:${this.fontFamily()}` : 'default',
       fontSize: Number(this.fontSize()),
       theme: this.theme(),
+      ...(this.vim() ? { vim: true } : {}),
     };
     this.error.set('');
     try {

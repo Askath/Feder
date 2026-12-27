@@ -51,6 +51,7 @@ function validEditorPreferences(preferences) {
       (typeof preferences.fontFamily === 'string' &&
         /^local:[^\x00-\x1f\x7f]{1,256}$/u.test(preferences.fontFamily) &&
         preferences.fontFamily.slice(6).trim().length > 0)) &&
+    (preferences.vim === undefined || typeof preferences.vim === 'boolean') &&
     Number.isInteger(preferences.fontSize) &&
     preferences.fontSize >= 10 &&
     preferences.fontSize <= 32 &&
@@ -643,6 +644,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
         const preferences = JSON.parse(value);
         return validEditorPreferences(preferences)
           ? {
+              ...(preferences.vim ? { vim: true } : {}),
               fontFamily: preferences.fontFamily,
               fontSize: preferences.fontSize,
               theme: preferences.theme ?? 'dark',
@@ -655,7 +657,10 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     saveEditorPreferences(preferences) {
       if (!validEditorPreferences(preferences)) throw new Error('Invalid editor preferences');
       const { fontFamily, fontSize, theme = 'dark' } = preferences;
-      setSetting('editor-preferences', JSON.stringify({ fontFamily, fontSize, theme }));
+      setSetting(
+        'editor-preferences',
+        JSON.stringify({ fontFamily, fontSize, theme, vim: preferences.vim }),
+      );
     },
     /** @returns {Awaited<ReturnType<import('../../shared/desktop-api').NoteLibrary['getProjects']>>} */
     getProjects() {

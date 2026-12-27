@@ -40,6 +40,7 @@ export class Editor implements AfterViewInit, OnDestroy {
   readonly preferences = input(defaultEditorPreferences);
   readonly viewMode = model<ViewMode>('split');
   readonly edited = output();
+  readonly saveRequested = output();
   readonly projectId = input<string>();
   readonly noteId = input<string>();
   readonly completionError = output<string>();
@@ -87,6 +88,31 @@ export class Editor implements AfterViewInit, OnDestroy {
   private readonly editorHost = viewChild.required<ElementRef<HTMLElement>>('editorHost');
   private readonly previewHost = viewChild<Preview, ElementRef<HTMLElement>>('previewHost', {
     read: ElementRef,
+  });
+  private readonly keyBindings = new Compartment();
+  private readonly vimEnabled = computed(() => !!this.preferences().vim);
+  private vimExtension?: ReturnType<typeof import('./vim-mode').vimMode>;
+  private readonly syncBindings = effect((cleanup) => {
+    let current = true;
+    cleanup(() => {
+      current = false;
+    });
+    if (!this.vimEnabled()) {
+      this.vimExtension = undefined;
+      this.editor?.dispatch({ effects: this.keyBindings.reconfigure([]) });
+      return;
+    }
+    void import('./vim-mode')
+      .then(({ vimMode }) => {
+        if (!current) return;
+        this.vimExtension = vimMode(() => {
+          this.saveRequested.emit();
+        });
+        this.editor?.dispatch({ effects: this.keyBindings.reconfigure(this.vimExtension) });
+      })
+      .catch(() => {
+        if (current) this.completionError.emit('Could not load Vim mode.');
+      });
   });
   private readonly themeCompartment = new Compartment();
   private readonly appearanceEffect = effect(() => {
@@ -362,6 +388,7 @@ export class Editor implements AfterViewInit, OnDestroy {
           this.writingRequested.emit();
         }),
         selectionTools,
+        this.keyBindings.of(this.vimExtension ?? []),
         basicSetup,
         savedIdentity,
         markdown(),
