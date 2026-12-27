@@ -248,3 +248,15 @@ it('announces independent failures without taking editor focus', async () => {
   expect(host.querySelector('[role=status]')).toBeTruthy();
   fixture.destroy();
 });
+
+it('protects unsaved new notes on close', () => {
+  const fixture = TestBed.createComponent(App);
+  fixture.detectChanges();
+  const host = fixture.nativeElement as HTMLElement;
+  const title = host.querySelector<HTMLInputElement>('[aria-label="Note title"]');
+  if (!title) throw new Error('Missing title');
+  title.value = 'Draft';
+  title.dispatchEvent(new Event('input'));
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+  fixture.destroy();
+});

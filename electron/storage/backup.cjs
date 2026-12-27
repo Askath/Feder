@@ -81,6 +81,14 @@ function restoreLibrary(db, directory, folder, transaction, index, schemaVersion
         settings: 'key,value',
       };
       for (const [table, fields] of Object.entries(tables)) {
+        // Schema v1 backups from before history was introduced have no such table.
+        if (
+          table === 'note_history' &&
+          !snapshot
+            .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='note_history'")
+            .get()
+        )
+          continue;
         const columns = fields.split(',');
         const insert = db.prepare(
           `INSERT INTO ${table} (${fields}) VALUES (${columns.map(() => '?')})`,

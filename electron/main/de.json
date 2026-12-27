@@ -369,5 +369,9 @@
   "to": "bis",
   "Fold line": "Zeile einklappen",
   "Unfold line": "Zeile ausklappen",
-  "Shift": "Umschalt"
+  "Shift": "Umschalt",
+  "Save changes before leaving this note?": "Änderungen vor dem Verlassen dieser Notiz speichern?",
+  "Dismiss error": "Fehlermeldung schließen",
+  "Dismiss warning": "Warnung schließen",
+  "Dismiss library error": "Bibliotheksfehler schließen"
 }

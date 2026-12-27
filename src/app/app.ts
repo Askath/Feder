@@ -123,7 +123,7 @@ export class App implements AfterViewInit {
   private readonly lifetime = inject(DestroyRef);
   protected readonly session = inject(NoteSession);
   private readonly deferredSave = new DebouncedSave(
-    () => this.busy,
+    () => this.busy || this.editingTitle,
     () => {
       if (this.session.id() && this.session.dirty()) void this.save(undefined, false, true);
     },
@@ -134,6 +134,7 @@ export class App implements AfterViewInit {
     if (this.session.id()) this.deferredSave.schedule();
   }
 
+  protected editingTitle = false;
   protected originalTitle = '';
   protected operation: 'idle' | 'placing' | 'saving' | 'switching' = 'idle';
   private readonly notes = inject(NOTE_LIBRARY);
@@ -270,7 +271,7 @@ export class App implements AfterViewInit {
       this.deferredSave.cancel();
     });
     const protectDraft = (event: BeforeUnloadEvent) => {
-      if ((this.session.id() || this.session.temporary()) && this.session.dirty()) {
+      if (this.session.dirty()) {
         event.preventDefault();
       }
     };
@@ -474,7 +475,7 @@ export class App implements AfterViewInit {
         watchNote(
           this.notes,
           this.session,
-          () => this.busy,
+          () => this.busy || this.editingTitle,
           reloadEditor(this.editor),
           () => {
             this.deferredSave.cancel();
@@ -535,7 +536,7 @@ export class App implements AfterViewInit {
 
   protected offerFileRequest(): Promise<void> {
     return this.native.check({
-      busy: () => this.busy,
+      busy: () => this.busy || this.editingTitle,
       project: (command) => {
         this.projectDialog().show(command);
       },
