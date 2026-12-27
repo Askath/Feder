@@ -1,22 +1,35 @@
+const { CreationChanged } = require('../electron/main/creation-changed.cjs');
+const { createOnce, ReceiptDenied } = require('./receipts.cjs');
 const { createServer } = require('node:http');
 const { timingSafeEqual } = require('node:crypto');
+const { projectContext } = require('./project-context.cjs');
 const { Pool } = require('pg');
 const { initialize, perform } = require('./storage.cjs');
 const { requests } = require('../electron/main/ipc-schemas.js');
-const { methods } = require('../electron/main/http-library.cjs');
+const { methods, creates } = require('../electron/main/http-library.cjs');
 const { validateImage } = require('../electron/storage/image-validation.cjs');
 async function transaction(pool, operation) {
   const db = await pool.connect();
+  let discard = false;
   try {
     await db.query('BEGIN');
     const result = await operation(db);
+    discard = true;
     await db.query('COMMIT');
+    discard = false;
     return result;
   } catch (error) {
-    await db.query('ROLLBACK');
+    // A failed COMMIT acknowledgement does not tell us whether it committed.
+    // Discard the connection and let the next attempt consult the receipt.
+    if (discard) throw new Error('Commit uncertain', { cause: error });
+    try {
+      await db.query('ROLLBACK');
+    } catch {
+      discard = true;
+    }
     throw error;
   } finally {
-    db.release();
+    db.release(discard);
   }
 }
 
@@ -42,6 +55,7 @@ async function createBackend(pool, token, source, scopedTokens = {}) {
       return expected.length === credential.length && timingSafeEqual(expected, credential);
     });
     if (!grant || req.method !== 'POST' || req.url !== '/library') return res.writeHead(403).end();
+    let executing = false;
     try {
       let size = 0;
       const parts = [];
@@ -50,7 +64,31 @@ async function createBackend(pool, token, source, scopedTokens = {}) {
         if (size > 30 * 1024 * 1024) return res.writeHead(413).end();
         parts.push(part);
       }
-      const { method, args } = JSON.parse(Buffer.concat(parts).toString('utf8'));
+      const { method, args, operationId } = JSON.parse(Buffer.concat(parts).toString('utf8'));
+      if (method === 'projectExcerpts') {
+        const [project, terms, options] = args;
+        requests['get-explorer'].parse([project]);
+        if (
+          args.length !== 3 ||
+          !Array.isArray(terms) ||
+          terms.length > 12 ||
+          !terms.every(
+            (word) =>
+              typeof word === 'string' && word.length <= 15000 && /^[\p{L}\p{N}]+$/u.test(word),
+          ) ||
+          typeof options?.local !== 'boolean' ||
+          (options.completion?.noteId != null && typeof options.completion.noteId !== 'string')
+        )
+          throw Error('Invalid search');
+        if (grant[1] && !grant[1].includes(project)) throw Error('Unavailable');
+        const controller = new AbortController();
+        res.once('close', () => controller.abort());
+        const result = await transaction(pool, (db) =>
+          projectContext(pool, db, project, terms, options, controller.signal),
+        );
+        res.setHeader('Content-Type', 'application/json');
+        return res.end(JSON.stringify({ result }));
+      }
       if (!methods.includes(method)) throw Error('Unknown method');
       const channel = method.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
       let params;
@@ -65,11 +103,35 @@ async function createBackend(pool, token, source, scopedTokens = {}) {
       } else if (method === 'changedNote' && args[2] === 0) {
         params = [...requests['open-note'].parse(args.slice(0, 2)), 0];
       } else params = requests[channel].parse(args);
-      const result = await transaction(pool, (db) => perform(db, method, params, grant[1]));
+      if (
+        operationId !== undefined &&
+        (!creates(method, params) ||
+          typeof operationId !== 'string' ||
+          !/^[a-f0-9-]{36}$/.test(operationId))
+      )
+        throw Error('Invalid operation');
+      executing = true;
+      const result = await transaction(pool, (db) =>
+        operationId
+          ? createOnce(db, operationId, method, params, grant)
+          : perform(db, method, params, grant[1]),
+      );
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ result }));
     } catch (error) {
-      res.writeHead(error.message === 'Conflict' ? 409 : 400).end();
+      if (error instanceof ReceiptDenied) return res.writeHead(403).end();
+      if (error instanceof CreationChanged)
+        return res
+          .writeHead(409, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ createdId: error.createdId }));
+      if (error.message === 'Conflict') return res.writeHead(409).end();
+      const rejected =
+        !executing ||
+        error.code?.startsWith('23') ||
+        ['Unavailable', 'Missing title', 'Missing name', 'Invalid operation'].includes(
+          error.message,
+        );
+      res.writeHead(rejected ? 400 : 503).end();
     }
   });
 }

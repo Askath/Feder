@@ -105,7 +105,7 @@ function validateBackup(snapshot, folder, schemaVersion) {
 
 // This value survives even restores in which a previously edited note disappears.
 // Every restored head must be newer than all revisions previously observed here.
-function nextRevision(db, snapshot) {
+function nextRevision(db, snapshot = db) {
   db.exec(
     'CREATE TABLE IF NOT EXISTS restore_clock (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL)',
   );
@@ -159,4 +159,4 @@ async function restoreLibrary(db, directory, folder, options) {
     snapshot.close();
   }
 }
-module.exports = { exportLibrary, restoreLibrary };
+module.exports = { exportLibrary, restoreLibrary, nextRevision };

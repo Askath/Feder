@@ -35,7 +35,7 @@ test('backend contracts have an isolated PostgreSQL service and their own depend
   assert.match(postgres.services.db.image, /^postgres:\d+/);
   const runs = postgres.steps.map((step) => step.run).join('\n');
   assert.match(runs, /--dir backend install --frozen-lockfile/);
-  assert.match(runs, /--dir backend audit/);
+  assert.match(runs, /--dir backend --ignore-workspace audit/);
   assert.match(runs, /node --test backend\/postgres.test.cjs/);
   assert.match(postgres.env.TEST_DATABASE_URL, /127\.0\.0\.1/);
   const config = parse(readFileSync(join(__dirname, 'dependabot.yml'), 'utf8'));

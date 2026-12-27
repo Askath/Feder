@@ -2,6 +2,8 @@ const { readFileSync, constants } = require('node:fs');
 const { join } = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { randomUUID, randomBytes } = require('node:crypto');
+const { indexBody, searchBodies } = require('./search.cjs');
+const { upgrade, folderKey } = require('./migrations.cjs');
 const { withIdentity } = require('../electron/storage/identity.cjs');
 const {
   parseFrontMatter,
@@ -13,24 +15,15 @@ const { attachmentDestinations } = require('../electron/storage/attachment-markd
 const publicId = (prefix) => prefix + randomBytes(6).toString('hex');
 const fields =
   'id,project AS "projectId",coalesce(folder,project) AS "notebookId",title,revision,updated_at::float8 AS "updatedAt",tags';
-function terms(text) {
-  return (
-    text
-      .normalize('NFD')
-      .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
-      .normalize('NFC')
-      .toLowerCase()
-      .match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) ?? []
-  );
-}
 function metadata(markdown) {
   const doc = parseFrontMatter(markdown);
-  return [parseTags(doc), doc?.get('template') === 'yes', terms(markdownBody(markdown)).join(' ')];
+  return [parseTags(doc), doc?.get('template') === 'yes'];
 }
 async function insert(db, n) {
-  return (
+  const note = (
     await db.query(
-      `INSERT INTO notes VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,to_tsvector('simple',$12)) RETURNING ${fields},markdown`,
+      `INSERT INTO notes(id,public_id,project,folder,title,markdown,revision,created_at,updated_at,tags,template)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING ${fields},markdown`,
       [
         n.id,
         n.public_id,
@@ -45,11 +38,13 @@ async function insert(db, n) {
       ],
     )
   ).rows[0];
+  await indexBody(db, note);
+  return note;
 }
 
 async function initialize(db, source) {
-  await db.query(readFileSync(join(__dirname, '001-library.sql'), 'utf8'));
-  if ((await db.query('SELECT 1 FROM state')).rowCount) {
+  await upgrade(db);
+  if ((await db.query('SELECT 1 FROM projects LIMIT 1')).rowCount) {
     if (source) throw Error('Migrate only into an empty database');
     return;
   }
@@ -58,7 +53,6 @@ async function initialize(db, source) {
       "INSERT INTO projects(id,name,public_id) VALUES('default','Default project',$1)",
       [publicId('p')],
     );
-    await db.query("INSERT INTO state(active) VALUES('default')");
     return;
   }
   const sqlite = new DatabaseSync(join(source, 'notes.sqlite'), { readOnly: true });
@@ -70,22 +64,18 @@ async function initialize(db, source) {
     if (sqlite.prepare('PRAGMA user_version').get().user_version !== 1)
       throw Error('Unsupported schema');
     for (const p of rows('projects'))
-      await db.query('INSERT INTO projects VALUES($1,$2,$3,$4,$5)', [
+      await db.query('INSERT INTO projects(id,public_id,name,sort) VALUES($1,$2,$3,$4)', [
         p.id,
         p.public_id,
         p.name,
         setting('explorer-sort:' + p.id) ?? 'recent',
-        setting('last-note:' + p.id),
       ]);
-    await db.query('INSERT INTO state(active) VALUES ($1)', [setting('last-project') ?? 'default']);
     for (const f of rows('notebooks'))
       if (f.project_id !== f.id)
-        await db.query('INSERT INTO folders VALUES($1,$2,$3,$4)', [
-          f.project_id,
-          f.id,
-          f.name,
-          f.parent_id,
-        ]);
+        await db.query(
+          'INSERT INTO folders(project,id,name,parent,name_key) VALUES($1,$2,$3,$4,$5)',
+          [f.project_id, f.id, f.name, f.parent_id, folderKey(f.name)],
+        );
     for (const n of rows('notes')) await insert(db, n);
     if (sqlite.prepare("SELECT 1 FROM sqlite_schema WHERE name='note_history'").get())
       for (const h of rows('note_history'))
@@ -120,32 +110,53 @@ async function perform(db, method, args, allowed) {
   };
   const [a, b, c, d] = args;
   const project = typeof a === 'object' ? a.projectId : a;
-  const visible = await query(
-    'SELECT id,name FROM projects WHERE ($1::text[] IS NULL OR id=ANY($1)) ORDER BY name',
-    allowed,
-  );
-  const ids = visible.map((p) => p.id);
-  // A restricted token can only read or modify its assigned projects.
-  if (method === 'getProjects') {
-    const active = await one('SELECT active FROM state');
-    const lastProjectId = ids.includes(active.active) ? active.active : ids[0];
-    const { last_note: lastNoteId } = await one(
-      'SELECT last_note FROM projects WHERE id=$1',
-      lastProjectId,
+  if (method === 'libraryVersion') {
+    // Only changes to visible projects invalidate this client's explorer.
+    const row = await one(
+      `SELECT coalesce(json_agg(json_build_array(id,version) ORDER BY id)::text,'[]') AS version
+      FROM projects WHERE $1::text[] IS NULL OR id=ANY($1)`,
+      allowed,
     );
-    return { projects: visible, lastProjectId, lastNoteId };
+    return row.version;
   }
-  if (method === 'libraryVersion') return (await one('SELECT version::text FROM state')).version;
+  if (method === 'getProjects') {
+    const projects = await query(
+      'SELECT id,name FROM projects WHERE $1::text[] IS NULL OR id=ANY($1) ORDER BY name,id',
+      allowed,
+    );
+    if (!projects.length) throw Error('Unavailable');
+    // New clients need a deterministic initial selection. Navigation stays local.
+    return {
+      projects,
+      lastProjectId: projects.find((p) => p.id === 'default')?.id ?? projects[0].id,
+      lastNoteId: null,
+    };
+  }
   if (method === 'listTemplates')
     return query(
-      `SELECT ${fields},(SELECT name FROM projects WHERE id=notes.project) AS project FROM notes WHERE template AND project=ANY($1) ORDER BY title`,
-      ids,
+      `SELECT ${fields},(SELECT name FROM projects WHERE id=notes.project) AS project FROM notes WHERE template AND ($1::text[] IS NULL OR project=ANY($1)) ORDER BY title`,
+      allowed,
     );
   if (method === 'readTemplate')
     return markdownBody(
-      (await one('SELECT markdown FROM notes WHERE template AND id=$1 AND project=ANY($2)', a, ids))
-        .markdown,
+      (
+        await one(
+          'SELECT markdown FROM notes WHERE template AND id=$1 AND ($2::text[] IS NULL OR project=ANY($2))',
+          a,
+          allowed,
+        )
+      ).markdown,
     );
+  if (method === 'createProject') {
+    if (allowed || !a.trim()) throw Error('Unavailable');
+    return one(
+      'INSERT INTO projects(id,name,public_id) VALUES($1,$2,$3) RETURNING id,name',
+      randomUUID(),
+      a.trim().normalize('NFC'),
+      publicId('p'),
+    );
+  }
+  if (allowed && !allowed.includes(project)) throw Error('Unavailable');
   if (
     [
       'saveNote',
@@ -153,30 +164,19 @@ async function perform(db, method, args, allowed) {
       'moveNote',
       'copyNote',
       'createFolder',
-      'createProject',
       'setExplorerSort',
+      'addImage',
     ].includes(method)
-  )
-    await query('UPDATE state SET version=version+1');
-  if (method === 'createProject') {
-    if (allowed || !a.trim()) throw Error('Unavailable');
-    const p = await one(
-      'INSERT INTO projects(id,name,public_id) VALUES($1,$2,$3) RETURNING id,name',
-      randomUUID(),
-      a.trim(),
-      publicId('p'),
-    );
-    await query('UPDATE state SET active=$1', p.id);
-    return p;
+  ) {
+    await one('UPDATE projects SET version=version+1 WHERE id=$1 RETURNING id', project);
+  } else {
+    await one('SELECT 1 FROM projects WHERE id=$1', project);
   }
-  if (!ids.includes(project)) throw Error('Unavailable');
   const note = async (id) =>
     one(`SELECT ${fields},markdown FROM notes WHERE project=$1 AND id=$2`, project, id);
-  const remember = (id) => query('UPDATE projects SET last_note=$2 WHERE id=$1', project, id);
   switch (method) {
     case 'openProject':
     case 'getExplorer': {
-      if (method === 'openProject') await query('UPDATE state SET active=$1', a);
       const rows = await query(
         `SELECT ${fields},template AS "isTemplate",left(markdown,512) AS excerpt FROM notes WHERE project=$1 ORDER BY updated_at DESC,title,id`,
         a,
@@ -196,17 +196,17 @@ async function perform(db, method, args, allowed) {
     case 'createFolder':
       if (!b.trim()) throw Error('Missing name');
       return one(
-        'INSERT INTO folders VALUES($1,$2,$3,$4) RETURNING id,name,parent AS "parentId"',
+        'INSERT INTO folders(project,id,name,parent,name_key) VALUES($1,$2,$3,$4,$5) RETURNING id,name,parent AS "parentId"',
         a,
         randomUUID(),
-        b.trim(),
+        b.trim().normalize('NFC'),
         c,
+        folderKey(b),
       );
     case 'moveNote':
       await one('UPDATE notes SET folder=$3 WHERE project=$1 AND id=$2 RETURNING id', a, b, c);
       return;
     case 'openNote':
-      await remember(b);
       return note(b);
     case 'changedNote':
       return (
@@ -245,17 +245,8 @@ async function perform(db, method, args, allowed) {
       return (
         await one('INSERT INTO images VALUES($1,$2,$3,$4) RETURNING id', randomUUID(), b, d, c)
       ).id;
-    case 'searchNoteBodies': {
-      const expression = terms(a.query)
-        .map((t) => t + ':*')
-        .join(' & ');
-      if (!expression) return [];
-      return query(
-        `SELECT id AS "noteId" FROM notes,to_tsquery('simple',$2) q WHERE project=$1 AND body @@ q ORDER BY ts_rank_cd(body,q) DESC,id`,
-        project,
-        expression,
-      );
-    }
+    case 'searchNoteBodies':
+      return searchBodies(db, project, a.query);
     case 'copyNote':
     case 'importNote':
     case 'saveNote': {
@@ -285,8 +276,8 @@ async function perform(db, method, args, allowed) {
           markdown === previous.markdown && title === previous.title
             ? previous.updated_at
             : Math.max(Number(previous.updated_at) + 1, Date.now());
-        return one(
-          `UPDATE notes SET title=$3,markdown=$4,updated_at=$5,revision=revision+1,tags=$6,template=$7,body=to_tsvector('simple',$8) WHERE project=$1 AND id=$2 RETURNING ${fields},markdown`,
+        const updated = await one(
+          `UPDATE notes SET title=$3,markdown=$4,updated_at=$5,revision=revision+1,tags=$6,template=$7 WHERE project=$1 AND id=$2 RETURNING ${fields},markdown`,
           project,
           a.noteId,
           title,
@@ -294,6 +285,9 @@ async function perform(db, method, args, allowed) {
           timestamp,
           ...metadata(markdown),
         );
+        if (markdown !== previous.markdown || title !== previous.title)
+          await indexBody(db, updated, { replace: true });
+        return updated;
       }
       const copy = method === 'copyNote';
       let markdown = copy ? d : a.markdown;
@@ -305,8 +299,15 @@ async function perform(db, method, args, allowed) {
       const images = new Map();
       if (copy) {
         await note(b);
-        for (const ref of attachmentDestinations(markdown).sort((x, y) => y.from - x.from)) {
-          if (!images.has(ref.id)) images.set(ref.id, randomUUID());
+        const refs = attachmentDestinations(markdown);
+        const owned = await query(
+          'SELECT id FROM images WHERE note=$1 AND id=ANY($2::text[])',
+          b,
+          refs.map((ref) => ref.id),
+        );
+        for (const image of owned) images.set(image.id, randomUUID());
+        for (const ref of refs.sort((x, y) => y.from - x.from)) {
+          if (!images.has(ref.id)) continue;
           markdown =
             markdown.slice(0, ref.from) +
             'attachment/' +
@@ -332,8 +333,6 @@ async function perform(db, method, args, allowed) {
           old,
           b,
         );
-      await remember(id);
-      if (method === 'importNote') await query('UPDATE state SET active=$1', project);
       return created;
     }
     default:
