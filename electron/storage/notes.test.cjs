@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { DatabaseSync } = require('node:sqlite');
 const {
+  readdirSync,
   symlinkSync,
   mkdtempSync,
   mkdirSync,
@@ -1189,15 +1190,17 @@ test('export and restore include attachments and reject incomplete backups befor
   const bytes = Buffer.from('test attachment');
   const image = await first.addImage('default', note.id, bytes, 'image/png');
   const backup = await first.exportLibrary(directory(t));
-  second.restoreLibrary(backup);
-  assert.deepEqual(second.readNote('default', note.id), note);
+  await second.restoreLibrary(backup);
+  const restored = second.readNote('default', note.id);
+  assert.ok(restored.revision > note.revision);
+  assert.deepEqual(restored, { ...note, revision: restored.revision });
   assert.deepEqual((await second.readImage('default', note.id, image)).bytes, bytes);
   assert.deepEqual(await second.searchNoteBodies({ projectId: 'default', query: 'uniquephrase' }), [
     { noteId: note.id },
   ]);
   const fresh = second.saveNote({ projectId: 'default', title: 'B', markdown: 'other' });
   rmSync(join(backup, 'attachments', image));
-  assert.throws(() => second.restoreLibrary(backup));
+  await assert.rejects(second.restoreLibrary(backup));
   assert.equal(second.readNote('default', fresh.id).title, 'B');
 });
 
@@ -1209,6 +1212,121 @@ test('restores a schema v1 backup created before note history', async (t) => {
   const legacy = new DatabaseSync(join(backup, 'notes.sqlite'));
   legacy.exec('DROP TABLE note_history');
   legacy.close();
-  library.restoreLibrary(backup);
-  assert.deepEqual(library.readNote('default', note.id), note);
+  await library.restoreLibrary(backup);
+  const restored = library.readNote('default', note.id);
+  assert.ok(restored.revision > note.revision);
+  assert.deepEqual(restored, { ...note, revision: restored.revision });
+});
+
+test('restore checks for a concurrent commit after acquiring the write lock', async (t) => {
+  const root = directory(t);
+  const library = openLibrary(root);
+  const writer = openLibrary(root);
+  t.after(() => {
+    writer.close();
+    library.close();
+  });
+  const source = await library.exportLibrary(directory(t));
+  const exec = DatabaseSync.prototype.exec;
+  let committed;
+  t.mock.method(DatabaseSync.prototype, 'exec', function (sql) {
+    if (sql === 'BEGIN IMMEDIATE' && !committed) {
+      committed = true;
+      committed = writer.saveNote({ projectId: 'default', title: 'Concurrent', markdown: 'keep' });
+    }
+    return exec.call(this, sql);
+  });
+  await assert.rejects(library.restoreLibrary(source), /Library changed/);
+  assert.equal(library.readNote('default', committed.id).markdown, committed.markdown);
+});
+
+test('restore advances revisions across missing notes, restarts and repeated backups', async (t) => {
+  const root = directory(t);
+  let library = openLibrary(root);
+  const client = openLibrary(root);
+  t.after(() => {
+    client.close();
+    library.close();
+  });
+  const empty = await library.exportLibrary(directory(t));
+  const first = library.saveNote({ projectId: 'default', title: 'Plan', markdown: 'first' });
+  const ref = { projectId: 'default', noteId: first.id };
+  const update = (revision, markdown) =>
+    client.saveNote({ ...ref, expectedRevision: revision, markdown });
+  const second = update(first.revision, 'second');
+  const saved = await library.exportLibrary(directory(t));
+  const stale = update(second.revision, 'third');
+  await library.restoreLibrary(saved);
+  const fresh = client.changedNote('default', first.id, stale.revision);
+  assert.ok(fresh.revision > stale.revision);
+  assert.equal(fresh.markdown, second.markdown);
+  assert.equal(client.readVersion('default', first.id, first.revision), first.markdown);
+  const edited = update(fresh.revision, 'edited');
+  assert.equal(client.readVersion('default', first.id, fresh.revision), second.markdown);
+  assert.throws(() => update(stale.revision, 'stale'), /REVISION_CONFLICT/);
+  await library.restoreLibrary(empty);
+  library.close();
+  library = openLibrary(root);
+  await library.restoreLibrary(saved);
+  assert.ok(client.readNote('default', first.id).revision > edited.revision);
+  for (const revision of [second.revision, stale.revision, fresh.revision, edited.revision])
+    assert.throws(() => update(revision, 'stale'), /REVISION_CONFLICT/);
+  library.removeDefaults();
+  assert.deepEqual(
+    library.listNotes('default').map((n) => n.id),
+    [first.id],
+  );
+});
+
+test('restore validates the source before a degraded safety export and requires consent', async (t) => {
+  const root = directory(t);
+  const library = openLibrary(root);
+  t.after(() => library.close());
+  const note = library.saveNote({ projectId: 'default', title: 'Draft', markdown: 'body' });
+  const bytes = Buffer.from('test attachment');
+  const lost = await library.addImage('default', note.id, bytes, 'image/png');
+  const kept = await library.addImage('default', note.id, bytes, 'image/png');
+  const source = await library.exportLibrary(directory(t));
+  const invalid = await library.exportLibrary(directory(t));
+  rmSync(join(invalid, 'attachments', lost));
+  rmSync(join(root, 'attachments', lost));
+  const live = library.saveNote({ projectId: 'default', title: 'Keep safe', markdown: 'new' });
+  await assert.rejects(library.exportLibrary(directory(t)));
+  const copies = () => readdirSync(root).filter((name) => name.startsWith('Feder-backup-'));
+  await assert.rejects(library.restoreLibrary(invalid, () => assert.fail('invalid source')));
+  assert.deepEqual(copies(), []);
+  let warned = false;
+  assert.equal(
+    await library.restoreLibrary(source, async () => {
+      warned = true;
+      return false;
+    }),
+    false,
+  );
+  assert.ok(warned);
+  assert.equal(await library.readImage('default', note.id, lost), null);
+  assert.equal(library.readNote('default', live.id).title, live.title);
+  const safety = join(root, copies()[0]);
+  assert.deepEqual(JSON.parse(readFileSync(join(safety, 'missing-attachments.json'), 'utf8')), [
+    lost,
+  ]);
+  assert.deepEqual(readFileSync(join(safety, 'attachments', kept)), bytes);
+  const snapshot = new DatabaseSync(join(safety, 'notes.sqlite'), { readOnly: true });
+  assert.equal(
+    snapshot.prepare('SELECT title FROM notes WHERE id=?').get(live.id).title,
+    live.title,
+  );
+  snapshot.close();
+  const writer = openLibrary(root);
+  t.after(() => writer.close());
+  await assert.rejects(
+    library.restoreLibrary(source, () => {
+      writer.saveNote({ projectId: 'default', title: 'New during consent', markdown: 'work' });
+      return true;
+    }),
+    /Library changed/,
+  );
+  assert.equal(await library.readImage('default', note.id, lost), null);
+  assert.equal(await library.restoreLibrary(source, async () => true), true);
+  assert.deepEqual((await library.readImage('default', note.id, lost)).bytes, bytes);
 });

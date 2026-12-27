@@ -496,12 +496,38 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     }
   }
 
+  function libraryVersion() {
+    requireCompatibleSchema();
+    return `${db.prepare('PRAGMA data_version').get().data_version}:${db.prepare('SELECT total_changes() AS changes').get().changes}`;
+  }
+
+  function starterIds() {
+    return [
+      ...sampleNotes.map((note) => note.id),
+      ...starterTemplates().map((file) => 'template-' + parse(file).name),
+    ];
+  }
+
+  function starterRevision(id) {
+    return Number(getSetting('starter-revision:' + id) ?? 1);
+  }
+
+  function advanceHeads(revision) {
+    // A restored untouched starter is still removable, even after another backup cycle.
+    const untouched = db.prepare(
+      "SELECT 1 FROM notes WHERE project_id='default' AND id=? AND revision=?",
+    );
+    for (const id of starterIds()) {
+      if (untouched.get(id, starterRevision(id)))
+        setSetting('starter-revision:' + id, String(revision));
+    }
+    // Leave archived revision numbers and Markdown intact.
+    db.prepare('UPDATE notes SET revision=?').run(revision);
+  }
+
   return {
     close,
-    libraryVersion() {
-      requireCompatibleSchema();
-      return `${db.prepare('PRAGMA data_version').get().data_version}:${db.prepare('SELECT total_changes() AS changes').get().changes}`;
-    },
+    libraryVersion,
     async copyNote(projectId, sourceNoteId, title, markdown) {
       readNote(projectId, sourceNoteId);
       if (typeof markdown !== 'string') throw Error('Invalid note');
@@ -585,15 +611,11 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     },
     removeDefaults() {
       transaction(() => {
-        const ids = [
-          ...sampleNotes.map((note) => note.id),
-          ...starterTemplates().map((file) => 'template-' + parse(file).name),
-        ];
         const remove =
-          db.prepare(`DELETE FROM notes WHERE project_id='default' AND notebook_id='default' AND id=? AND revision=1
+          db.prepare(`DELETE FROM notes WHERE project_id='default' AND notebook_id='default' AND id=? AND revision=?
            AND NOT EXISTS (SELECT 1 FROM images WHERE note_id=notes.id)`);
-        for (const id of ids) {
-          if (!remove.run(id).changes) continue;
+        for (const id of starterIds()) {
+          if (!remove.run(id, starterRevision(id)).changes) continue;
           db.prepare('DELETE FROM notes_fts WHERE note_id=?').run(id);
           db.prepare("DELETE FROM settings WHERE key='last-note:default' AND value=?").run(id);
         }
@@ -602,18 +624,18 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     exportLibrary(parent) {
       return backup.exportLibrary(db, directory, parent);
     },
-    restoreLibrary(folder) {
-      backup.restoreLibrary(
-        db,
-        directory,
-        folder,
+    restoreLibrary(folder, confirmIncomplete = async () => false) {
+      return backup.restoreLibrary(db, directory, folder, {
         transaction,
-        (note) => {
+        libraryVersion,
+        schemaVersion,
+        confirmIncomplete,
+        advanceHeads,
+        index(note) {
           indexNote(note);
           indexMetadata(note);
         },
-        schemaVersion,
-      );
+      });
     },
     resetLibrary() {
       const images = db.prepare('SELECT id FROM images').all();
@@ -621,7 +643,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
         db.exec(`
           DELETE FROM notes_fts;
           DELETE FROM notes;
-          DELETE FROM settings WHERE key GLOB 'last-note:*'
+          DELETE FROM settings WHERE key GLOB 'starter-revision:*' OR key GLOB 'last-note:*'
             OR key GLOB 'explorer-sort:*' OR key IN ('sample-notes-seeded', 'starter-templates-seeded');
         `);
         db.prepare('DELETE FROM notebooks WHERE project_id != ? OR id != ?').run(

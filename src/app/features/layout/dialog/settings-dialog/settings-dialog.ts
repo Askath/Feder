@@ -121,7 +121,7 @@ export class SettingsDialog {
     this.working.set(true);
     this.error.set('');
     try {
-      if (await this.api.maintainLibrary(action)) window.location.reload();
+      await this.api.maintainLibrary(action);
     } catch {
       this.error.set(
         'Library operation failed. Check folder permissions, available space and backup contents.',
