@@ -74,3 +74,15 @@ test('passes window context and validated arguments and drops malformed one-way 
     [parent, event],
   ]);
 });
+
+test('redacts internal failures while preserving public conflict messages', async () => {
+  for (const [message, expected] of [
+    ['ENOENT: /secret/notes.sqlite', 'Could not complete the request.'],
+    ['REVISION_CONFLICT: Note revision conflict', 'REVISION_CONFLICT: Note revision conflict'],
+  ]) {
+    const { handles, event } = setup(async () => {
+      throw Error(message);
+    });
+    await assert.rejects(handles.get('open-note')(event, 'p', 'n'), { message: expected });
+  }
+});

@@ -1,3 +1,4 @@
+const { isMarkdown, decodeMarkdown } = require('./bounded-file.cjs');
 const { identities, withIdentity } = require('./identity.cjs');
 const { bodyMatchExpression, searchBodies, startSearchWorker } = require('./body-search.cjs');
 const { randomUUID } = require('node:crypto');
@@ -84,12 +85,9 @@ function explorerExcerpt(prefix) {
     .slice(0, 144);
 }
 
-function isMarkdown(filename) {
-  return ['.md', '.markdown'].includes(extname(filename).toLowerCase());
-}
-
+// Bundled templates and legacy migration keep their original size compatibility.
 function readMarkdown(filename) {
-  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(filename));
+  return decodeMarkdown(readFileSync(filename));
 }
 
 function openLibrary(directory, { backgroundSearch = false, generateId, readOnly = false } = {}) {

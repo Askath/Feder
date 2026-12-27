@@ -1,7 +1,7 @@
 // @ts-check
 const { z } = require('zod');
 
-const id = z.string().min(1);
+const id = z.string().min(1).max(1024);
 const revision = z.int().positive();
 const sort = z.enum(['recent', 'name']);
 const project = z.strictObject({ id, name: z.string() });
@@ -90,7 +90,12 @@ const requests = {
   'ai-provider': noArgs,
   'ai-settings': z.tuple([aiConfig.extend({ key: z.string() })]),
   'ai-run': z.tuple([aiRequest]),
-  'export-user-css': z.tuple([z.string().max(100000)]),
+  'export-user-css': z.tuple([
+    z
+      .string()
+      .max(100000)
+      .refine((css) => Buffer.byteLength(css) <= 100000),
+  ]),
   'get-editor-preferences': noArgs,
   'save-editor-preferences': z.tuple([preferences]),
   'get-projects': noArgs,

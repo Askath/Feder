@@ -2,12 +2,11 @@
 const { registerHandlers, notify } = require('./ipc-router');
 const { createAI } = require('./ai');
 const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
-const { open, writeFile } = require('node:fs/promises');
-const { constants } = require('node:fs');
+const { writeFile } = require('node:fs/promises');
 const path = require('node:path');
-const { openLibrary, isMarkdown, readMarkdown } = require('../storage/notes.cjs');
+const { openLibrary } = require('../storage/notes.cjs');
 const { validateImage, MAX_IMAGE_BYTES } = require('../storage/image-validation.cjs');
-const { readBoundedFile } = require('../storage/bounded-file.cjs');
+const { readSelectedFile, readMarkdownFile } = require('../storage/bounded-file.cjs');
 const { peekImport, takeImport, pickMarkdown } = require('./markdown-import');
 const { DialogRuns } = require('./dialog-runs');
 const { LibrarySession } = require('./library-session');
@@ -129,13 +128,7 @@ function registerNoteHandlers() {
         });
         if (canceled) return null;
         const file = filePaths[0];
-        const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
-        let bytes;
-        try {
-          bytes = await readBoundedFile(handle, MAX_IMAGE_BYTES);
-        } finally {
-          await handle.close();
-        }
+        const bytes = await readSelectedFile(file, MAX_IMAGE_BYTES);
         const mime = validateImage(bytes);
         const id = await library.addImage(projectId, noteId, bytes, mime);
         return { id, name: path.parse(file).name };
@@ -143,14 +136,14 @@ function registerNoteHandlers() {
       'read-image': (_, projectId, noteId, id) => getLibrary().readImage(projectId, noteId, id),
       'save-note': (_, request) => getLibrary().saveNote(request),
       'peek-import': () => peekImport(),
-      'finish-import': (_, projectId) => {
+      'finish-import': async (_, projectId) => {
         const filename = takeImport();
         if (projectId === undefined) return null;
-        if (!filename || !isMarkdown(filename)) throw new Error('Select a Markdown file');
+        if (!filename) throw new Error('Select a Markdown file');
         return getLibrary().importNote(
           projectId,
           path.parse(filename).name,
-          readMarkdown(filename),
+          await readMarkdownFile(filename),
         );
       },
     },
