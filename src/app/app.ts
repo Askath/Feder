@@ -536,7 +536,7 @@ export class App implements AfterViewInit {
 
   protected offerFileRequest(): Promise<void> {
     return this.native.check({
-      busy: () => this.busy || this.editingTitle,
+      busy: () => this.busy,
       project: (command) => {
         this.projectDialog().show(command);
       },
