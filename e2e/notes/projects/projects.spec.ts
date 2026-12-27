@@ -85,6 +85,10 @@ test('preserves the current project on cancel and restores the last opened proje
     await editorPage.unsavedDialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(new EditorPage(window).project).toHaveText('Research');
     await expect(editorPage.editor).toContainText('Unfinished');
+    // The restart intentionally leaves this draft behind.
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBoxSync = () => 1;
+    });
     await app.close();
 
     app = await launchElectron(dataDir);
@@ -125,14 +129,10 @@ test('requires confirmation before resetting the development library', async ({
     app.evaluate(({ Menu, BrowserWindow, dialog }, answer) => {
       const item = Menu.getApplicationMenu()?.getMenuItemById('reset-library');
       if (!item) throw new Error('Missing development menu');
-      const original = dialog.showMessageBoxSync;
-      try {
-        dialog.showMessageBoxSync = () => answer;
-        const win = BrowserWindow.getAllWindows()[0];
-        item.click(undefined, win, win.webContents);
-      } finally {
-        dialog.showMessageBoxSync = original;
-      }
+      // Keep the response installed until the asynchronous reload has completed.
+      dialog.showMessageBoxSync = () => answer;
+      const win = BrowserWindow.getAllWindows()[0];
+      item.click(undefined, win, win.webContents);
     }, answer);
   await reset(0);
   await expect(editorPage.editor).toContainText('Unsaved draft');

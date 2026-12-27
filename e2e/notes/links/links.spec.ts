@@ -5,7 +5,9 @@ test('opens external links in the default browser without navigating the app', a
   window,
   editorPage,
 }) => {
-  await app.evaluate(({ shell }) => {
+  await app.evaluate(({ shell, dialog }) => {
+    // Electron asks about the dirty draft before will-navigate cancels navigation.
+    dialog.showMessageBoxSync = () => 1;
     Reflect.set(globalThis, 'openedLinks', []);
     shell.openExternal = async (target: string) => {
       (Reflect.get(globalThis, 'openedLinks') as string[]).push(target);
@@ -20,6 +22,9 @@ test('opens external links in the default browser without navigating the app', a
     .poll(() => app.evaluate(() => Reflect.get(globalThis, 'openedLinks') as string[]))
     .toEqual(['https://example.com/path']);
   expect(window.url()).toBe(originalUrl);
+  expect(await window.evaluate(() => document.querySelector('.cm-content')?.textContent)).toContain(
+    'https://example.com/path',
+  );
   expect(
     await window.evaluate(() => !!document.querySelector('[aria-label="Markdown editor"]')),
   ).toBe(true);
