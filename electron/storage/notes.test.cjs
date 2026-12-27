@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { DatabaseSync } = require('node:sqlite');
 const {
+  readdirSync,
   symlinkSync,
   mkdtempSync,
   mkdirSync,
@@ -461,6 +462,18 @@ const starterTitles = [
   'Implementation plan',
   'Refactoring plan',
 ];
+
+test('the plan template explains lifecycle tags without becoming a draft task', (t) => {
+  const library = openLibrary(directory(t));
+  t.after(() => library.close());
+  const id = 'template-implementation-plan';
+  const body = library.readTemplate(id);
+  for (const state of ['draft', 'active', 'paused', 'abandoned', 'completed'])
+    assert.ok(body.includes('status:' + state), state);
+  assert.doesNotMatch(body, /^State:/m);
+  assert.match(body, /## Status[\s\S]*Approval and agreed scope/);
+  assert.deepEqual(library.readNote('default', id).tags, []);
+});
 
 test('adds starter templates once to existing libraries and preserves edits until reset', (t) => {
   const root = directory(t);
@@ -968,6 +981,25 @@ test('repairs wrong front matter even when the expected public IDs appear in bod
   assert.match(repaired.markdown, /Reference/);
 });
 
+test('read-only public search uses local project frequencies and keeps snippets', (t) => {
+  const root = directory(t);
+  const library = openLibrary(root);
+  const project = library.createProject('Project');
+  const save = (body) => library.createNote(project.id, 'Sample', body);
+  const concise = save('Word');
+  const repeated = save('word word ' + 'filler '.repeat(8));
+  library.createNote('default', 'Unrelated', 'noise '.repeat(1000));
+  library.close();
+  const reader = openLibrary(root, { readOnly: true });
+  t.after(() => reader.close());
+  const results = [...reader.publicNotes(project.id, 'WOR')];
+  assert.deepEqual(
+    results.map((n) => n.noteId),
+    [reader.publicNoteId(concise.id), reader.publicNoteId(repeated.id)],
+  );
+  assert.equal(results[0].excerpt, 'Word');
+});
+
 test('uses FTS match context, ranks title matches first and filters Unicode tags', (t) => {
   const lib = openLibrary(directory(t));
   t.after(() => lib.close());
@@ -1177,15 +1209,17 @@ test('export and restore include attachments and reject incomplete backups befor
   const bytes = Buffer.from('test attachment');
   const image = await first.addImage('default', note.id, bytes, 'image/png');
   const backup = await first.exportLibrary(directory(t));
-  second.restoreLibrary(backup);
-  assert.deepEqual(second.readNote('default', note.id), note);
+  await second.restoreLibrary(backup);
+  const restored = second.readNote('default', note.id);
+  assert.ok(restored.revision > note.revision);
+  assert.deepEqual(restored, { ...note, revision: restored.revision });
   assert.deepEqual((await second.readImage('default', note.id, image)).bytes, bytes);
   assert.deepEqual(await second.searchNoteBodies({ projectId: 'default', query: 'uniquephrase' }), [
     { noteId: note.id },
   ]);
   const fresh = second.saveNote({ projectId: 'default', title: 'B', markdown: 'other' });
   rmSync(join(backup, 'attachments', image));
-  assert.throws(() => second.restoreLibrary(backup));
+  await assert.rejects(second.restoreLibrary(backup));
   assert.equal(second.readNote('default', fresh.id).title, 'B');
 });
 
@@ -1197,6 +1231,217 @@ test('restores a schema v1 backup created before note history', async (t) => {
   const legacy = new DatabaseSync(join(backup, 'notes.sqlite'));
   legacy.exec('DROP TABLE note_history');
   legacy.close();
-  library.restoreLibrary(backup);
-  assert.deepEqual(library.readNote('default', note.id), note);
+  await library.restoreLibrary(backup);
+  const restored = library.readNote('default', note.id);
+  assert.ok(restored.revision > note.revision);
+  assert.deepEqual(restored, { ...note, revision: restored.revision });
+});
+
+test('restore checks for a concurrent commit after acquiring the write lock', async (t) => {
+  const root = directory(t);
+  const library = openLibrary(root);
+  const writer = openLibrary(root);
+  t.after(() => {
+    writer.close();
+    library.close();
+  });
+  const source = await library.exportLibrary(directory(t));
+  const exec = DatabaseSync.prototype.exec;
+  let committed;
+  t.mock.method(DatabaseSync.prototype, 'exec', function (sql) {
+    if (sql === 'BEGIN IMMEDIATE' && !committed) {
+      committed = true;
+      committed = writer.saveNote({ projectId: 'default', title: 'Concurrent', markdown: 'keep' });
+    }
+    return exec.call(this, sql);
+  });
+  await assert.rejects(library.restoreLibrary(source), /Library changed/);
+  assert.equal(library.readNote('default', committed.id).markdown, committed.markdown);
+});
+
+test('restore advances revisions across missing notes, restarts and repeated backups', async (t) => {
+  const root = directory(t);
+  let library = openLibrary(root);
+  const client = openLibrary(root);
+  t.after(() => {
+    client.close();
+    library.close();
+  });
+  const empty = await library.exportLibrary(directory(t));
+  const first = library.saveNote({ projectId: 'default', title: 'Plan', markdown: 'first' });
+  const ref = { projectId: 'default', noteId: first.id };
+  const update = (revision, markdown) =>
+    client.saveNote({ ...ref, expectedRevision: revision, markdown });
+  const second = update(first.revision, 'second');
+  const saved = await library.exportLibrary(directory(t));
+  const stale = update(second.revision, 'third');
+  await library.restoreLibrary(saved);
+  const fresh = client.changedNote('default', first.id, stale.revision);
+  assert.ok(fresh.revision > stale.revision);
+  assert.equal(fresh.markdown, second.markdown);
+  assert.equal(client.readVersion('default', first.id, first.revision), first.markdown);
+  const edited = update(fresh.revision, 'edited');
+  assert.equal(client.readVersion('default', first.id, fresh.revision), second.markdown);
+  assert.throws(() => update(stale.revision, 'stale'), /REVISION_CONFLICT/);
+  await library.restoreLibrary(empty);
+  library.close();
+  library = openLibrary(root);
+  await library.restoreLibrary(saved);
+  assert.ok(client.readNote('default', first.id).revision > edited.revision);
+  for (const revision of [second.revision, stale.revision, fresh.revision, edited.revision])
+    assert.throws(() => update(revision, 'stale'), /REVISION_CONFLICT/);
+  library.removeDefaults();
+  assert.deepEqual(
+    library.listNotes('default').map((n) => n.id),
+    [first.id],
+  );
+});
+
+test('restore validates the source before a degraded safety export and requires consent', async (t) => {
+  const root = directory(t);
+  const library = openLibrary(root);
+  t.after(() => library.close());
+  const note = library.saveNote({ projectId: 'default', title: 'Draft', markdown: 'body' });
+  const bytes = Buffer.from('test attachment');
+  const lost = await library.addImage('default', note.id, bytes, 'image/png');
+  const kept = await library.addImage('default', note.id, bytes, 'image/png');
+  const source = await library.exportLibrary(directory(t));
+  const invalid = await library.exportLibrary(directory(t));
+  rmSync(join(invalid, 'attachments', lost));
+  rmSync(join(root, 'attachments', lost));
+  const live = library.saveNote({ projectId: 'default', title: 'Keep safe', markdown: 'new' });
+  await assert.rejects(library.exportLibrary(directory(t)));
+  const copies = () => readdirSync(root).filter((name) => name.startsWith('Feder-backup-'));
+  await assert.rejects(library.restoreLibrary(invalid, () => assert.fail('invalid source')));
+  assert.deepEqual(copies(), []);
+  let warned = false;
+  assert.equal(
+    await library.restoreLibrary(source, async () => {
+      warned = true;
+      return false;
+    }),
+    false,
+  );
+  assert.ok(warned);
+  assert.equal(await library.readImage('default', note.id, lost), null);
+  assert.equal(library.readNote('default', live.id).title, live.title);
+  const safety = join(root, copies()[0]);
+  assert.deepEqual(JSON.parse(readFileSync(join(safety, 'missing-attachments.json'), 'utf8')), [
+    lost,
+  ]);
+  assert.deepEqual(readFileSync(join(safety, 'attachments', kept)), bytes);
+  const snapshot = new DatabaseSync(join(safety, 'notes.sqlite'), { readOnly: true });
+  assert.equal(
+    snapshot.prepare('SELECT title FROM notes WHERE id=?').get(live.id).title,
+    live.title,
+  );
+  snapshot.close();
+  const writer = openLibrary(root);
+  t.after(() => writer.close());
+  await assert.rejects(
+    library.restoreLibrary(source, () => {
+      writer.saveNote({ projectId: 'default', title: 'New during consent', markdown: 'work' });
+      return true;
+    }),
+    /Library changed/,
+  );
+  assert.equal(await library.readImage('default', note.id, lost), null);
+  assert.equal(await library.restoreLibrary(source, async () => true), true);
+  assert.deepEqual((await library.readImage('default', note.id, lost)).bytes, bytes);
+});
+
+test('reset preserves the revision floor for both recreated and restored notes', async (t) => {
+  const root = directory(t);
+  const library = openLibrary(root);
+  t.after(() => library.close());
+  const projectId = 'default';
+  const first = library.saveNote({ projectId, title: 'User', markdown: 'old' });
+  const backup = await library.exportLibrary(directory(t));
+  const update = (noteId, expectedRevision) =>
+    library.saveNote({ projectId, noteId, expectedRevision, markdown: 'new' + expectedRevision });
+  update(first.id, 1);
+  update(first.id, 2);
+  library.resetLibrary();
+  assert.throws(() => update('sample-welcome', 1), /REVISION_CONFLICT/);
+  library.removeDefaults();
+  assert.equal(library.listNotes(projectId).length, 0);
+  await library.restoreLibrary(backup);
+  assert.ok(library.readNote(projectId, first.id).revision > 3);
+  assert.throws(() => update(first.id, 2), /REVISION_CONFLICT/);
+});
+
+test('public ID resolution and use share a snapshot while another connection replaces default', async (t) => {
+  const root = directory(t);
+  const desktop = openLibrary(root);
+  const client = openLibrary(root);
+  const reader = openLibrary(root, { readOnly: true });
+  const other = openLibrary(directory(t));
+  const writer = new DatabaseSync(join(root, 'notes.sqlite'));
+  t.after(() => {
+    writer.close();
+    other.close();
+    reader.close();
+    client.close();
+    desktop.close();
+  });
+  const original = desktop.publicProjectId('default');
+  const replacement = other.publicProjectId('default');
+  assert.notEqual(original, replacement);
+  other.createNote('default', 'Private', 'Private');
+  const snapshot = await other.exportLibrary(directory(t));
+  // Attempt a competing identity change between public resolution and use.
+  writer.exec('PRAGMA busy_timeout = 0');
+  const replace = writer.prepare("UPDATE projects SET public_id=? WHERE id='default'");
+  for (const connection of [reader, client]) {
+    connection.transaction(() => {
+      const id = connection.resolveProject(original);
+      assert.throws(() => replace.run(replacement), /locked|busy/);
+      if (connection === client) connection.createNote(id, 'Allowed', 'Allowed');
+      assert.ok([...connection.publicNotes(id)].every((note) => note.projectId === original));
+    }, connection === client);
+  }
+  assert.equal(await desktop.restoreLibrary(snapshot), true);
+  assert.throws(
+    () => reader.transaction(() => [...reader.publicNotes(reader.resolveProject(original))], false),
+    /Project not found/,
+  );
+  assert.throws(
+    () =>
+      client.transaction(() =>
+        client.createNote(client.resolveProject(original), 'Forbidden', 'Forbidden'),
+      ),
+    /Project not found/,
+  );
+  assert.equal(
+    desktop.listNotes('default').some((note) => note.title === 'Forbidden'),
+    false,
+  );
+});
+
+test('an attachment must still belong to the authorized project and note when committed', async (t) => {
+  const root = directory(t);
+  const desktop = openLibrary(root);
+  const replacement = openLibrary(directory(t));
+  t.after(() => {
+    desktop.close();
+    replacement.close();
+  });
+  const id = 'sample-welcome';
+  const ref = { projectId: desktop.publicProjectId('default'), noteId: desktop.publicNoteId(id) };
+  await desktop.restoreLibrary(await replacement.exportLibrary(directory(t)));
+  const current = desktop.readNote('default', id);
+  await assert.rejects(
+    desktop.appendImage(
+      'default',
+      id,
+      current.revision,
+      Buffer.from('test'),
+      'image/png',
+      'test',
+      ref,
+    ),
+    /Project not found/,
+  );
+  assert.deepEqual(desktop.readNote('default', id), current);
+  assert.deepEqual(readdirSync(join(root, 'attachments')), []);
 });

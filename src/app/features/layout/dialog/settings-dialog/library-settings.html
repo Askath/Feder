@@ -52,7 +52,11 @@
         />
       </label>
       <p class="text-muted">
-        {{ t('Use the Feder backend URL and token. Save checks the connection first.') }}
+        {{
+          t(
+            'Save checks the connection. MCP uses local SQLite only. In Cloud mode, pass MCP an explicit local folder.'
+          )
+        }}
       </p>
       @if (!current.secure) {
         <p role="status">

@@ -66,3 +66,19 @@ test('without a keyring, cloud access lasts only for this process', async (t) =>
   assert.equal(session.status().remote, true);
   assert.equal(open().status().remote, false);
 });
+
+test('automatic MCP discovery can distinguish session-only cloud from SQLite', async (t) => {
+  const { open, file } = setup(t, false);
+  const marker = join(file, '..', 'cloud-session.json');
+  const session = open();
+  await session.select({ remote: true, url, token });
+  assert.deepEqual(JSON.parse(readFileSync(marker, 'utf8')), { pid: process.pid });
+  await session.select({ remote: false });
+  assert.equal(require('node:fs').existsSync(marker), false);
+  const other = setup(t);
+  other.open({ FEDER_LIBRARY_URL: url, FEDER_TOKEN: token }).announce();
+  assert.equal(
+    JSON.parse(readFileSync(join(other.file, '..', 'cloud-session.json'), 'utf8')).pid,
+    process.pid,
+  );
+});

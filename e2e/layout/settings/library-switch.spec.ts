@@ -56,13 +56,35 @@ test('changes libraries only after a successful connection and returns to SQLite
     await dialog.getByLabel('Server URL').fill('http://127.0.0.1:' + String(address.port));
     await dialog.getByLabel('Access token').fill('wrong');
     const save = dialog.getByRole('button', { name: 'Save', exact: true });
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('set-language');
+      ipcMain.handle(
+        'set-language',
+        () =>
+          new Promise<void>((resolve) => {
+            ipcMain.once('release-language', () => {
+              resolve();
+            });
+          }),
+      );
+    });
     await save.click();
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await window.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Connecting…' })).toBeDisabled();
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.emit('release-language');
+      ipcMain.removeHandler('set-language');
+      ipcMain.handle('set-language', () => undefined);
+    });
     await expect(dialog.getByRole('alert')).toBeVisible();
     await expect(editorPage.project).toHaveText('Default project');
     await dialog.getByLabel('Access token').fill('synthetic');
     await save.click();
     await expect(editorPage.project).toHaveText('Cloud project');
     await settings();
+    await expect(dialog.getByText(/MCP uses local SQLite/)).toBeVisible();
     await expect(dialog.getByRole('radio', { name: /Cloud/ })).toBeChecked();
     await expect(dialog.getByLabel('Access token')).toHaveValue('');
     await expect(dialog.getByRole('button', { name: /Export library/ })).toHaveCount(0);
@@ -77,4 +99,38 @@ test('changes libraries only after a successful connection and returns to SQLite
   } finally {
     server.close();
   }
+});
+
+test('drops a staged Cloud switch when invalid CSS returns to another page', async ({
+  app,
+  window,
+  editorPage,
+}) => {
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('switch-library');
+    ipcMain.handle('switch-library', () => {
+      throw Error('Unexpected switch');
+    });
+  });
+  await expect(editorPage.project).toHaveText('Default project');
+  await editorPage.settings.click();
+  const dialog = window.getByRole('dialog', { name: 'Settings' });
+  await dialog.getByRole('button', { name: 'Custom CSS' }).click();
+  const stylesheet = dialog.getByLabel('Workspace stylesheet');
+  await stylesheet.fill('invalid');
+  const library = dialog.getByRole('button', { name: 'Library', exact: true });
+  await library.click();
+  await dialog.getByRole('radio', { name: /Cloud/ }).check();
+  await dialog.getByLabel('Server URL').fill('https://cloud.example.org');
+  await dialog.getByLabel('Access token').fill('synthetic');
+  const save = dialog.getByRole('button', { name: 'Save', exact: true });
+  await save.click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await stylesheet.fill('');
+  await library.click();
+  await expect(dialog.getByRole('radio', { name: /Local/ })).toBeChecked();
+  await expectNoAccessibilityViolations(window);
+  await save.click();
+  await expect(dialog).toBeHidden({ timeout: 3000 });
+  await expect(editorPage.project).toHaveText('Default project');
 });
