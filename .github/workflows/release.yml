@@ -5,6 +5,10 @@ on:
     tags: ['v[0-9][0-9].[0-9][0-9].[0-9][0-9]']
   workflow_dispatch:
     inputs:
+      rehearsal:
+        description: Verify the release without publishing it
+        type: boolean
+        default: true
       tag:
         description: Existing release tag (vYY.MM.DD)
         required: true
@@ -25,7 +29,7 @@ jobs:
       matrix:
         include:
           - runner: macos-15
-            target: --mac dmg --arm64 -c.mac.identity=-
+            target: --mac dmg --arm64 -c.mac.hardenedRuntime=true -c.mac.notarize=false -c.forceCodeSigning=true
             suffix: mac-arm64.dmg
           - runner: windows-latest
             target: --win nsis --x64
@@ -34,16 +38,17 @@ jobs:
             target: --linux AppImage --x64
             suffix: linux-x64.AppImage
     runs-on: ${{ matrix.runner }}
+    environment: ${{ matrix.runner == 'macos-15' && 'macos-release' || 'desktop-build' }}
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '26'
 
@@ -54,13 +59,14 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "ASSET=Feder-$TAG-${{ matrix.suffix }}" >> "$GITHUB_ENV"
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 12.30.1
 
       - name: Install dependencies and Electron binary
         run: |
           pnpm install --frozen-lockfile
+          pnpm audit --prod --audit-level high
           pnpm exec install-electron
 
       - name: Check application
@@ -70,39 +76,72 @@ jobs:
           pnpm test:unit
           pnpm test:storage
 
+      - run: pnpm build
+
       - name: Build desktop package
+        env:
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.MAC_CERTIFICATE || '' }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.MAC_CERTIFICATE_PASSWORD || '' }}
         run: |
-          pnpm build
           pnpm exec electron-builder ${{ matrix.target }} --publish never \
             -c.extraMetadata.version="$VERSION" -c.artifactName="$ASSET"
           test -s "dist/desktop/$ASSET"
 
+      - name: Notarize and staple the final distribution image
+        if: runner.os == 'macOS'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          TEAM: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          DMG="dist/desktop/$ASSET"
+          test -n "$TEAM" && test -n "$APPLE_ID" && test -n "$PASSWORD" || exit 1
+          xcrun notarytool submit "$DMG" --apple-id "$APPLE_ID" --password "$PASSWORD" \
+            --team-id "$TEAM" --wait --timeout 30m
+          xcrun stapler staple "$DMG"
+
       - name: Verify disk image and packaged app
+        env:
+          TEAM: ${{ vars.APPLE_TEAM_ID }}
+          DEVELOPER: ${{ vars.APPLE_DEVELOPER_NAME }}
         if: runner.os == 'macOS'
         run: |
           DMG="dist/desktop/$ASSET"
+          xcrun stapler validate "$DMG"
           hdiutil verify "$DMG"
           mount=$(mktemp -d)
           hdiutil attach "$DMG" -readonly -nobrowse -mountpoint "$mount"
           trap 'hdiutil detach "$mount"' EXIT
           app="$mount/Feder.app"
           codesign --verify --deep --strict "$app"
+          signature=$(codesign --display --verbose=4 "$app" 2>&1)
+          grep -Fxq "TeamIdentifier=$TEAM" <<< "$signature"
+          grep -Fxq "Authority=Developer ID Application: $DEVELOPER ($TEAM)" <<< "$signature"
+          grep -Eq 'flags=.*[(,]runtime[,)]' <<< "$signature"
+          spctl --assess --type execute "$app"
           test "$(lipo -archs "$app/Contents/MacOS/Feder")" = arm64
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$VERSION"
 
-      - uses: actions/upload-artifact@v4
+          echo "Verified stapled DMG, Developer ID and team, runtime, Gatekeeper, arm64 and $VERSION" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report failed trust check
+        if: failure()
+        run: echo "Publication blocked. Inspect the failed build or trust check before retrying." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.suffix }}
           path: dist/desktop/${{ env.ASSET }}
           if-no-files-found: error
 
   release:
+    if: github.event_name == 'push' || !inputs.rehearsal
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: packages
           merge-multiple: true

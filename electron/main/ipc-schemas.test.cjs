@@ -114,3 +114,11 @@ test('cancellation, optional imports, settings and byte arrays retain their wire
   }
   assert.equal(responses['read-image'].safeParse({ bytes: [1], mime: 'image/png' }).success, false);
 });
+
+test('limits CSS by encoded bytes and rejects oversized identifiers', () => {
+  for (const size of [99999, 100000, 100001]) {
+    const css = 'ü' + 'x'.repeat(size - 2);
+    assert.equal(requests['export-user-css'].safeParse([css]).success, size <= 100000);
+  }
+  assert.equal(requests['get-explorer'].safeParse(['x'.repeat(1025)]).success, false);
+});
