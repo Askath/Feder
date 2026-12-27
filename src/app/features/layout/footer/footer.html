@@ -3,9 +3,17 @@
     @if (!dirty() && saved()) {
       <svg class="nb"><use href="#nb-check-check" /></svg>
     }
-    {{ dirty() ? 'Unsaved changes' : saved() ? 'Saved locally' : 'New note' }}</span
+    {{
+      dirty()
+        ? t('Unsaved changes')
+        : saved()
+          ? remote()
+            ? t('Saved to server')
+            : t('Saved locally')
+          : t('New note')
+    }}</span
   >
   <span class="flex-1"></span><span>{{ position() }}</span
-  ><span>{{ words() }} {{ words() === 1 ? 'word' : 'words' }}</span
+  ><span>{{ words().toLocaleString(locale()) }} {{ words() === 1 ? t('word') : t('words') }}</span
   ><span>Markdown</span>
 </footer>

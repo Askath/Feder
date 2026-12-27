@@ -1,0 +1,84 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
+const { join } = require('node:path');
+const { tmpdir } = require('node:os');
+const { LibraryConnection } = require('./library-connection.cjs');
+
+const token = 'synthetic-key-for-the-feder-service';
+const url = 'https://notes.example.org';
+function setup(t, secure = true) {
+  const root = mkdtempSync(join(tmpdir(), 'feder-connection-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, 'connection.json');
+  const vault = {
+    isEncryptionAvailable: () => secure,
+    getSelectedStorageBackend: () => 'test',
+    encryptString: (message) => Buffer.from(message),
+    decryptString: (data) => data.toString(),
+  };
+  const open = (env = {}) =>
+    new LibraryConnection(file, vault, env, (address, secret) => ({
+      getProjects: async () => {
+        if (address !== url || secret !== token) throw Error('Rejected');
+        return { projects: [{ id: 'p', name: 'Project' }], lastProjectId: 'p', lastNoteId: null };
+      },
+    }));
+  return { open, file };
+}
+test('checks a library before switching, remembers the choice and keeps credentials private', async (t) => {
+  const { open, file } = setup(t);
+  const session = open();
+  assert.equal(session.status().remote, false);
+  await assert.rejects(session.select({ remote: true, url, token: 'bad' }));
+  assert.equal(session.status().remote, false);
+  await session.select({ remote: true, url, token });
+  assert.equal(open().status().remote, true);
+  assert.ok(!readFileSync(file, 'utf8').includes(token));
+  assert.ok(!JSON.stringify(session.status()).includes(token));
+  await session.select({ remote: false });
+  assert.equal(open().status().remote, false);
+  await assert.rejects(
+    session.select({ remote: true, url: 'https://other.example.org', token: '' }),
+  );
+  await open().select({ remote: true, url, token: '' });
+  assert.equal(open().status().remote, true);
+});
+test('refuses insecure endpoints and never sends an existing token to another host', async (t) => {
+  const { open } = setup(t);
+  const session = open({ FEDER_LIBRARY_URL: url, FEDER_TOKEN: token });
+  for (const address of [
+    'http://example.org',
+    'https://user:pass@example.org',
+    'https://example.org/?token=value',
+    'postgres://example.org',
+    'https://example.org/path',
+  ]) {
+    await assert.rejects(session.select({ remote: true, url: address, token }));
+  }
+  await session.select({ remote: false });
+  assert.equal(open({ FEDER_LIBRARY_URL: url, FEDER_TOKEN: token }).status().remote, false);
+});
+test('without a keyring, cloud access lasts only for this process', async (t) => {
+  const { open } = setup(t, false);
+  const session = open();
+  await session.select({ remote: true, url, token });
+  assert.equal(session.status().remote, true);
+  assert.equal(open().status().remote, false);
+});
+
+test('automatic MCP discovery can distinguish session-only cloud from SQLite', async (t) => {
+  const { open, file } = setup(t, false);
+  const marker = join(file, '..', 'cloud-session.json');
+  const session = open();
+  await session.select({ remote: true, url, token });
+  assert.deepEqual(JSON.parse(readFileSync(marker, 'utf8')), { pid: process.pid });
+  await session.select({ remote: false });
+  assert.equal(require('node:fs').existsSync(marker), false);
+  const other = setup(t);
+  other.open({ FEDER_LIBRARY_URL: url, FEDER_TOKEN: token }).announce();
+  assert.equal(
+    JSON.parse(readFileSync(join(other.file, '..', 'cloud-session.json'), 'utf8')).pid,
+    process.pid,
+  );
+});
