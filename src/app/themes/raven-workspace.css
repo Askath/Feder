@@ -28,6 +28,18 @@
     background: var(--glass-track);
     padding-inline: 8px;
   }
+  /* The folder resize handle becomes the inner seam when both panes are open. */
+  & app-root:has(.folders.w-64):has(.notes:not(.w-0)) {
+    & div.sidebar {
+      width: var(--folder-size);
+      border-radius: var(--glass-radius) 0 0 var(--glass-radius);
+    }
+    & .notes > .explorer-panel {
+      background: var(--glass-nav);
+      border-left: 0;
+      border-radius: 0 var(--glass-radius) var(--glass-radius) 0;
+    }
+  }
   /* Keep the scroll thumb below the header and clear of the rounded corners. */
   @media (forced-colors: none) {
     & .notes > .explorer-panel {
@@ -110,13 +122,17 @@
     color: var(--ink);
   }
   & .note-header {
-    padding: 18px 22px;
+    padding: 10px 22px;
     border-bottom: none;
   }
   & .note-header h2 {
     font-family: 'Cormorant Garamond Variable', Georgia, serif;
-    font-size: clamp(28px, 4cqw, 38px);
+    font-size: clamp(26px, 3.6cqw, 34px);
+    line-height: 1.15;
     letter-spacing: -0.025em;
+  }
+  & .note-header app-tag-pill {
+    margin-top: 0;
   }
   & .note-header input {
     border-radius: 12px;
