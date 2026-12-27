@@ -1,3 +1,4 @@
+const { join, dirname } = require('node:path');
 const { readFileSync, writeFileSync, renameSync, rmSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const { httpLibrary } = require('./http-library.cjs');
@@ -38,6 +39,13 @@ class LibraryConnection {
         url: env.FEDER_LIBRARY_URL ?? '',
       };
     }
+  }
+  // The keyring fallback and environment-only mode have no persistent
+  // remote flag. Publish only the PID so MCP can detect a live cloud session.
+  announce(remote = this.remote) {
+    const marker = join(dirname(this.file), 'cloud-session.json');
+    if (remote) writeFileSync(marker, JSON.stringify({ pid: process.pid }), { mode: 0o600 });
+    else rmSync(marker, { force: true });
   }
   secure() {
     try {
@@ -91,7 +99,7 @@ class LibraryConnection {
     if (!this.remote) return undefined;
     if (!this.client) {
       const origin = serverOrigin(this.config.url);
-      this.client = this.connect(origin, this.credential(origin));
+      this.client = this.connect(origin, this.credential(origin), dirname(this.file));
     }
     return this.client;
   }
@@ -106,7 +114,7 @@ class LibraryConnection {
         const origin = serverOrigin(choice.url);
         const token = choice.token.trim() || this.credential(origin);
         if (!token) throw Error('Missing token');
-        candidate = this.connect(origin, token);
+        candidate = this.connect(origin, token, dirname(this.file));
         const projects = responses['get-projects'].parse(await candidate.getProjects());
         if (!projects.projects.some((p) => p.id === projects.lastProjectId))
           throw Error('No accessible project');
@@ -128,7 +136,13 @@ class LibraryConnection {
           mode: 0o600,
           flag: 'wx',
         });
-        renameSync(temp, this.file);
+        this.announce(next.remote);
+        try {
+          renameSync(temp, this.file);
+        } catch (error) {
+          this.announce();
+          throw error;
+        }
       } finally {
         rmSync(temp, { force: true });
       }

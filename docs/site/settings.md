@@ -13,6 +13,25 @@ Choose **Save**. Feder checks cloud access before reloading. If the check fails,
 
 Switching libraries does not copy or synchronize notes. Feder remembers a cloud token for the same server using the operating system keyring. If the keyring is unavailable, a new token lasts only for this session and Feder starts locally next time.
 
+## Restore a local backup
+
+In **Settings → Library**, select **Restore library** and choose the folder that
+contains `notes.sqlite` and its attachments. Use only backups you trust. Restoring
+replaces all local projects. Pause edits in other clients first. If the library
+changes during recovery, Feder stops so you can review those changes and retry.
+
+Feder checks the source before saving a safety copy in **File → Open Database Folder**.
+If the live library is missing attachments, the copy contains the database, all
+available attachments and a `missing-attachments.json` list of missing file IDs.
+**Cancel** keeps the live library unchanged. Choose **Restore anyway** only if you
+accept that this copy cannot fully undo the restore. To use an incomplete copy
+later, recover each listed file into its `attachments` folder under its original ID.
+Regular **Export library** requires every attachment.
+
+After recovery, reopen notes in other clients before editing. The restored Markdown
+and its saved history keep their contents. The current revision advances so an old
+draft cannot overwrite the restored note without review.
+
 ## Change the typeface
 
 1. Select **Font**.
