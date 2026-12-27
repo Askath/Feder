@@ -62,7 +62,7 @@ describe('SettingsDialog', () => {
     const { fixture, host } = setup();
     await fixture.whenStable();
     fixture.detectChanges();
-    const select = host.querySelector('select');
+    const select = host.querySelector<HTMLSelectElement>('#editor-font-family');
     if (!select) throw new Error('Expected the font selector');
     expect(Array.from(select.options, (option) => option.label)).toEqual([
       'Default',
@@ -78,7 +78,9 @@ describe('SettingsDialog', () => {
     const { fixture, host, click, save } = setup();
     fixture.componentInstance.show({ fontFamily: 'local:Missing', fontSize: 14 });
     fixture.detectChanges();
-    expect(host.querySelector('option:checked')?.textContent).toContain('Missing (unavailable)');
+    expect(host.querySelector('#editor-font-family option:checked')?.textContent).toContain(
+      'Missing (unavailable)',
+    );
     click('Save');
     await fixture.whenStable();
     expect(save).toHaveBeenCalledWith({ fontFamily: 'local:Missing', fontSize: 14, theme: 'dark' });

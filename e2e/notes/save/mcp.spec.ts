@@ -1,5 +1,5 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { mcpTransport } from '../../utils/mcp';
 import { z } from 'zod';
 import { expect, launchElectron, test } from '../../fixtures';
 import { EditorPage } from '../../pages/editor-page';
@@ -13,9 +13,7 @@ const note = z.object({
 
 async function connect(dataDir: string) {
   const client = new Client({ name: 'desktop-test', version: '1' });
-  await client.connect(
-    new StdioClientTransport({ command: process.execPath, args: ['mcp/server.mts', dataDir] }),
-  );
+  await client.connect(mcpTransport(dataDir));
   return client;
 }
 
