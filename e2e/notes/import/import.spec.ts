@@ -170,3 +170,82 @@ test('canceling the save title releases only the current import', async ({
   await expect(editorPage.editor).toContainText('Keep this draft');
   await expect(editorPage.editor).toBeFocused();
 });
+
+test('temporary Markdown stays outside the library until explicitly imported', async ({
+  app,
+  dataDir,
+  editorPage,
+  window,
+}) => {
+  const source = join(dataDir, 'Review notes.md');
+  const output = join(dataDir, 'Edited.md');
+  await writeFile(source, 'Original');
+  await expect(editorPage.project).toHaveText('Default project');
+  await app.evaluate(
+    ({ app, dialog }, { source, output }) => {
+      dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath: output });
+      app.emit('open-file', { preventDefault: () => undefined }, source);
+    },
+    { source, output },
+  );
+  await window.getByRole('button', { name: 'Open temporarily' }).click();
+  await expect(editorPage.editor).toContainText('Original');
+  await window.screenshot({ path: test.info().outputPath('temporary.png') });
+  await editorPage.editor.fill('Edited');
+  await expectNoAccessibilityViolations(window);
+  await window.getByRole('button', { name: 'Save to disk' }).click();
+  await expect.poll(() => readFile(output, 'utf8').catch(() => undefined)).toBe('Edited');
+  expect(await readFile(source, 'utf8')).toBe('Original');
+  const explorer = window.getByRole('complementary', { name: 'Project explorer' });
+  await expect(explorer.getByRole('button', { name: /^Review notes/ })).toHaveCount(0);
+  await window.getByRole('button', { name: 'Import into library' }).click();
+  await expect(explorer.getByRole('button', { name: /^Review notes/ })).toHaveCount(1);
+});
+
+test('opens and saves temporary files when project lookup fails', async ({
+  app,
+  dataDir,
+  window,
+  editorPage,
+}) => {
+  await expect(editorPage.project).toHaveText('Default project');
+  const source = join(dataDir, 'Offline.md');
+  const output = join(dataDir, 'Saved.md');
+  await writeFile(source, 'Source');
+  await app.evaluate(
+    ({ app, dialog, ipcMain }, { source, output }) => {
+      ipcMain.removeHandler('get-projects');
+      ipcMain.handle('get-projects', () => {
+        throw Error('Offline');
+      });
+      dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath: output });
+      app.emit('open-file', { preventDefault: () => undefined }, source);
+    },
+    { source, output },
+  );
+  const dialog = window.getByRole('dialog', { name: 'Import Markdown' });
+  await expect(dialog.getByRole('status')).toContainText('Library unavailable');
+  await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
+  await expectNoAccessibilityViolations(window);
+  await window.screenshot({ path: test.info().outputPath('offline.png') });
+  await dialog.getByRole('button', { name: 'Open temporarily' }).click();
+  await expect(editorPage.editor).toHaveText('Source');
+  await editorPage.editor.fill('New content');
+  await editorPage.editor.press('ControlOrMeta+s');
+  await expect.poll(() => readFile(output, 'utf8').catch(() => undefined)).toBe('New content');
+  expect(await readFile(source, 'utf8')).toBe('Source');
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('get-projects');
+    ipcMain.handle('get-projects', () => ({
+      projects: [{ id: 'default', name: 'Default project' }],
+      lastProjectId: 'default',
+      lastNoteId: null,
+    }));
+  });
+  await editorPage.editor.fill('Edited during outage');
+  await window.getByRole('button', { name: 'Import into library' }).click();
+  const explorer = window.getByRole('complementary', { name: 'Project explorer' });
+  await expect(explorer.getByRole('button', { name: /^Offline/ })).toBeVisible();
+  await expect(editorPage.editor).toContainText('Edited during outage');
+  expect(await readFile(source, 'utf8')).toBe('Source');
+});

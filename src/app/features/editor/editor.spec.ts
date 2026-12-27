@@ -226,3 +226,24 @@ it('keeps template undo and redo after a local save prepends the note identity',
   expect(component.markdown).toBe(prefix + '# Discuss');
   fixture.destroy();
 });
+
+it('switches editor labels in place and keeps user Markdown untouched', async () => {
+  const { interfaceLanguage, applyLanguage } = await import('../../language');
+  const previous = interfaceLanguage();
+  const fixture = TestBed.createComponent(Editor);
+  try {
+    interfaceLanguage.set('en');
+    fixture.detectChanges();
+    fixture.componentInstance.load('Untitled');
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('.cm-content')?.getAttribute('aria-label')).toBe('Markdown editor');
+    await applyLanguage('de');
+    fixture.detectChanges();
+    expect(host.querySelector('.cm-content')?.getAttribute('aria-label')).toBe('Markdown-Editor');
+    expect(fixture.componentInstance.position()).toBe('Z. 1, Sp. 1');
+    expect(fixture.componentInstance.markdown).toBe('Untitled');
+  } finally {
+    await applyLanguage(previous);
+    fixture.destroy();
+  }
+});
