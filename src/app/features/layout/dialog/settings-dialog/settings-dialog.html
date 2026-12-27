@@ -9,48 +9,53 @@
       <button
         #fontPage
         type="button"
+        [disabled]="switching()"
         [attr.aria-pressed]="page() === 'font'"
         class="cursor-pointer rounded px-3 py-1.5 aria-pressed:bg-accent aria-pressed:text-on-accent hover:bg-ink/15 aria-pressed:hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-        (click)="page.set('font')"
+        (click)="choice.set(undefined); page.set('font')"
       >
         {{ t('Font') }}
       </button>
       <button
         type="button"
+        [disabled]="switching()"
         [attr.aria-pressed]="page() === 'theme'"
         class="cursor-pointer rounded px-3 py-1.5 aria-pressed:bg-accent aria-pressed:text-on-accent hover:bg-ink/15 aria-pressed:hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-        (click)="page.set('theme')"
+        (click)="choice.set(undefined); page.set('theme')"
       >
         {{ t('Theme') }}
       </button>
       <button
         type="button"
         class="rounded px-3 py-1.5"
+        [disabled]="switching()"
         [attr.aria-pressed]="page() === 'css'"
-        (click)="page.set('css')"
+        (click)="choice.set(undefined); page.set('css')"
       >
         {{ t('Custom CSS') }}
       </button>
       <button
         type="button"
         class="rounded px-3 py-1.5"
+        [disabled]="switching()"
         [attr.aria-pressed]="page() === 'keys'"
-        (click)="page.set('keys')"
+        (click)="choice.set(undefined); page.set('keys')"
       >
         {{ t('Shortcuts') }}
       </button>
       <button
         type="button"
         class="rounded px-3 py-1.5 aria-pressed:bg-accent aria-pressed:text-on-accent"
+        [disabled]="switching()"
         [attr.aria-pressed]="page() === 'ai'"
-        (click)="showAI()"
+        (click)="choice.set(undefined); showAI()"
       >
         {{ t('AI') }}
       </button>
       <button
         type="button"
         class="rounded px-3 py-1.5 aria-pressed:bg-accent aria-pressed:text-on-accent"
-        [hidden]="remote()"
+        [disabled]="switching()"
         [attr.aria-pressed]="page() === 'library'"
         (click)="page.set('library')"
       >
@@ -375,41 +380,13 @@
           </fieldset>
         }
       } @else if (page() === 'library') {
-        <h3 id="settings-page-title" class="font-semibold">{{ t('Library backups') }}</h3>
-        <p class="mt-2 text-sm">
-          {{
-            t(
-              'Keep the entire backup folder together. It contains your SQLite database, note history and attachments in plain text or their original format.'
-            )
-          }}
-        </p>
-        @if (session.dirty()) {
-          <p role="status" class="mt-2">{{ t('Save changes before managing the library.') }}</p>
+        @defer (on immediate) {
+          <app-library-settings
+            [disabled]="saving() || !!importing()"
+            (changed)="choice.set($event)"
+            (maintain)="maintainLibrary($event)"
+          />
         }
-        <fieldset class="mt-4 grid gap-3" [disabled]="saving() || !!importing() || session.dirty()">
-          <legend class="sr-only">{{ t('Library actions') }}</legend>
-          <button
-            type="button"
-            class="rounded border border-line p-2"
-            (click)="maintainLibrary('export')"
-          >
-            {{ t('Export library…') }}
-          </button>
-          <button
-            type="button"
-            class="rounded border border-line p-2"
-            (click)="maintainLibrary('restore')"
-          >
-            {{ t('Restore library…') }}
-          </button>
-          <button
-            type="button"
-            class="rounded border border-line p-2"
-            (click)="maintainLibrary('remove')"
-          >
-            {{ t('Remove default notes and templates…') }}
-          </button>
-        </fieldset>
       } @else if (page() === 'keys') {
         <h3 id="settings-page-title" class="font-semibold">{{ t('Keyboard shortcuts') }}</h3>
         <label class="my-3 flex items-center gap-2">
@@ -475,7 +452,7 @@
         [disabled]="saving() || !!importing() || !validSize()"
         class="rounded bg-accent px-3 py-1.5 text-on-accent focus-visible:outline-2 disabled:bg-surface"
       >
-        {{ t('Save') }}
+        {{ switching() ? t('Connecting…') : t('Save') }}
       </button>
     </div>
   </form>

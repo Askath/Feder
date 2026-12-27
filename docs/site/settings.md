@@ -2,6 +2,17 @@
 
 Press **⌘,** or click the gear in the upper-right corner of the toolbar. Your preferences apply across projects.
 
+## Switch note libraries
+
+Open **Settings → Library**. Save any unfinished edits first.
+
+- **Local (SQLite)** keeps your notes on this computer. You can export or restore the library here.
+- **Cloud (PostgreSQL)** connects to a Feder backend. Enter the server URL, such as `https://notes.example.com`, and the access token provided by the server administrator. Keep PostgreSQL passwords on the server.
+
+Choose **Save**. Feder checks cloud access before reloading. If the check fails, the current library stays open. To return to local notes, select **Local** and save, even when your server is offline.
+
+Switching libraries does not copy or synchronize notes. Feder remembers a cloud token for the same server using the operating system keyring. If the keyring is unavailable, a new token lasts only for this session and Feder starts locally next time.
+
 ## Change the typeface
 
 1. Select **Font**.

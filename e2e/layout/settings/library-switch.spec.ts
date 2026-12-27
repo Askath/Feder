@@ -1,0 +1,72 @@
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { expect, test } from '../../fixtures';
+import { expectNoAccessibilityViolations } from '../../utils/accessibility';
+
+test('changes libraries only after a successful connection and returns to SQLite', async ({
+  window,
+  editorPage,
+}, info) => {
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += String(chunk);
+    });
+    req.on('end', () => {
+      if (req.headers.authorization !== 'Bearer synthetic') {
+        res.writeHead(401).end();
+        return;
+      }
+      const { method } = JSON.parse(raw) as { method: string };
+      const result =
+        method === 'getProjects'
+          ? {
+              projects: [{ id: 'remote', name: 'Cloud project' }],
+              lastProjectId: 'remote',
+              lastNoteId: null,
+            }
+          : method === 'getExplorer'
+            ? { notes: [], folders: [], sort: 'recent' }
+            : '1';
+      res.end(JSON.stringify({ result }));
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error('Missing server');
+    const settings = async () => {
+      await editorPage.settings.click();
+      const dialog = window.getByRole('dialog', { name: 'Settings' });
+      await dialog.getByRole('button', { name: 'Library', exact: true }).click();
+      return dialog;
+    };
+    await expect(editorPage.project).toHaveText('Default project');
+    const dialog = await settings();
+    await dialog.getByRole('radio', { name: /Cloud/ }).check();
+    await dialog.getByLabel('Server URL').fill('http://127.0.0.1:' + String(address.port));
+    await dialog.getByLabel('Access token').fill('wrong');
+    const save = dialog.getByRole('button', { name: 'Save', exact: true });
+    await save.click();
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await expect(editorPage.project).toHaveText('Default project');
+    await dialog.getByLabel('Access token').fill('synthetic');
+    await save.click();
+    await expect(editorPage.project).toHaveText('Cloud project');
+    await settings();
+    await expect(dialog.getByRole('radio', { name: /Cloud/ })).toBeChecked();
+    await expect(dialog.getByLabel('Access token')).toHaveValue('');
+    await expect(dialog.getByRole('button', { name: /Export library/ })).toHaveCount(0);
+    await expectNoAccessibilityViolations(window);
+    await window.screenshot({ path: info.outputPath('library-switch.png') });
+    await dialog.getByRole('radio', { name: /Local/ }).check();
+    await save.click();
+    await expect(editorPage.project).toHaveText('Default project');
+    await editorPage.editor.fill('Unsaved');
+    await settings();
+    await expect(dialog.getByRole('radio', { name: /Cloud/ })).toBeDisabled();
+  } finally {
+    server.close();
+  }
+});

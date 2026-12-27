@@ -1,19 +1,12 @@
+import { LibrarySettings } from './library-settings';
+import type { LibraryChoice } from '../../../../notes.types';
 import { NoteSession } from '../../../notes/note-session';
 import { translate, applyLanguage, interfaceLanguage } from '../../../../language';
 import { AISettings } from '../../../ai/ai-settings';
 import { cssExample, compileStyles, fetchGitHubCSS, UserStyles } from '../../user-styles';
 import { ELECTRON_API } from '../../../../electron-api';
 import { themes } from '../../../../themes/themes';
-import {
-  Component,
-  input,
-  inject,
-  computed,
-  ElementRef,
-  output,
-  signal,
-  viewChild,
-} from '@angular/core';
+import { Component, inject, computed, ElementRef, output, signal, viewChild } from '@angular/core';
 import type { EditorPreferences } from '../../../../notes.types';
 import { Dialog } from '../dialog';
 import {
@@ -24,11 +17,12 @@ import {
 
 @Component({
   selector: 'app-settings-dialog',
-  imports: [Dialog],
+  imports: [Dialog, LibrarySettings],
   templateUrl: './settings-dialog.html',
 })
 export class SettingsDialog {
-  readonly remote = input(false);
+  protected readonly choice = signal<LibraryChoice | undefined>(undefined);
+  protected readonly switching = signal(false);
   protected readonly t = translate;
   protected readonly uiLanguage = signal(interfaceLanguage());
   protected chooseLanguage(value: string) {
@@ -139,7 +133,7 @@ export class SettingsDialog {
 
   protected readonly savingAI = signal(false);
   protected readonly saving = computed(
-    () => this.settings.saving() || this.savingAI() || this.working(),
+    () => this.settings.saving() || this.savingAI() || this.working() || this.switching(),
   );
   protected readonly provider = signal('off');
   protected readonly ai = inject(AISettings);
@@ -209,6 +203,7 @@ export class SettingsDialog {
   show(preferences: EditorPreferences): void {
     this.draft.set(this.styles.text());
     this.enabled.set(this.styles.enabled());
+    this.choice.set(undefined);
     this.uiLanguage.set(interfaceLanguage());
     this.page.set('font');
     this.loadedAI = false;
@@ -240,6 +235,8 @@ export class SettingsDialog {
   }
 
   protected cancel(): void {
+    this.choice.set(undefined);
+    this.page.set('font');
     this.key.set('');
     this.importing()?.abort();
     this.importing.set(null);
@@ -250,6 +247,11 @@ export class SettingsDialog {
   protected async save(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (this.saving() || this.importing() || !this.validSize()) return;
+    const choice = this.page() === 'library' ? this.choice() : undefined;
+    if (choice && this.session.dirty()) {
+      this.error.set('Save changes before managing the library.');
+      return;
+    }
     const preferences: EditorPreferences = {
       fontFamily: this.fontFamily() ? `local:${this.fontFamily()}` : 'default',
       fontSize: Number(this.fontSize()),
@@ -313,6 +315,22 @@ export class SettingsDialog {
       await applyLanguage(this.uiLanguage());
       if (this.draft() !== this.styles.text() || this.enabled() !== this.styles.enabled())
         this.styles.save(this.draft(), this.enabled());
+      if (choice) {
+        this.switching.set(true);
+        try {
+          if (!this.api?.switchLibrary) throw Error('Unavailable');
+          await this.api.switchLibrary(choice);
+        } catch {
+          this.error.set(
+            choice.remote
+              ? 'Could not connect. Check the Feder server URL and access token.'
+              : 'Could not open the local library.',
+          );
+        } finally {
+          this.switching.set(false);
+        }
+        return;
+      }
       this.dialog().close();
       this.saved.emit(preferences);
     } catch {

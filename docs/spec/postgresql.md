@@ -23,7 +23,9 @@ The server listens on 127.0.0.1 port 3131 by default. Override with `PORT`. For 
 
 ## Connect a desktop
 
-In a separate environment, set `FEDER_TOKEN` to the selected client credential. Only the server needs database credentials. Start Electron from a built checkout.
+In Settings → Library select Cloud, enter the HTTPS origin and a client token, and save. For a server running on the same machine, use `http://127.0.0.1:3131`. Feder appends `/library`. Switching checks access to the project list and reloads the desktop. Each profile remembers the choice. Token reuse is restricted to the same origin. On systems without a secure keyring a newly entered token lasts only until exit.
+
+For an unconfigured profile you can also set `FEDER_TOKEN` in the desktop environment and launch with a backend URL. A choice saved in Settings takes precedence. Only the server needs database credentials.
 
 ```sh
 pnpm build

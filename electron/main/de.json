@@ -374,5 +374,19 @@
   "Dismiss error": "Fehlermeldung schließen",
   "Dismiss warning": "Warnung schließen",
   "Dismiss library error": "Bibliotheksfehler schließen",
-  "Saved to server": "Auf Server gespeichert"
+  "Saved to server": "Auf Server gespeichert",
+  "Note library": "Notizbibliothek",
+  "Storage location": "Speicherort",
+  "Local": "Lokal",
+  "Cloud": "Cloud",
+  "Switching reloads Feder. Notes stay in their original library and do not sync.": "Beim Wechsel wird Feder neu geladen. Notizen bleiben in ihrer Bibliothek und werden nicht synchronisiert.",
+  "Server URL": "Server-URL",
+  "Access token": "Zugriffstoken",
+  "Leave blank to reuse the current token": "Leer lassen, um das aktuelle Token zu verwenden",
+  "Use the Feder backend URL and token. Save checks the connection first.": "Verwende URL und Token des Feder-Backends. Beim Speichern wird zuerst die Verbindung geprüft.",
+  "Keyring unavailable. A new token will work only until you quit Feder.": "Schlüsselbund nicht verfügbar. Ein neues Token gilt nur, bis du Feder beendest.",
+  "Could not load library settings.": "Bibliothekseinstellungen konnten nicht geladen werden.",
+  "Connecting…": "Verbinde…",
+  "Could not connect. Check the Feder server URL and access token.": "Verbindung fehlgeschlagen. Prüfe Server-URL und Zugriffstoken.",
+  "Could not open the local library.": "Lokale Bibliothek konnte nicht geöffnet werden."
 }
