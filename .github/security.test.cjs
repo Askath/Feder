@@ -6,7 +6,7 @@ const { parse } = require('yaml');
 const directory = join(__dirname, 'workflows');
 const workflow = (name) => readFileSync(join(directory, name), 'utf8');
 
-test('pin all external actions and isolate the signing environment from PRs', () => {
+test('pin all external actions and keep release environments out of PRs', () => {
   for (const name of readdirSync(directory)) {
     const source = workflow(name);
     for (const [, action] of source.matchAll(/uses:\s*(\S+)/g))
@@ -21,18 +21,28 @@ test('release depends on trusted builds and manual rehearsal cannot publish', ()
   const { build, release } = parse(workflow('release.yml')).jobs;
   assert.equal(release.needs, 'build');
   assert.match(release.if, /!inputs.rehearsal/);
-  assert.match(build.environment, /macos-release/);
+  assert.equal(build.environment, 'desktop-build');
   const checks = build.steps.map(({ run }) => run).join('\n');
   for (const command of [
-    'notarytool submit',
-    'stapler staple',
-    'stapler validate',
-    'codesign --verify --deep --strict',
-    'spctl --assess --type execute',
-    'TeamIdentifier=',
-    'Authority=Developer ID Application:',
-    'runtime',
+    'pnpm audit --prod --audit-level high',
     'hdiutil verify',
+    'hdiutil attach',
+    'lipo -archs',
+    'plutil -extract CFBundleShortVersionString',
   ])
     assert.ok(checks.includes(command), command);
+});
+
+test('macOS release requires no Apple certificate or notarization credentials', () => {
+  const source = workflow('release.yml');
+  const { build } = parse(source).jobs;
+  const mac = build.strategy.matrix.include.find(({ runner }) => runner === 'macos-15');
+  assert.match(mac.target, /-c\.mac\.identity=-/);
+  assert.match(mac.target, /-c\.mac\.notarize=false/);
+  assert.match(mac.target, /-c\.dmg\.sign=false/);
+  assert.doesNotMatch(
+    source,
+    /secrets\.|vars\.APPLE_|notarytool submit|stapler |spctl --assess|forceCodeSigning=true/,
+  );
+  assert.match(source, /not notarized/);
 });
