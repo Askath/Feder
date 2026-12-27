@@ -152,6 +152,13 @@ test('Raven glass follows the toolbar mode and reduced transparency preference',
     );
     await expect(editorPage.editor).toHaveCSS('filter', 'none');
     const divider = window.getByRole('separator', { name: 'Resize preview' });
+    const sheet = window.locator('app-editor');
+    await expect(sheet).toHaveCSS('border-top-left-radius', /[1-9]\d*px/);
+    await expect(sheet.locator('.source')).toHaveCSS('border-top-right-radius', '0px');
+    await expect(preview).toHaveCSS('border-top-left-radius', '0px');
+    const header = window.locator('.notes .explorer-panel > header');
+    await expect(header).toHaveCSS('border-bottom-width', '0px');
+    await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     const initialSplit = await divider.getAttribute('aria-valuenow');
     if (!initialSplit) throw new Error('Missing preview split value');
     await divider.press('ArrowRight');

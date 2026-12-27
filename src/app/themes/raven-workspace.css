@@ -28,13 +28,33 @@
     background: var(--glass-track);
     padding-inline: 8px;
   }
+  /* Keep the scroll thumb below the header and clear of the rounded corners. */
+  @media (forced-colors: none) {
+    & .notes > .explorer-panel {
+      scrollbar-width: auto;
+      scrollbar-color: auto;
+    }
+    & .explorer-panel::-webkit-scrollbar {
+      width: 6px;
+    }
+    & .explorer-panel::-webkit-scrollbar-track {
+      margin-block: 54px 20px;
+    }
+    & .explorer-panel::-webkit-scrollbar-thumb {
+      background: color-mix(in srgb, var(--muted) 32%, transparent);
+      border-radius: 999px;
+    }
+  }
   & .notes header {
-    background: var(--glass-fill);
-    backdrop-filter: var(--glass-blur);
+    background: transparent;
     margin-inline: -8px;
-    padding-inline: 16px 8px;
-    border-bottom: 1px solid var(--glass-edge);
-    margin-bottom: 12px;
+    padding-inline: 16px 10px;
+    min-height: 54px;
+    height: auto;
+    /* Frost the sticky header only once notes move underneath it. */
+    animation: raven-explorer-scroll linear both;
+    animation-timeline: scroll(nearest block);
+    animation-range: 0px 12px;
   }
   & .notes header h2 {
     font-size: 16px;
@@ -116,5 +136,12 @@
         background-color 180ms,
         color 180ms;
     }
+  }
+}
+
+@keyframes raven-explorer-scroll {
+  to {
+    background-color: var(--glass-fill);
+    backdrop-filter: var(--glass-blur);
   }
 }

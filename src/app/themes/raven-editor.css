@@ -1,13 +1,13 @@
 :root[data-palette='raven'] {
-  & app-editor :is(.source, .reading) {
+  & app-editor {
+    overflow: hidden;
     border: 1px solid var(--glass-edge);
     border-radius: var(--glass-radius);
-    background-color: color-mix(in srgb, var(--canvas) 66%, var(--glass-fill));
+    background-color: var(--glass-fill);
   }
 
-  & app-editor .reading {
-    background-color: color-mix(in srgb, var(--surface) 72%, var(--glass-fill));
-    backdrop-filter: var(--glass-blur);
+  & app-editor :is(.source, .reading) {
+    background-color: transparent;
   }
 
   & app-editor .reading:focus-visible {
@@ -30,7 +30,7 @@
   & app-editor [role='separator'] {
     width: max(8px, var(--pane-gap));
     align-items: center;
-    border-radius: 12px;
+    background: linear-gradient(var(--glass-edge) 0 0) center / 1px 100% no-repeat;
   }
 
   & app-editor [role='separator'] > span {
