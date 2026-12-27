@@ -1,3 +1,4 @@
+import { libraryKey } from './library-key';
 import { translate } from './language';
 import { AISettings } from './features/ai/ai-settings';
 import { AiDialog } from './features/ai/ai-dialog';
@@ -97,7 +98,15 @@ export class App implements AfterViewInit {
       else dialog.showQuestion(request.projectId);
     }
   });
-  private readonly settingsDialog = viewChild.required(SettingsDialog);
+  private readonly settingsDialog = viewChild<SettingsDialog>('preferencesDialog');
+  private readonly settingsRequested = signal(false);
+  private readonly openSettingsWhenReady = effect(() => {
+    const dialog = this.settingsDialog();
+    if (dialog && this.settingsRequested()) {
+      this.settingsRequested.set(false);
+      dialog.show(this.settings.current());
+    }
+  });
   private readonly openNoteDialog = viewChild<OpenNoteDialog>('quickOpen');
   private imageAfterSave = false;
   private templateRange?: { from: number; to: number };
@@ -178,7 +187,7 @@ export class App implements AfterViewInit {
   });
   private loadIds(key: string): Set<string> {
     try {
-      const ids: unknown = JSON.parse(localStorage.getItem('notebooks.' + key) ?? '[]');
+      const ids: unknown = JSON.parse(localStorage.getItem(libraryKey('notebooks.' + key)) ?? '[]');
       return new Set(
         Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [],
       );
@@ -194,7 +203,7 @@ export class App implements AfterViewInit {
     if (!ids.delete(id)) ids.add(id);
     collection.set(ids);
     try {
-      localStorage.setItem('notebooks.' + key, JSON.stringify([...ids]));
+      localStorage.setItem(libraryKey('notebooks.' + key), JSON.stringify([...ids]));
     } catch {
       this.warning.set('Could not save this preference.');
     }
@@ -356,7 +365,8 @@ export class App implements AfterViewInit {
       (this.openNoteDialog()?.open ?? false) ||
       this.aiRequested() !== null ||
       (this.aiDialog()?.open ?? false) ||
-      this.settingsDialog().open ||
+      this.settingsRequested() ||
+      (this.settingsDialog()?.open ?? false) ||
       this.projectExplorer().actionOpen
     );
   }
@@ -428,7 +438,7 @@ export class App implements AfterViewInit {
 
   protected async showSettings(): Promise<void> {
     await this.settings.ready;
-    if (!this.busy && !this.settings.saving()) this.settingsDialog().show(this.settings.current());
+    if (!this.busy && !this.settings.saving()) this.settingsRequested.set(true);
   }
 
   protected async toggleTheme(): Promise<void> {

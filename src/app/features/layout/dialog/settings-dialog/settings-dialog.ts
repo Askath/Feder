@@ -252,6 +252,7 @@ export class SettingsDialog {
       this.error.set('Save changes before managing the library.');
       return;
     }
+    this.switching.set(!!choice);
     const preferences: EditorPreferences = {
       fontFamily: this.fontFamily() ? `local:${this.fontFamily()}` : 'default',
       fontSize: Number(this.fontSize()),
@@ -324,7 +325,6 @@ export class SettingsDialog {
       if (this.draft() !== this.styles.text() || this.enabled() !== this.styles.enabled())
         this.styles.save(this.draft(), this.enabled());
       if (choice) {
-        this.switching.set(true);
         try {
           if (!this.api?.switchLibrary) throw Error('Unavailable');
           await this.api.switchLibrary(choice);
@@ -334,8 +334,6 @@ export class SettingsDialog {
               ? 'Could not connect. Check the Feder server URL and access token.'
               : 'Could not open the local library.',
           );
-        } finally {
-          this.switching.set(false);
         }
         return;
       }
@@ -343,6 +341,8 @@ export class SettingsDialog {
       this.saved.emit(preferences);
     } catch {
       this.error.set('Could not save settings. Try again.');
+    } finally {
+      this.switching.set(false);
     }
   }
 }

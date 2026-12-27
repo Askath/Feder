@@ -56,13 +56,35 @@ test('changes libraries only after a successful connection and returns to SQLite
     await dialog.getByLabel('Server URL').fill('http://127.0.0.1:' + String(address.port));
     await dialog.getByLabel('Access token').fill('wrong');
     const save = dialog.getByRole('button', { name: 'Save', exact: true });
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('set-language');
+      ipcMain.handle(
+        'set-language',
+        () =>
+          new Promise<void>((resolve) => {
+            ipcMain.once('release-language', () => {
+              resolve();
+            });
+          }),
+      );
+    });
     await save.click();
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await window.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Connecting…' })).toBeDisabled();
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.emit('release-language');
+      ipcMain.removeHandler('set-language');
+      ipcMain.handle('set-language', () => undefined);
+    });
     await expect(dialog.getByRole('alert')).toBeVisible();
     await expect(editorPage.project).toHaveText('Default project');
     await dialog.getByLabel('Access token').fill('synthetic');
     await save.click();
     await expect(editorPage.project).toHaveText('Cloud project');
     await settings();
+    await expect(dialog.getByText(/MCP uses local SQLite/)).toBeVisible();
     await expect(dialog.getByRole('radio', { name: /Cloud/ })).toBeChecked();
     await expect(dialog.getByLabel('Access token')).toHaveValue('');
     await expect(dialog.getByRole('button', { name: /Export library/ })).toHaveCount(0);

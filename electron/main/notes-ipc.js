@@ -66,6 +66,7 @@ function previewFor(event, streamId) {
 }
 
 function registerNoteHandlers() {
+  connection.announce();
   const ai = createAI(getLibrary);
   registerHandlers(
     ipcMain,

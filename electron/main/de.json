@@ -1,4 +1,5 @@
 {
+  "Save checks the connection. MCP uses local SQLite only. In Cloud mode, pass MCP an explicit local folder.": "Speichern prüft die Verbindung. MCP nutzt nur lokales SQLite. Gib MCP im Cloud-Modus einen lokalen Ordner an.",
   "Feder workspace": "Feder-Arbeitsbereich",
   "Library": "Bibliothek",
   "Note title": "Notiztitel",

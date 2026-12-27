@@ -185,8 +185,10 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const blocks = await fixture.getDeferBlocks();
-    // Quick Open precedes the independently deferred AI dialog.
-    await blocks[blocks.length - 2].render(DeferBlockState.Complete);
+    for (const block of blocks) {
+      await block.render(DeferBlockState.Complete);
+      if ((fixture.nativeElement as HTMLElement).querySelector('app-open-note-dialog dialog')) break;
+    }
     const dialog = (fixture.nativeElement as HTMLElement).querySelector<HTMLDialogElement>(
       'app-open-note-dialog dialog',
     );

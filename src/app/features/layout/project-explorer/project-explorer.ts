@@ -1,3 +1,4 @@
+import { libraryKey } from '../../../library-key';
 import { translate, locale } from '../../../language';
 import { ELECTRON_API } from '../../../electron-api';
 import { ProjectLibrary } from '../../projects/project-library';
@@ -78,7 +79,7 @@ export class ProjectExplorer {
     updated.set(note.id, this.version(note));
     this.readRevisions.set(updated);
     try {
-      localStorage.setItem('feder.read-revisions', JSON.stringify([...updated]));
+      localStorage.setItem(libraryKey('feder.read-revisions'), JSON.stringify([...updated]));
     } catch {
       // Continue showing read state in memory when storage is disabled or full.
     }
@@ -87,7 +88,10 @@ export class ProjectExplorer {
   private loadReadRevisions(): Map<string, string> {
     try {
       return new Map(
-        JSON.parse(localStorage.getItem('feder.read-revisions') ?? '[]') as [string, string][],
+        JSON.parse(localStorage.getItem(libraryKey('feder.read-revisions')) ?? '[]') as [
+          string,
+          string,
+        ][],
       );
     } catch {
       return new Map();

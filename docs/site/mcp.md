@@ -12,6 +12,8 @@ codex mcp add feder --env FEDER_ALLOWED_PROJECTS=p7e63b0a829fc --env FEDER_READ_
 
 For JSON clients set these values in the server's `env` object. Scoped clients cannot create new projects or access templates owned by excluded projects. Read-only mode opens the database read-only and requires the current desktop app to have initialized the schema. These controls restrict MCP tools, not arbitrary software running as your OS user. Use matching desktop and server versions; old pre-versioned clients cannot enforce compatibility.
 
+**The destination is local SQLite.** MCP never follows a switch to Cloud. Automatic discovery pauses while the selected desktop profile uses Cloud. Return to Local or explicitly append the absolute local folder containing `notes.sqlite` after `server.mts` and restart the server. An explicit folder keeps targeting that local copy even while Cloud is active. The two libraries can contain identical IDs and different text.
+
 ## Compatibility and upgrades
 
 [Feder-MCP](https://github.com/Askath/Feder-MCP) runs independently with Git,

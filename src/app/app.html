@@ -245,7 +245,13 @@
     (canceled)="offerFileRequest()"
   />
 }
-<app-settings-dialog (saved)="offerFileRequest()" (dismissed)="offerFileRequest()" />
+@defer (on immediate) {
+  <app-settings-dialog
+    #preferencesDialog
+    (saved)="offerFileRequest()"
+    (dismissed)="offerFileRequest()"
+  />
+}
 @defer (on immediate) {
   <app-ai-dialog #aiDialog (dismissed)="offerFileRequest()" />
 }
