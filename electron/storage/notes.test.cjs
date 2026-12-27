@@ -1330,3 +1330,23 @@ test('restore validates the source before a degraded safety export and requires 
   assert.equal(await library.restoreLibrary(source, async () => true), true);
   assert.deepEqual((await library.readImage('default', note.id, lost)).bytes, bytes);
 });
+
+test('reset preserves the revision floor for both recreated and restored notes', async (t) => {
+  const root = directory(t);
+  const library = openLibrary(root);
+  t.after(() => library.close());
+  const projectId = 'default';
+  const first = library.saveNote({ projectId, title: 'User', markdown: 'old' });
+  const backup = await library.exportLibrary(directory(t));
+  const update = (noteId, expectedRevision) =>
+    library.saveNote({ projectId, noteId, expectedRevision, markdown: 'new' + expectedRevision });
+  update(first.id, 1);
+  update(first.id, 2);
+  library.resetLibrary();
+  assert.throws(() => update('sample-welcome', 1), /REVISION_CONFLICT/);
+  library.removeDefaults();
+  assert.equal(library.listNotes(projectId).length, 0);
+  await library.restoreLibrary(backup);
+  assert.ok(library.readNote(projectId, first.id).revision > 3);
+  assert.throws(() => update(first.id, 2), /REVISION_CONFLICT/);
+});

@@ -638,8 +638,9 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       });
     },
     resetLibrary() {
-      const images = db.prepare('SELECT id FROM images').all();
-      transaction(() => {
+      const images = transaction(() => {
+        const ids = db.prepare('SELECT id FROM images').all();
+        const revision = backup.nextRevision(db);
         db.exec(`
           DELETE FROM notes_fts;
           DELETE FROM notes;
@@ -652,8 +653,10 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
         );
         db.prepare('DELETE FROM projects WHERE id != ?').run(defaultProjectId);
         seedSampleNotes();
+        advanceHeads(revision);
         setSetting('last-project', defaultProjectId);
         setSetting(`last-note:${defaultProjectId}`, 'sample-welcome');
+        return ids;
       });
       for (const { id } of images) {
         if (/^[a-f0-9-]{36}$/.test(id)) rmSync(join(attachments, id), { force: true });
