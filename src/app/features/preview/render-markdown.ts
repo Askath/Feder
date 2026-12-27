@@ -1,3 +1,4 @@
+import { translate } from '../../language';
 import { resolveTheme } from '../../themes/themes';
 import rehypeSanitize from 'rehype-sanitize';
 import rehypeStringify from 'rehype-stringify';
@@ -34,7 +35,7 @@ function decorateElement(node: HtmlNode): void {
     }
   }
   if (node.tagName === 'input' && node.properties.type === 'checkbox') {
-    node.properties.ariaLabel = 'Task';
+    node.properties.ariaLabel = translate('Task');
   }
   node.children.forEach(decorateElement);
 }
@@ -66,7 +67,7 @@ export async function renderMarkdown(
     const pre = document.createElement('pre');
     pre.className = 'code-block front-matter';
     pre.dataset['sourceLine'] = '1';
-    pre.setAttribute('aria-label', 'Front matter');
+    pre.setAttribute('aria-label', translate('Front matter'));
     pre.setAttribute('role', 'group');
     const code = document.createElement('code');
     code.className = 'language-yaml';
@@ -133,13 +134,13 @@ async function renderDiagrams(
         figure.className = 'mermaid-diagram';
         figure.dataset['sourceLine'] = pre.dataset['sourceLine'] ?? '';
         figure.setAttribute('role', 'img');
-        figure.setAttribute('aria-label', 'Mermaid diagram');
+        figure.setAttribute('aria-label', translate('Mermaid diagram'));
         figure.innerHTML = svg;
         const details = document.createElement('details');
         const summary = document.createElement('summary');
         const source = document.createElement('pre');
         const sourceCode = document.createElement('code');
-        summary.textContent = 'Diagram source';
+        summary.textContent = translate('Diagram source');
         sourceCode.textContent = code.textContent;
         source.append(sourceCode);
         details.append(summary, source);
@@ -149,7 +150,7 @@ async function renderDiagrams(
         const error = document.createElement('p');
         error.className = 'mermaid-error';
         error.setAttribute('role', 'status');
-        error.textContent = 'Could not render Mermaid diagram.';
+        error.textContent = translate('Could not render Mermaid diagram.');
         pre.after(error);
       }
     }),

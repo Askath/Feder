@@ -1,7 +1,13 @@
 const { isMarkdown, decodeMarkdown } = require('./bounded-file.cjs');
 const backup = require('./backup.cjs');
 const { identities, withIdentity } = require('./identity.cjs');
-const { bodyMatchExpression, searchBodies, startSearchWorker } = require('./body-search.cjs');
+const {
+  bodyMatchExpression,
+  rankedHits,
+  rankingParams,
+  searchBodies,
+  startSearchWorker,
+} = require('./body-search.cjs');
 const { randomUUID } = require('node:crypto');
 const { mkdir, readFile, unlink, writeFile } = require('node:fs/promises');
 const { constants, rmSync, readdirSync, readFileSync } = require('node:fs');
@@ -51,6 +57,7 @@ function validEditorPreferences(preferences) {
       (typeof preferences.fontFamily === 'string' &&
         /^local:[^\x00-\x1f\x7f]{1,256}$/u.test(preferences.fontFamily) &&
         preferences.fontFamily.slice(6).trim().length > 0)) &&
+    (preferences.vim === undefined || typeof preferences.vim === 'boolean') &&
     Number.isInteger(preferences.fontSize) &&
     preferences.fontSize >= 10 &&
     preferences.fontSize <= 32 &&
@@ -106,11 +113,15 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     return worker?.close();
   };
 
-  function transaction(operation) {
-    db.exec('BEGIN IMMEDIATE');
+  // Resolve public IDs and consume them in one synchronous snapshot. Existing
+  // mutation helpers join the outer transaction instead of opening another.
+  function transaction(operation, write = true) {
+    if (db.isTransaction) return operation();
+    db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
     try {
       requireCompatibleSchema();
       const result = operation();
+      if (result instanceof Promise) throw Error('Transactions must be synchronous');
       db.exec('COMMIT');
       return result;
     } catch (error) {
@@ -478,16 +489,23 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     return { ...note, tags: indexMetadata(note) };
   }
 
-  async function storeImage(projectId, noteId, bytes, mime, onStored) {
-    readNote(projectId, noteId);
+  async function storeImage(projectId, noteId, bytes, mime, onStored, reference) {
     const id = randomUUID();
     const file = join(attachments, id);
     await mkdir(attachments, { recursive: true });
     await writeFile(file, bytes, { flag: 'wx' });
     try {
       return transaction(() => {
+        // File I/O yielded to other clients. A restore can reuse both internal IDs.
+        if (reference) {
+          if (ids.resolveProject(reference.projectId) !== projectId)
+            throw Error('Project not found');
+          if (ids.resolveNote(projectId, reference.noteId) !== noteId)
+            throw Error('Note not found');
+        }
+        const note = readNote(projectId, noteId);
         db.prepare('INSERT INTO images (id, note_id, mime) VALUES (?, ?, ?)').run(id, noteId, mime);
-        return onStored(id);
+        return onStored(id, note);
       });
     } catch (error) {
       await unlink(file);
@@ -495,12 +513,46 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     }
   }
 
+  function libraryVersion() {
+    requireCompatibleSchema();
+    return `${db.prepare('PRAGMA data_version').get().data_version}:${db.prepare('SELECT total_changes() AS changes').get().changes}`;
+  }
+
+  function starterIds() {
+    return [
+      ...sampleNotes.map((note) => note.id),
+      ...starterTemplates().map((file) => 'template-' + parse(file).name),
+    ];
+  }
+
+  function starterRevision(id) {
+    return Number(getSetting('starter-revision:' + id) ?? 1);
+  }
+
+  function advanceHeads(revision) {
+    // A restored untouched starter is still removable, even after another backup cycle.
+    const untouched = db.prepare(
+      "SELECT 1 FROM notes WHERE project_id='default' AND id=? AND revision=?",
+    );
+    for (const id of starterIds()) {
+      if (untouched.get(id, starterRevision(id)))
+        setSetting('starter-revision:' + id, String(revision));
+    }
+    // Leave archived revision numbers and Markdown intact.
+    db.prepare('UPDATE notes SET revision=?').run(revision);
+  }
+
   return {
     close,
-    libraryVersion() {
-      requireCompatibleSchema();
-      return `${db.prepare('PRAGMA data_version').get().data_version}:${db.prepare('SELECT total_changes() AS changes').get().changes}`;
+    /** @template T
+     * @param {() => T} operation
+     * @param {boolean} [write]
+     * @returns {T}
+     */
+    transaction(operation, write = true) {
+      return transaction(operation, write);
     },
+    libraryVersion,
     async copyNote(projectId, sourceNoteId, title, markdown) {
       readNote(projectId, sourceNoteId);
       if (typeof markdown !== 'string') throw Error('Invalid note');
@@ -545,16 +597,21 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       }
     },
     addImage(projectId, noteId, bytes, mime) {
-      return storeImage(projectId, noteId, bytes, mime, (id) => id);
+      return storeImage(projectId, noteId, bytes, mime, (id) => id, undefined);
     },
-    appendImage(projectId, noteId, expectedRevision, bytes, mime, alt) {
-      const note = readNote(projectId, noteId);
-      if (note.revision !== expectedRevision)
-        throw new Error('REVISION_CONFLICT: Note revision conflict');
-      return storeImage(projectId, noteId, bytes, mime, (id) => {
-        const markdown = note.markdown + '\n\n![' + alt + '](attachment/' + id + ')';
-        return saveNote({ projectId, noteId, expectedRevision, markdown });
-      });
+    /** @param {{projectId:string,noteId:string}} [reference] */
+    appendImage(projectId, noteId, expectedRevision, bytes, mime, alt, reference) {
+      return storeImage(
+        projectId,
+        noteId,
+        bytes,
+        mime,
+        (id, note) => {
+          const markdown = note.markdown + '\n\n![' + alt + '](attachment/' + id + ')';
+          return saveNote({ projectId, noteId, expectedRevision, markdown });
+        },
+        reference,
+      );
     },
     /** @returns {Promise<{ bytes: Buffer<ArrayBuffer>, mime: string } | null>} */
     async readImage(projectId, noteId, id) {
@@ -584,15 +641,11 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     },
     removeDefaults() {
       transaction(() => {
-        const ids = [
-          ...sampleNotes.map((note) => note.id),
-          ...starterTemplates().map((file) => 'template-' + parse(file).name),
-        ];
         const remove =
-          db.prepare(`DELETE FROM notes WHERE project_id='default' AND notebook_id='default' AND id=? AND revision=1
+          db.prepare(`DELETE FROM notes WHERE project_id='default' AND notebook_id='default' AND id=? AND revision=?
            AND NOT EXISTS (SELECT 1 FROM images WHERE note_id=notes.id)`);
-        for (const id of ids) {
-          if (!remove.run(id).changes) continue;
+        for (const id of starterIds()) {
+          if (!remove.run(id, starterRevision(id)).changes) continue;
           db.prepare('DELETE FROM notes_fts WHERE note_id=?').run(id);
           db.prepare("DELETE FROM settings WHERE key='last-note:default' AND value=?").run(id);
         }
@@ -601,26 +654,27 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     exportLibrary(parent) {
       return backup.exportLibrary(db, directory, parent);
     },
-    restoreLibrary(folder) {
-      backup.restoreLibrary(
-        db,
-        directory,
-        folder,
+    restoreLibrary(folder, confirmIncomplete = async () => false) {
+      return backup.restoreLibrary(db, directory, folder, {
         transaction,
-        (note) => {
+        libraryVersion,
+        schemaVersion,
+        confirmIncomplete,
+        advanceHeads,
+        index(note) {
           indexNote(note);
           indexMetadata(note);
         },
-        schemaVersion,
-      );
+      });
     },
     resetLibrary() {
-      const images = db.prepare('SELECT id FROM images').all();
-      transaction(() => {
+      const images = transaction(() => {
+        const ids = db.prepare('SELECT id FROM images').all();
+        const revision = backup.nextRevision(db);
         db.exec(`
           DELETE FROM notes_fts;
           DELETE FROM notes;
-          DELETE FROM settings WHERE key GLOB 'last-note:*'
+          DELETE FROM settings WHERE key GLOB 'starter-revision:*' OR key GLOB 'last-note:*'
             OR key GLOB 'explorer-sort:*' OR key IN ('sample-notes-seeded', 'starter-templates-seeded');
         `);
         db.prepare('DELETE FROM notebooks WHERE project_id != ? OR id != ?').run(
@@ -629,8 +683,10 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
         );
         db.prepare('DELETE FROM projects WHERE id != ?').run(defaultProjectId);
         seedSampleNotes();
+        advanceHeads(revision);
         setSetting('last-project', defaultProjectId);
         setSetting(`last-note:${defaultProjectId}`, 'sample-welcome');
+        return ids;
       });
       for (const { id } of images) {
         if (/^[a-f0-9-]{36}$/.test(id)) rmSync(join(attachments, id), { force: true });
@@ -643,6 +699,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
         const preferences = JSON.parse(value);
         return validEditorPreferences(preferences)
           ? {
+              ...(preferences.vim ? { vim: true } : {}),
               fontFamily: preferences.fontFamily,
               fontSize: preferences.fontSize,
               theme: preferences.theme ?? 'dark',
@@ -655,7 +712,10 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     saveEditorPreferences(preferences) {
       if (!validEditorPreferences(preferences)) throw new Error('Invalid editor preferences');
       const { fontFamily, fontSize, theme = 'dark' } = preferences;
-      setSetting('editor-preferences', JSON.stringify({ fontFamily, fontSize, theme }));
+      setSetting(
+        'editor-preferences',
+        JSON.stringify({ fontFamily, fontSize, theme, vim: preferences.vim }),
+      );
     },
     /** @returns {Awaited<ReturnType<import('../../shared/desktop-api').NoteLibrary['getProjects']>>} */
     getProjects() {
@@ -674,10 +734,9 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     *publicNotes(projectId, query = '', tag = '', { limit = -1, offset = 0 } = {}) {
       requireProject(projectId);
       const match = bodyMatchExpression(query);
+      const params = match ? rankingParams(db, projectId, query, match) : [];
       const hits = match
-        ? `SELECT note_id, notes_fts.rowid AS hitRowId, rank AS relevance
-           FROM notes_fts JOIN notes ON notes.id=note_id
-           WHERE notes_fts.markdown MATCH ? AND notes.project_id=?`
+        ? rankedHits
         : `SELECT NULL AS note_id, NULL AS hitRowId, NULL AS relevance WHERE 0`;
       const rows = db
         .prepare(
@@ -692,20 +751,14 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
         LIMIT ? OFFSET ?
       `,
         )
-        .iterate(
-          ...(match ? [match, projectId] : []),
-          fold(query),
-          projectId,
-          fold(tag),
-          fold(tag),
-          limit,
-          offset,
-        );
+        .iterate(...params, fold(query), projectId, fold(tag), fold(tag), limit, offset);
       const owner = ids.project(projectId);
       const readBody = db.prepare('SELECT markdown FROM notes WHERE id=?');
+      // node:sqlite binds Numbers as REAL. FTS5 prefix scans can ignore a
+      // non-integer rowid constraint, so verify the note identity too.
       const readSnippet = db.prepare(
         `SELECT snippet(notes_fts, 2, '', '', '…', 24) AS matched
-         FROM notes_fts WHERE notes_fts.markdown MATCH ? AND rowid=?`,
+         FROM notes_fts WHERE notes_fts.markdown MATCH ? AND rowid=CAST(? AS INTEGER) AND note_id=?`,
       );
       for (const row of rows) {
         const { id, hitRowId, titleRank, ...note } = decodeTags(row);
@@ -713,7 +766,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
         const body =
           hitRowId === null
             ? markdownBody(readBody.get(id).markdown)
-            : readSnippet.get(match, hitRowId).matched;
+            : readSnippet.get(match, hitRowId, id).matched;
         const excerpt = body.slice(0, 200) + (body.length > 200 ? '…' : '');
         yield { ...note, projectId: owner, excerpt };
       }
@@ -935,4 +988,12 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
   };
 }
 
-module.exports = { openLibrary, isMarkdown, readMarkdown };
+module.exports = {
+  openLibrary,
+  isMarkdown,
+  readMarkdown,
+  parseFrontMatter,
+  parseTags,
+  markdownBody,
+  explorerExcerpt,
+};
