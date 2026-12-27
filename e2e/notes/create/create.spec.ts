@@ -189,3 +189,39 @@ test('saving a pending title before New renames only the previous note', async (
   await expect(title).toHaveValue('');
   await expect(window.getByRole('button', { name: /^Renamed/ })).toBeVisible();
 });
+
+test('locks the title and ignores Escape and Enter while opening another note', async ({
+  app,
+  window,
+  editorPage,
+}) => {
+  await expect(editorPage.project).toHaveText('Default project');
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('open-note');
+    ipcMain.handle(
+      'open-note',
+      () =>
+        new Promise((_resolve, reject) => {
+          ipcMain.once('finish-open', () => {
+            reject(Error('Open failed'));
+          });
+        }),
+    );
+  });
+  const title = window.getByRole('textbox', { name: 'Note title' });
+  await title.fill('Keep this draft');
+  await window.getByRole('button', { name: /^Welcome to Feder/ }).click();
+  await editorPage.unsavedDialog.getByRole('button', { name: 'Discard' }).click();
+  await expect(title).not.toBeEditable();
+  await title.click();
+  await title.press('Escape');
+  await expect(title).toBeFocused();
+  await title.press('Enter');
+  await expect(title).toBeFocused();
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.emit('finish-open');
+  });
+  await expect(title).toBeEditable();
+  await expect(title).toHaveValue('Keep this draft');
+  await expectNoAccessibilityViolations(window);
+});

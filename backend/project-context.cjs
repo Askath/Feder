@@ -1,4 +1,4 @@
-const { excerptLimits } = require('../electron/main/project-excerpts.cjs');
+const { excerptLimits, clipExcerpt } = require('../electron/main/project-excerpts.cjs');
 const { prefixHits, terms } = require('./search.cjs');
 
 // Score once per matching prefix even when a note spans many search chunks.
@@ -16,11 +16,12 @@ const contextQuery = `${prefixHits}, matches AS (
   ORDER BY score DESC,updated_at DESC,title,id LIMIT $6
 )
 SELECT c.title, substring(n.markdown FROM
-  greatest(1,least(length(n.markdown)-$7+1,coalesce(hit.position,1)-$7/3))
+  greatest(1,least(length(n.markdown)-$7+1,coalesce(hit.position,1)-
+    least($7/3,greatest(0,$7-hit.width))))
   FOR $7) AS text
 FROM chosen c JOIN notes n ON n.id=c.id AND n.project=$1
 LEFT JOIN LATERAL (
-  SELECT strpos(lower(n.markdown),word) AS position
+  SELECT strpos(lower(n.markdown),word) AS position, length(word) AS width
   FROM unnest($3::text[]) WITH ORDINALITY AS words(word,ord)
   WHERE strpos(lower(n.markdown),word)>0 ORDER BY ord LIMIT 1
 ) hit ON true
@@ -56,7 +57,7 @@ async function projectContext(pool, db, project, words, options, signal) {
     for (const row of rows) {
       if (!remaining) break;
       // JS counts UTF-16 units while PostgreSQL counts characters.
-      const text = row.text.slice(0, Math.min(remaining, limits.size));
+      const text = clipExcerpt(row.text, words, Math.min(remaining, limits.size));
       results.push({ title: row.title.slice(0, limits.title), text });
       remaining -= text.length;
     }

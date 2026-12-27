@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '../fixtures';
 
 test('isolates the editor and blocks inline scripts, remote connections and navigation', async ({
@@ -13,6 +14,8 @@ test('isolates the editor and blocks inline scripts, remote connections and navi
     return {
       packaged: app.isPackaged,
       sandboxed: renderer?.sandboxed,
+      pid: contents.getOSProcessId(),
+      mainPid: process.pid,
       preferences: (
         contents as typeof contents & { getLastWebPreferences(): unknown }
       ).getLastWebPreferences(),
@@ -34,7 +37,18 @@ test('isolates the editor and blocks inline scripts, remote connections and navi
   if (packaged) {
     console.info(process.platform, state.version);
     expect(state.noSandbox).toBe(false);
-    expect(state.sandboxed).toBe(true);
+    if (process.platform === 'linux') {
+      // Electron only reports ProcessMetric.sandboxed on macOS and Windows.
+      // Compare with the browser to exclude inherited container restrictions.
+      const status = (pid: number) => readFile('/proc/' + String(pid) + '/status', 'utf8');
+      const [renderer, browser] = await Promise.all([status(state.pid), status(state.mainPid)]);
+      expect(renderer).toMatch(/^NoNewPrivs:\s+1$/m);
+      expect(renderer).toMatch(/^Seccomp:\s+2$/m);
+      const filters = (data: string) => Number(/^Seccomp_filters:\s+(\d+)$/m.exec(data)?.[1]);
+      expect(filters(renderer)).toBeGreaterThan(filters(browser));
+    } else {
+      expect(state.sandboxed).toBe(true);
+    }
   }
   const initial = window.url();
   const policy = await window.evaluate(async () => {
@@ -62,8 +76,12 @@ test('isolates the editor and blocks inline scripts, remote connections and navi
   expect(policy.raw).toBe(false);
   expect(policy.title).not.toBe('Unexpected script');
   expect(policy.violations).toEqual(expect.arrayContaining(['script-src-elem', 'connect-src']));
+  // A dirty draft would raise a native discard prompt before the navigation check.
   await editorPage.editor.fill('Editing still works');
   await expect(editorPage.editor).toContainText('Editing still works');
+  await editorPage.newNote.click();
+  await editorPage.unsavedDialog.getByRole('button', { name: 'Discard' }).click();
+  await expect(editorPage.editor).toBeEmpty();
   const prevented = await app.evaluate(({ BrowserWindow }) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents;
     return new Promise<boolean>((resolve) => {
