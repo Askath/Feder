@@ -9,9 +9,10 @@ const { openLibrary } = require('../electron/storage/notes.cjs');
 const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
+const { perform } = require('./storage.cjs');
 const libraryContract = require('../electron/storage/library-contract.test.cjs');
 
-async function setup(t, source) {
+async function database(t) {
   if (!process.env.TEST_DATABASE_URL) throw Error('Provide a disposable TEST_DATABASE_URL');
   const schema = 'test_' + randomUUID().replaceAll('-', '');
   const pool = new Pool({
@@ -19,19 +20,24 @@ async function setup(t, source) {
     options: '-c search_path=' + schema,
   });
   await pool.query('CREATE SCHEMA ' + schema);
-  const token = randomUUID();
-  const scoped = randomUUID();
-  const server = await createBackend(pool, token, source, { [scoped]: ['default'] });
   t.after(async () => {
-    server.close();
     await pool.query('DROP SCHEMA ' + schema + ' CASCADE');
     await pool.end();
   });
+  return pool;
+}
+
+async function setup(t, source) {
+  const pool = await database(t);
+  const token = randomUUID();
+  const scoped = randomUUID();
+  const server = await createBackend(pool, token, source, { [scoped]: ['default'] });
+  t.after(() => server.close());
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const url = 'http://127.0.0.1:' + server.address().port;
   await assert.rejects(httpLibrary(url, randomUUID()).getProjects());
-  return { ...httpLibrary(url, token), restricted: httpLibrary(url, scoped) };
+  return { ...httpLibrary(url, token), restricted: httpLibrary(url, scoped), pool };
 }
 libraryContract(setup);
 test('migrates SQLite IDs, folders, revisions, Markdown and tags and rejects races', async (t) => {
@@ -77,9 +83,11 @@ test('migrates SQLite IDs, folders, revisions, Markdown and tags and rejects rac
       (row) => row.noteId === imported.id,
     ),
   );
-  const projects = await remote.getProjects();
+  await remote.openProject(other.id);
+  // Use the wire operation directly to bypass navigation cached by a desktop client.
+  const projects = await perform(remote.pool, 'getProjects', [], null);
   assert.equal(projects.lastProjectId, 'default');
-  assert.equal(projects.lastNoteId, imported.id);
+  assert.equal(projects.lastNoteId, null);
   await assert.rejects(remote.restricted.importNote(other.id, 'Denied', 'No'));
   await assert.rejects(remote.openNote(other.id, note.id));
   await assert.rejects(remote.restricted.getExplorer(other.id));
@@ -127,4 +135,131 @@ test('compares saved body search on the shared workload', async (t) => {
       );
     }
   }
+});
+
+test('migrates mixed-size notes and replaces all search chunks on an edit', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'feder-pg-large-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const local = openLibrary(root);
+  const { id: projectId } = local.createProject('Large');
+  const body = Array.from({ length: 150000 }, (_, i) => 'token' + i).join(' ');
+  const create = (markdown) => local.saveNote({ projectId, title: 'Report', markdown });
+  const large = create('---\ntags: [MetadataOnly]\n---\nquartz ' + body + ' meadow');
+  const small = create('quartz meadow');
+  const query = { projectId, query: 'quar mea' };
+  const expected = await local.searchNoteBodies(query);
+  assert.deepEqual(expected, [{ noteId: small.id }, { noteId: large.id }]);
+  local.close();
+  const remote = await setup(t, root);
+  assert.equal((await remote.openNote(projectId, large.id)).markdown, large.markdown);
+  assert.deepEqual(await remote.searchNoteBodies(query), expected);
+  assert.deepEqual(await remote.searchNoteBodies({ projectId, query: 'MetadataOnly' }), []);
+  const saved = await remote.saveNote({
+    projectId,
+    noteId: large.id,
+    expectedRevision: large.revision,
+    markdown: 'cobalt ' + body + ' sunset',
+  });
+  assert.deepEqual(await remote.searchNoteBodies(query), [{ noteId: small.id }]);
+  assert.deepEqual(await remote.searchNoteBodies({ projectId, query: 'sunset cobalt cobalt' }), [
+    { noteId: saved.id },
+  ]);
+  assert.equal(await remote.readVersion(projectId, large.id, large.revision), large.markdown);
+});
+
+test('isolates polling and writes between unrelated projects', async (t) => {
+  const remote = await setup(t);
+  const scoped = await remote.restricted.libraryVersion();
+  const before = await remote.libraryVersion();
+  const project = await remote.createProject('Isolated');
+  assert.notEqual(await remote.libraryVersion(), before);
+  await remote.saveNote({ projectId: project.id, title: 'Draft', markdown: 'Body' });
+  assert.equal(await remote.restricted.libraryVersion(), scoped);
+  await remote.restricted.createFolder('default', 'Work', null);
+  assert.notEqual(await remote.restricted.libraryVersion(), scoped);
+  const first = await remote.pool.connect();
+  const second = await remote.pool.connect();
+  try {
+    await first.query('BEGIN');
+    await second.query("BEGIN; SET LOCAL lock_timeout='500ms'");
+    await perform(first, 'createFolder', ['default', 'A', null], null);
+    await perform(second, 'createFolder', [project.id, 'B', null], null);
+  } finally {
+    for (const client of [first, second]) {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  }
+});
+
+async function originalSchema(t) {
+  const db = await database(t);
+  await db.query(require('node:fs').readFileSync(join(__dirname, '001-library.sql'), 'utf8'));
+  await db.query(`INSERT INTO projects(id,public_id,name) VALUES('default','p123','Work');
+ INSERT INTO state(active) VALUES ('default');
+ INSERT INTO notes VALUES('old','n123','default',null,'Existing','cobalt roadmap',4,10,20,'{}',false,''::tsvector)`);
+  return db;
+}
+test('upgrades existing PostgreSQL data once and reindexes Markdown without altering revisions', async (t) => {
+  const db = await originalSchema(t);
+  for (let i = 0; i < 2; i++) {
+    await createBackend(db, randomUUID());
+    assert.deepEqual(
+      await perform(db, 'searchNoteBodies', [{ projectId: 'default', query: 'cob road' }], null),
+      [{ noteId: 'old' }],
+    );
+    const note = await perform(db, 'openNote', ['default', 'old'], null);
+    assert.equal(note.revision, 4);
+    assert.equal(note.markdown, 'cobalt roadmap');
+  }
+});
+test('reports existing folder collisions before upgrade and leaves both folders intact', async (t) => {
+  const db = await originalSchema(t);
+  await db.query(
+    "INSERT INTO folders VALUES ('default','one','CAFÉ',null),('default','two','café',null)",
+  );
+  await assert.rejects(createBackend(db, randomUUID()), /duplicate sibling/i);
+  assert.equal((await db.query('SELECT id FROM folders')).rowCount, 2);
+  assert.equal((await db.query('SELECT body FROM notes')).rowCount, 1);
+});
+
+test('keeps very long words searchable without breaking ordinary prefix hits', async (t) => {
+  const remote = await setup(t);
+  const projectId = 'default';
+  const limit = 'z'.repeat(2046);
+  const oversized = '漢'.repeat(800);
+  const note = await remote.saveNote({
+    projectId,
+    title: 'Boundary',
+    markdown: [limit, oversized, 'needle'].join(' '),
+  });
+  const search = (query) => remote.searchNoteBodies({ projectId, query });
+  for (const query of [limit, oversized, oversized.slice(0, 50) + ' need', 'need ' + oversized]) {
+    assert.deepEqual(await search(query), [{ noteId: note.id }]);
+  }
+  assert.deepEqual(await search(oversized + '他'), []);
+  await remote.saveNote({
+    projectId,
+    noteId: note.id,
+    expectedRevision: note.revision,
+    markdown: '',
+  });
+  assert.deepEqual(await search(oversized), []);
+  assert.deepEqual(await search('need'), []);
+});
+
+test('all prefixes must occur within one note even if matching chunks exist elsewhere', async (t) => {
+  const remote = await setup(t);
+  const other = await remote.createProject('Other');
+  const common = { projectId: 'default', title: 'Report' };
+  const first = await remote.saveNote({ ...common, markdown: 'quartz '.repeat(600) });
+  await remote.saveNote({ ...common, markdown: 'meadow' });
+  await remote.saveNote({ ...common, projectId: other.id, markdown: 'quartz meadow' });
+  assert.deepEqual(await remote.searchNoteBodies({ projectId: 'default', query: 'quar mea' }), []);
+  const expected = [{ noteId: first.id }];
+  assert.deepEqual(
+    await remote.restricted.searchNoteBodies({ projectId: 'default', query: 'quar' }),
+    expected,
+  );
+  await assert.rejects(remote.restricted.searchNoteBodies({ projectId: other.id, query: 'quar' }));
 });

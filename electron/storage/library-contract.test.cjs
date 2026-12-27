@@ -31,4 +31,59 @@ module.exports = function libraryContract(createLibrary) {
     assert.deepEqual(await search('meet'), []);
     assert.deepEqual(await search('repl'), [{ noteId: note.id }]);
   });
+
+  test('ranks repeated and concise body hits ahead of sparse matches', async (t) => {
+    const library = await createLibrary(t);
+    const { id: projectId } = await library.createProject('Rank');
+    const save = (markdown) => library.saveNote({ projectId, title: 'Sample', markdown });
+    const sparse = await save('quartz meadow ' + 'noise '.repeat(80));
+    const concise = await save('quartz meadow');
+    const frequent = await save('quartz meadow '.repeat(5));
+    await save('quartz only');
+    const results = await library.searchNoteBodies({ projectId, query: 'quar mea' });
+    assert.deepEqual(
+      results.map((hit) => hit.noteId),
+      [frequent.id, concise.id, sparse.id],
+    );
+  });
+
+  test('copies only owned images and shares repeated destinations within the copy', async (t) => {
+    const library = await createLibrary(t);
+    const { id: projectId } = await library.createProject('Images');
+    const save = (title) => library.saveNote({ projectId, title, markdown: 'Body' });
+    const source = await save('Source');
+    const other = await save('Other');
+    const bytes = require('pngjs').PNG.sync.write({
+      width: 1,
+      height: 1,
+      data: Buffer.from([1, 2, 3, 255]),
+    });
+    const owned = await library.addImage(projectId, source.id, bytes, 'image/png');
+    const foreign = await library.addImage(projectId, other.id, bytes, 'image/png');
+    const missing = '00000000-0000-4000-9000-000000000000';
+    const ids = [owned, missing, foreign, owned];
+    const markdown = ids.map((id) => '![pixel](attachment/' + id + ')').join('\n');
+    const copy = await library.copyNote(projectId, source.id, 'Copy', markdown);
+    const references = [...copy.markdown.matchAll(/attachment\/([a-f0-9-]+)/g)].map((m) => m[1]);
+    assert.notEqual(references[0], owned);
+    assert.deepEqual(references, [references[0], missing, foreign, references[0]]);
+    assert.deepEqual((await library.readImage(projectId, copy.id, references[0])).bytes, bytes);
+    assert.equal(await library.readImage(projectId, copy.id, foreign), null);
+    assert.equal(await library.readImage(projectId, copy.id, missing), null);
+  });
+
+  test('enforces unique normalized sibling names at root and under each parent', async (t) => {
+    const library = await createLibrary(t);
+    const { id: projectId } = await library.createProject('Folders');
+    const create = async (name, parent = null) => library.createFolder(projectId, name, parent);
+    const attempts = await Promise.allSettled([create('Work'), create(' work ')]);
+    const successes = attempts.filter((result) => result.status === 'fulfilled');
+    assert.equal(successes.length, 1);
+    const parent = successes[0].value;
+    await create('Café', parent.id);
+    await assert.rejects(create('Cafe\u0301', parent.id));
+    await assert.rejects(create('CAFÉ', parent.id));
+    await create('Café', (await create('Elsewhere')).id);
+    await library.createFolder('default', 'Work', null);
+  });
 };
