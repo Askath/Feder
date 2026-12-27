@@ -29,3 +29,15 @@ test('desktop checks gate Electron on the fast suites and provide a large virtua
   const mac = desktop.steps.find((step) => step.if === "runner.os == 'macOS'");
   assert.match(mac.run, /pnpm test:e2e .*e2e\/layout\/window/);
 });
+
+test('backend contracts have an isolated PostgreSQL service and their own dependency checks', () => {
+  const { postgres } = workflow().jobs;
+  assert.match(postgres.services.db.image, /^postgres:\d+/);
+  const runs = postgres.steps.map((step) => step.run).join('\n');
+  assert.match(runs, /--dir backend install --frozen-lockfile/);
+  assert.match(runs, /--dir backend audit/);
+  assert.match(runs, /node --test backend\/postgres.test.cjs/);
+  assert.match(postgres.env.TEST_DATABASE_URL, /127\.0\.0\.1/);
+  const config = parse(readFileSync(join(__dirname, 'dependabot.yml'), 'utf8'));
+  assert.ok(config.updates.some((update) => update.directory === '/backend'));
+});
