@@ -88,7 +88,7 @@ test('late saves, opens and catalog reads cannot undo a newer selection', async 
       });
     const result =
       method === 'saveNote'
-        ? { projectId: args[0].projectId, id: 'new' }
+        ? { ...args[0], id: 'new', notebookId: 'p1', revision: 1, updatedAt: 1, tags: [] }
         : { projectId: args[0], id: args[1] };
     return Response.json({ result });
   });
@@ -190,4 +190,46 @@ test('aborting Apple Cloud retrieval cancels the catalog read before generation'
     ),
     { name: 'AbortError' },
   );
+});
+
+test('invalid success payloads keep the pending creation ID until a valid reply arrives', async (t) => {
+  const { randomUUID } = require('node:crypto');
+  const folder = { id: randomUUID(), name: 'Work', parentId: null };
+  const note = {
+    id: randomUUID(),
+    title: 'Draft',
+    markdown: 'text',
+    projectId: 'p1',
+    notebookId: 'p1',
+    revision: 1,
+    updatedAt: 1,
+    tags: [],
+  };
+  const client = httpLibrary(url, 'token');
+  const draft = { projectId: 'p1', title: 'Draft', markdown: 'text' };
+  const calls = [
+    [() => client.createProject('Work'), { id: 'only-id' }, { id: randomUUID(), name: 'Work' }],
+    [() => client.createFolder('p1', 'Work', null), {}, folder],
+    [() => client.saveNote(draft), { id: randomUUID() }, note],
+    [() => client.copyNote('p1', 'source', 'Draft', 'text'), { ...note, projectId: 'wrong' }, note],
+    [() => client.importNote('p1', 'Draft', 'text'), null, note],
+    [() => client.addImage('p1', 'source', Buffer.from('bytes'), 'image/png'), '', randomUUID()],
+  ];
+  for (const [create, malformed, expected] of calls) {
+    const ids = [];
+    const mock = t.mock.method(global, 'fetch', async (_, init) => {
+      ids.push(JSON.parse(init.body).operationId);
+      return Response.json({ result: ids.length === 1 ? malformed : expected });
+    });
+    try {
+      await assert.rejects(create());
+      assert.deepEqual(await create(), expected);
+      assert.equal(ids[0], ids[1]);
+      assert.ok(ids[1]);
+      await create();
+      assert.notEqual(ids[1], ids[2]);
+    } finally {
+      mock.mock.restore();
+    }
+  }
 });

@@ -1,3 +1,12 @@
+const { responses } = require('./ipc-schemas.js');
+const creationResponses = {
+  saveNote: responses['save-note'],
+  copyNote: responses['copy-note'],
+  importNote: responses['finish-import'].unwrap(),
+  createProject: responses['create-project'],
+  createFolder: responses['create-folder'],
+  addImage: responses['place-image'].unwrap().shape.id.uuidv4(),
+};
 const { CreationChanged } = require('./creation-changed.cjs');
 const { pendingWrites } = require('./pending-writes.cjs');
 function creates(method, args) {
@@ -57,6 +66,16 @@ function httpLibrary(url, token, directory = undefined) {
     if (!response.ok)
       throw Object.assign(Error('Request rejected'), { definitive: response.status === 400 });
     const { result } = await response.json();
+    // A malformed success may follow a committed write. Validate before
+    // pendingWrites retires its ID, including the destination of note creates.
+    if (operationId) {
+      const created = creationResponses[method].parse(result);
+      if (['saveNote', 'importNote', 'copyNote'].includes(method)) {
+        const project = method === 'copyNote' ? args[0] : args[0].projectId;
+        if (created.projectId !== project) throw Error('Unexpected project');
+      }
+      return created;
+    }
     return result;
   }
   /** @typedef {Omit<Required<import('../../shared/desktop-api').NoteLibrary>,'placeImage'> & {

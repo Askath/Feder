@@ -1,5 +1,5 @@
 const { CreationChanged } = require('../electron/main/creation-changed.cjs');
-const { createOnce } = require('./receipts.cjs');
+const { createOnce, ReceiptDenied } = require('./receipts.cjs');
 const { createServer } = require('node:http');
 const { timingSafeEqual } = require('node:crypto');
 const { projectContext } = require('./project-context.cjs');
@@ -119,6 +119,7 @@ async function createBackend(pool, token, source, scopedTokens = {}) {
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ result }));
     } catch (error) {
+      if (error instanceof ReceiptDenied) return res.writeHead(403).end();
       if (error instanceof CreationChanged)
         return res
           .writeHead(409, { 'Content-Type': 'application/json' })
