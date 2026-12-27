@@ -299,3 +299,25 @@ test('shows external projects, folders and notes without an active note or a rel
     await client.close();
   }
 });
+
+test('autosaves an existing library note after typing pauses', async ({ editorPage, window }) => {
+  const editor = editorPage.editor;
+  await editor.fill('Original');
+  await editor.press('ControlOrMeta+s');
+  const dialog = editorPage.saveDialog;
+  await dialog.getByLabel('Note title').fill('Review');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(window.getByText('Saved locally')).toBeVisible();
+  await editor.fill('First change');
+  await editor.fill('Last change');
+  await expect(window.getByText('Saved locally')).toBeVisible();
+  const saved = await window.evaluate(async () => {
+    const api = globalThis.window.electronAPI!;
+    const note = (await api.getExplorer('default')).notes.find(
+      (entry) => entry.title === 'Review',
+    )!;
+    return api.openNote('default', note.id);
+  });
+  expect(saved.markdown).toContain('Last change');
+  expect(saved.revision).toBe(2);
+});

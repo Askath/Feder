@@ -1,6 +1,7 @@
 import { AISettings } from './features/ai/ai-settings';
 import { AiDialog } from './features/ai/ai-dialog';
 import { PaneHandle } from './features/layout/pane-handle';
+import { DebouncedSave } from './features/notes/debounced-save';
 import { Editor } from './features/editor/editor';
 import { TagPill } from './features/tags/tag-pill';
 import {
@@ -116,6 +117,18 @@ export class App implements AfterViewInit {
   private readonly native = inject(NativeRequests);
   private readonly lifetime = inject(DestroyRef);
   protected readonly session = inject(NoteSession);
+  private readonly deferredSave = new DebouncedSave(
+    () => this.busy,
+    () => {
+      if (this.session.id() && this.session.dirty()) void this.save(undefined, false, true);
+    },
+  );
+
+  protected edited(): void {
+    this.session.edit();
+    if (this.session.id()) this.deferredSave.schedule();
+  }
+
   protected originalTitle = '';
   protected operation: 'idle' | 'placing' | 'saving' | 'switching' = 'idle';
   private readonly notes = inject(NOTE_LIBRARY);
@@ -246,14 +259,18 @@ export class App implements AfterViewInit {
         this.sidebarOpen.set(false);
       } else if (restoreSidebar) this.sidebarOpen.set(true);
     };
+    this.lifetime.onDestroy(() => {
+      this.deferredSave.cancel();
+    });
     const protectDraft = (event: BeforeUnloadEvent) => {
-      if (this.session.temporary() && this.session.dirty()) {
+      if ((this.session.id() || this.session.temporary()) && this.session.dirty()) {
         event.preventDefault();
-        event.returnValue = true;
       }
     };
     window.addEventListener('beforeunload', protectDraft);
-    this.lifetime.onDestroy(() => window.removeEventListener('beforeunload', protectDraft));
+    this.lifetime.onDestroy(() => {
+      window.removeEventListener('beforeunload', protectDraft);
+    });
     window.addEventListener('resize', adapt);
     window.addEventListener('keydown', this.handleShortcut, true);
     this.lifetime.onDestroy(() => {
@@ -452,6 +469,7 @@ export class App implements AfterViewInit {
           () => this.busy,
           reloadEditor(this.editor),
           () => {
+            this.deferredSave.cancel();
             this.conflict.set({});
           },
           () => this.library.refresh(true),
@@ -761,6 +779,7 @@ export class App implements AfterViewInit {
   private async applyEditorAction(action: EditorAction): Promise<void> {
     const editor = this.editor();
     if (!editor || this.operation !== 'idle') return;
+    this.deferredSave.cancel();
     this.operation = 'switching';
     editor.setEditable(false);
     try {
@@ -820,10 +839,11 @@ export class App implements AfterViewInit {
     await this.resolveSwitch('cancel');
   }
 
-  protected async save(title?: string, copy = false): Promise<void> {
+  protected async save(title?: string, copy = false, automatic = false): Promise<void> {
     const editor = this.editor();
     if (!editor || this.operation !== 'idle') return;
     const renaming = this.session.id() && title !== undefined && !copy;
+    if (!renaming) this.deferredSave.cancel();
     this.operation = 'saving';
     // While copying, attachment paths and ownership change together.
     if (copy) editor.setEditable(false);
@@ -846,6 +866,7 @@ export class App implements AfterViewInit {
       saved = true;
       await this.library.notesChanged();
     } catch (error) {
+      this.deferredSave.cancel();
       if (error instanceof Error && error.message.includes('Note revision conflict')) {
         if (!this.lifetime.destroyed) this.conflict.set({});
         return;
@@ -854,8 +875,10 @@ export class App implements AfterViewInit {
     } finally {
       this.operation = 'idle';
       if (copy && !this.lifetime.destroyed) editor.setEditable(true);
-      if (!renaming && !this.lifetime.destroyed) this.editor()?.focus();
+      if (!automatic && !renaming && !this.lifetime.destroyed) this.editor()?.focus();
     }
-    if (!this.lifetime.destroyed) await this.resolveSwitch(saved ? 'saved' : 'cancel');
+    if (this.lifetime.destroyed) return;
+    if (automatic) await this.offerFileRequest();
+    else await this.resolveSwitch(saved ? 'saved' : 'cancel');
   }
 }
