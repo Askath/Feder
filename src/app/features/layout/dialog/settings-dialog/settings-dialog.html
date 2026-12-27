@@ -353,6 +353,15 @@
                 </select>
               </label>
             </div>
+            @if (provider() === 'apple' || (engine() === 'apple' && scope() === 'project')) {
+              <p class="text-muted">
+                {{
+                  t(
+                    'With Cloud, Apple Intelligence searches note titles and short previews on this Mac.'
+                  )
+                }}
+              </p>
+            }
             @if (isMac && !ai.current().apple) {
               <p class="text-muted">
                 {{

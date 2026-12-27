@@ -6,12 +6,14 @@ Ask questions about saved notes, revise a selection or get suggestions as you ty
 
 Press **⌘,**, select **AI** and turn on **Enable AI**. Choose an **AI provider** for project chat and Writing Tools.
 
-- **Apple · On device** keeps requests on your Mac. If the option is unavailable, check that you have a compatible Feder build, macOS 26 or later and Apple Intelligence turned on with its model ready. Feder won’t switch to a cloud provider if Apple can’t respond.
+- **Apple · On device** keeps your AI prompts and responses on your Mac. If the option is unavailable, check that you have a compatible Feder build, macOS 26 or later and Apple Intelligence turned on with its model ready. Feder won’t switch to a cloud provider if Apple can’t respond.
 - **OpenRouter** or **OpenAI** uses GPT-4o mini. Paste a key from the selected provider into **API key**. Feder stores the key encrypted on your computer. Requests send text to the provider and may incur charges.
 
 Set **Response language** and click **Save**. **Automatic** follows the language of your question in chat, the selected passage in Writing Tools and the sentence at the cursor for completions. Choose **German**, for example, to request German across all three tools.
 
 **Inline completion** has its own setting. Leave it **Off** to request AI help only when you open chat or Writing Tools.
+
+With a **Cloud** library, Apple project chat and Whole project completion fetch the project’s note list. Feder searches titles and short previews on your Mac. It can miss details farther down a note. Only the project ID goes to your library for this lookup. Feder does not send your questions, conversation, draft text or search terms. Current note completion and Writing Tools do not need this lookup.
 
 ## Ask this project
 

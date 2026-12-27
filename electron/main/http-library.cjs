@@ -82,13 +82,22 @@ function httpLibrary(url, token, directory = undefined) {
       )
     )
   );
+  async function activeProjectRead(method, projectId, params, signal) {
+    signal?.throwIfAborted();
+    if (profile.current() !== projectId) throw Error('Project changed.');
+    const result = await send(method, [projectId, ...params], signal);
+    signal?.throwIfAborted();
+    if (profile.current() !== projectId) throw Error('Project changed.');
+    return result;
+  }
   return {
     ...library,
+    async projectSummaries(projectId, signal) {
+      const explorer = await activeProjectRead('getExplorer', projectId, [], signal);
+      return explorer.notes.filter((note) => note.projectId === projectId);
+    },
     async projectExcerpts(projectId, terms, options, signal) {
-      if (profile.current() !== projectId) throw Error('Project changed.');
-      const notes = await send('projectExcerpts', [projectId, terms, options], signal);
-      signal?.throwIfAborted();
-      if (profile.current() !== projectId) throw Error('Project changed.');
+      const notes = await activeProjectRead('projectExcerpts', projectId, [terms, options], signal);
       if (!notes.length && !options.completion) throw Error('Save a note in this project first.');
       return notes;
     },

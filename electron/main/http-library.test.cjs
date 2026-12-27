@@ -110,3 +110,84 @@ test('late saves, opens and catalog reads cannot undo a newer selection', async 
   await a.openProject('p1');
   assert.equal((await a.getProjects()).lastNoteId, 'first');
 });
+
+test('Apple ranks Cloud summaries locally without sending chat, history, draft or selected note IDs', async (t) => {
+  const { messagesFor, suggest } = require('./ai');
+  const wire = [];
+  t.mock.method(global, 'fetch', async (_, init) => {
+    const request = JSON.parse(init.body);
+    wire.push(request);
+    return Response.json({
+      result:
+        request.method === 'getProjects'
+          ? { projects, lastProjectId: 'p1', lastNoteId: null }
+          : {
+              notes: [
+                { id: 'n1', projectId: 'p1', title: 'Unrelated', excerpt: 'Other text' },
+                { id: 'current', projectId: 'p1', title: 'Meadow', excerpt: 'Exclude this note' },
+                { id: 'n2', projectId: 'p1', title: 'Calendar', excerpt: 'Meadow opens on Friday' },
+              ],
+            },
+    });
+  });
+  const library = httpLibrary(url, 'token');
+  await library.getProjects();
+  wire.length = 0;
+  const chat = await messagesFor(
+    library,
+    {
+      mode: 'ask',
+      projectId: 'p1',
+      prompt: 'Private meadow question',
+      history: [{ question: 'Confidential history', answer: 'Hidden reply' }],
+    },
+    true,
+  );
+  const request = { method: 'getExplorer', args: ['p1'] };
+  assert.deepEqual(wire, [request]);
+  const context = JSON.parse(chat.at(-1).content);
+  assert.equal(context.notes[0].title, 'Meadow');
+  assert.equal(context.notes[1].text, 'Meadow opens on Friday');
+  const draft = { projectId: 'p1', noteId: 'current', prefix: 'Unsaved meadow ', suffix: 'secret' };
+  const settings = { engine: 'apple', scope: 'project' };
+  const apple = async (messages) => {
+    const prompt = messages.at(-1).content;
+    assert.match(prompt, /Meadow opens on Friday/);
+    assert.doesNotMatch(prompt, /Exclude this note|Unrelated/);
+    assert.match(prompt, /Unsaved meadow/);
+    return 'walk';
+  };
+  await suggest(library, draft, settings, apple, assert.fail);
+  assert.deepEqual(wire, [request, request]);
+  await suggest(library, draft, { ...settings, scope: 'note' }, async () => 'walk', assert.fail);
+  await messagesFor(library, { mode: 'write', prompt: 'Improve', text: 'selection' }, true);
+  assert.equal(wire.length, 2);
+});
+
+test('aborting Apple Cloud retrieval cancels the catalog read before generation', async (t) => {
+  const { suggest } = require('./ai');
+  const controller = new AbortController();
+  t.mock.method(global, 'fetch', async (_, init) => {
+    const { method } = JSON.parse(init.body);
+    if (method === 'getProjects')
+      return Response.json({ result: { projects, lastProjectId: 'p1', lastNoteId: null } });
+    assert.equal(method, 'getExplorer');
+    controller.abort();
+    init.signal.throwIfAborted();
+    assert.fail('Missing cancellation signal');
+  });
+  const library = httpLibrary(url, 'token');
+  await library.getProjects();
+  await assert.rejects(
+    suggest(
+      library,
+      { projectId: 'p1', prefix: 'Unsaved words', suffix: '' },
+      { engine: 'apple', scope: 'project' },
+      assert.fail,
+      assert.fail,
+      undefined,
+      controller.signal,
+    ),
+    { name: 'AbortError' },
+  );
+});
