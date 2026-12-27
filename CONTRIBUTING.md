@@ -75,3 +75,12 @@ Publish only `guide-site/`. The legacy `site/` directory may contain old interna
 ## Security
 
 Read [security reporting](SECURITY.md) and [desktop security](docs/spec/security.md) before sharing diagnostics.
+
+## MCP integration
+
+The [standalone MCP repository](https://github.com/Askath/Feder-MCP) owns the server,
+contract tests, skills and examples. Run `pnpm test:mcp` to type-check and run that
+suite against this checkout's note service. The first run downloads a pinned test
+fixture into `.mcp-tests/` via Git. The same fixture supports Playwright's note
+concurrency and draft recovery tests. To upgrade it, review the server changes,
+update the commit in `scripts/mcp-fixture.mjs`, and run both suites before merging.

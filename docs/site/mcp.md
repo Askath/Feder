@@ -7,15 +7,45 @@ or review a plan in Feder while your agent updates it.
 **Connect only trusted clients.** By default the server can read and write every project in the selected library. Restrict its tool access with `FEDER_ALLOWED_PROJECTS` (comma-separated public project IDs) and/or `FEDER_READ_ONLY=1`. For example:
 
 ```sh
-codex mcp add feder --env FEDER_ALLOWED_PROJECTS=p7e63b0a829fc --env FEDER_READ_ONLY=1 -- "$(command -v node)" "/path/to/Feder/mcp/server.mts"
+codex mcp add feder --env FEDER_ALLOWED_PROJECTS=p7e63b0a829fc --env FEDER_READ_ONLY=1 -- "$(command -v node)" "/path/to/Feder-MCP/mcp/server.mts"
 ```
 
 For JSON clients set these values in the server's `env` object. Scoped clients cannot create new projects or access templates owned by excluded projects. Read-only mode opens the database read-only and requires the current desktop app to have initialized the schema. These controls restrict MCP tools, not arbitrary software running as your OS user. Use matching desktop and server versions; old pre-versioned clients cannot enforce compatibility.
 
-The server and skills currently ship in the [Feder repository](https://github.com/Askath/Feder).
-Use an existing checkout or download the matching source archive and extract it.
-After [the planned move](https://github.com/Askath/Feder/issues/69), only the
-dedicated MCP and skills repository will be needed alongside the installed app.
+## Compatibility and upgrades
+
+[Feder-MCP](https://github.com/Askath/Feder-MCP) runs independently with Git,
+Node.js 24.12+ or 26 and pnpm. It supports Feder desktop libraries at schema
+version 1, including Feder revision `8205a84`. For older libraries, back up
+the entire library folder and launch the matching desktop app first. Do not
+open a newer schema with this server. During installation, the service installer
+extracts the storage implementation and shared types from a pinned Feder
+revision into the generated `service/` directory. No desktop checkout, desktop
+dependencies or installation hooks are needed. Keep this directory disposable.
+
+```sh
+git clone https://github.com/Askath/Feder-MCP.git
+cd Feder-MCP
+pnpm install --frozen-lockfile
+pnpm run install:service
+pnpm test
+```
+
+For upgrades, stop existing server processes, run `git pull --ff-only` in
+Feder-MCP, check the compatibility section and repeat the three pnpm commands.
+Tests use isolated libraries. Restart the harness afterwards.
+
+### Migrating from the desktop checkout
+
+Before updating the desktop checkout, save your MCP configuration and copy any
+customized skill directories outside it. Install Feder-MCP separately. Replace
+only the old server argument ending in `Feder/mcp/server.mts` with the absolute
+path to `Feder-MCP/mcp/server.mts`. Preserve the Node executable, library path,
+project allowlist, read-only setting and attachment roots. Diff customized skills
+against the new versions and merge your changes manually. Never overwrite local
+customizations with a bulk copy. Restart the client, call `list_projects`, then
+`read_note` with an existing project and note ID. Verify references still resolve
+before retiring old files. No database or attachment moves are required.
 
 ## Set up both with one prompt
 
@@ -29,12 +59,12 @@ Paste this prompt into the agent. You can provide the source path when it asks.
 ```text
 Set up the Feder MCP server and all Feder agent skills for this repository.
 
-1. Ask for the path to the Feder source folder and my preferred
+1. Ask for the path to the Feder-MCP source folder and my preferred
    Feder project if you don't have them.
    If I need the source, download the matching source archive from
-   https://github.com/Askath/Feder and extract it outside this repository.
-2. Check for Node.js 24, pnpm and mcp/server.mts. Confirm Feder has run once.
-   Run pnpm install --frozen-lockfile in the Feder source folder. Never create
+   https://github.com/Askath/Feder-MCP and extract it outside this repository.
+2. Check for Node.js 24.12+ or 26, Git, pnpm and mcp/server.mts. Confirm Feder has run once.
+   Run pnpm install --frozen-lockfile and pnpm run install:service in Feder-MCP. Never create
    a new database or copy my notes into the working repository.
 3. Inspect this agent's existing MCP settings. Register a local stdio
    server named feder with the absolute Node executable and the absolute
@@ -46,7 +76,7 @@ Set up the Feder MCP server and all Feder agent skills for this repository.
    shown by Feder's File → Open Database Folder and append that directory
    as a separate argument after the server path.
    Keep personal paths out of version control. Reuse matching settings.
-4. Install the feder-* and fill-out-template directories from Feder's
+4. Install the feder-* and fill-out-template directories from Feder-MCP's
    .agents/skills into this repository's .agents/skills for Codex or the
    equivalent skills directory for this harness. Include supporting files.
    Preserve unrelated settings and ask before replacing customized files.
@@ -76,16 +106,14 @@ Feder assigns a unique short note ID to every starter guide and template when
 it creates your library. They share the default project ID. Both IDs are saved
 in the Markdown header and stay the same when you reopen Feder.
 
-1. Download or clone the [Feder repository](https://github.com/Askath/Feder). Use the version that matches your desktop app.
-2. With Node.js 24 and pnpm installed, run `pnpm install --frozen-lockfile` from the Feder repository root.
-3. Launch Feder once so its library exists.
+Follow the installation steps above, then launch Feder once so its library exists.
 
 For Codex CLI, replace the server path and run these commands. The server
 registration is user-wide. Install the agent skills listed below
 separately in each working repository.
 
 ```sh
-codex mcp add feder -- "$(command -v node)" "/path/to/Feder/mcp/server.mts"
+codex mcp add feder -- "$(command -v node)" "/path/to/Feder-MCP/mcp/server.mts"
 codex mcp get feder
 ```
 
@@ -97,7 +125,7 @@ configuration instead. The client starts the server. Replace the server path.
   "mcpServers": {
     "feder": {
       "command": "node",
-      "args": ["/path/to/Feder/mcp/server.mts"]
+      "args": ["/path/to/Feder-MCP/mcp/server.mts"]
     }
   }
 }
@@ -122,10 +150,10 @@ folder disables discovery. For example, use this Codex command in place of
 the one above.
 
 ```sh
-codex mcp add feder -- "$(command -v node)" "/path/to/Feder/mcp/server.mts" "/path/to/custom library"
+codex mcp add feder -- "$(command -v node)" "/path/to/Feder-MCP/mcp/server.mts" "/path/to/custom library"
 ```
 
-For JSON clients, use `"args": ["/path/to/Feder/mcp/server.mts", "/path/to/custom library"]`.
+For JSON clients, use `"args": ["/path/to/Feder-MCP/mcp/server.mts", "/path/to/custom library"]`.
 
 ## Choose a default project
 
@@ -152,14 +180,14 @@ against a temporary library.
 ## Feder agent skills
 
 Connect the MCP server and set your default project ID
-in the target repository's `AGENTS.md`. The Feder repository includes the skills under
+in the target repository's `AGENTS.md`. The Feder-MCP repository includes the skills under
 `.agents/skills`. To install the set in another Codex repository, run the following
 from that repository's root. Replace the source path and review any local
 customizations before upgrading.
 
 ```sh
 mkdir -p .agents/skills
-cp -R /path/to/Feder/.agents/skills/feder-* /path/to/Feder/.agents/skills/fill-out-template .agents/skills/
+cp -R /path/to/Feder-MCP/.agents/skills/feder-* /path/to/Feder-MCP/.agents/skills/fill-out-template .agents/skills/
 ```
 
 For a single skill, copy its directory instead. Start a fresh session. Ask in
@@ -170,9 +198,9 @@ in place of the examples below.
 
 | Skill                                                                                                | Example                                                                          |
 | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [feder-library](https://github.com/Askath/Feder/blob/main/.agents/skills/feder-library/SKILL.md)     | Show all my projects with IDs, folders, note counts and common tags.             |
-| [feder-find-note](https://github.com/Askath/Feder/blob/main/.agents/skills/feder-find-note/SKILL.md) | Read note `n8c1f0ad329ba` in project `p7e63b0a829fc`.                            |
-| [feder-search](https://github.com/Askath/Feder/blob/main/.agents/skills/feder-search/SKILL.md)       | Across all projects, compare decisions tagged release and cite the source notes. |
+| [feder-library](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/feder-library/SKILL.md)     | Show all my projects with IDs, folders, note counts and common tags.             |
+| [feder-find-note](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/feder-find-note/SKILL.md) | Read note `n8c1f0ad329ba` in project `p7e63b0a829fc`.                            |
+| [feder-search](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/feder-search/SKILL.md)       | Across all projects, compare decisions tagged release and cite the source notes. |
 
 With only a note ID, ask `$feder-find-note Which project owns n8c1f0ad329ba? Look across the library.`
 The server can find the owner with `list_projects` and `containingNoteId`.
@@ -191,13 +219,13 @@ Read-only skills are instructions, not access control; configure `FEDER_READ_ONL
 
 | Skill                                                                                                    | Example                                                                   |
 | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| [feder-note-taking](https://github.com/Askath/Feder/blob/main/.agents/skills/feder-note-taking/SKILL.md) | Save these meeting notes, tag them and attach the supplied diagram.       |
-| [feder-organize](https://github.com/Askath/Feder/blob/main/.agents/skills/feder-organize/SKILL.md)       | Create a Research project and a Fieldwork folder with a May subfolder.    |
-| [feder-templates](https://github.com/Askath/Feder/blob/main/.agents/skills/feder-templates/SKILL.md)     | Show available templates and create an agenda using the meeting template. |
-| [fill-out-template](https://github.com/Askath/Feder/blob/main/.agents/skills/fill-out-template/SKILL.md) | Draft an implementation plan, wait for approval and track progress.       |
-| [feder-cleanup](https://github.com/Askath/Feder/blob/main/.agents/skills/feder-cleanup/SKILL.md)         | Consolidate repeated findings while keeping all decisions and open tasks. |
-| [feder-split-note](https://github.com/Askath/Feder/blob/main/.agents/skills/feder-split-note/SKILL.md)   | Turn this long reference into an overview with linked topic notes.        |
-| [feder-mermaid](https://github.com/Askath/Feder/blob/main/.agents/skills/feder-mermaid/SKILL.md)         | Draw the approval flow for the split preview.                             |
+| [feder-note-taking](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/feder-note-taking/SKILL.md) | Save these meeting notes, tag them and attach the supplied diagram.       |
+| [feder-organize](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/feder-organize/SKILL.md)       | Create a Research project and a Fieldwork folder with a May subfolder.    |
+| [feder-templates](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/feder-templates/SKILL.md)     | Show available templates and create an agenda using the meeting template. |
+| [fill-out-template](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/fill-out-template/SKILL.md) | Draft an implementation plan, wait for approval and track progress.       |
+| [feder-cleanup](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/feder-cleanup/SKILL.md)         | Consolidate repeated findings while keeping all decisions and open tasks. |
+| [feder-split-note](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/feder-split-note/SKILL.md)   | Turn this long reference into an overview with linked topic notes.        |
+| [feder-mermaid](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/feder-mermaid/SKILL.md)         | Draw the approval flow for the split preview.                             |
 
 These skills cover saved library content. Desktop settings, window controls,
 library reset and unsaved editor buffers are outside the MCP interface.
@@ -219,6 +247,6 @@ Save the returned reference. Review and save your edits in Feder before approvin
 the work. In a later session, pass the same reference with “Resume” to continue
 from the first unfinished phase.
 
-The [two-session walkthrough](https://github.com/Askath/Feder/blob/main/.agents/skills/fill-out-template/walkthrough.md)
+The [two-session walkthrough](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/fill-out-template/walkthrough.md)
 shows the expected note changes. Existing libraries keep their customized
 templates. The skill adds missing progress fields to the task itself.

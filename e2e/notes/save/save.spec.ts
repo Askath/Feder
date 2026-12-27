@@ -1,5 +1,5 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { mcpTransport } from '../../utils/mcp';
 import { z } from 'zod';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -169,9 +169,7 @@ test('refreshes clean notes and offers to recover dirty edits', async ({
   await saveDialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(window.getByRole('heading', { name: 'Agent plan' })).toBeVisible();
   const client = new Client({ name: 'desktop-test', version: '1' });
-  await client.connect(
-    new StdioClientTransport({ command: process.execPath, args: ['mcp/server.mts', dataDir] }),
-  );
+  await client.connect(mcpTransport(dataDir));
   try {
     const original = await editor.innerText();
     const ref = {
@@ -257,9 +255,7 @@ test('shows external projects, folders and notes without an active note or a rel
   await editorPage.newNote.click();
   await expect(editorPage.editor).toBeEmpty();
   const client = new Client({ name: 'desktop-test', version: '1' });
-  await client.connect(
-    new StdioClientTransport({ command: process.execPath, args: ['mcp/server.mts', dataDir] }),
-  );
+  await client.connect(mcpTransport(dataDir));
   try {
     const projects = await client.callTool({ name: 'list_projects', arguments: {} });
     const [{ text }] = z.array(z.object({ text: z.string() })).parse(projects.content);
