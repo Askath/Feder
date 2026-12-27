@@ -52,6 +52,10 @@ test('applies editor typography, keeps undo history, and restores preferences on
     await expect(preview).toHaveCSS('font-size', originalPreviewFont[1]);
     await editor.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
     await expect(editor).toBeEmpty();
+    // This test leaves a dirty draft in an isolated profile.
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBoxSync = () => 1;
+    });
     await app.close();
 
     app = await launchElectron(dataDir);

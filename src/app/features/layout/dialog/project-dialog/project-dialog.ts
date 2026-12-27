@@ -1,3 +1,4 @@
+import { translate } from '../../../../language';
 import { NgTemplateOutlet } from '@angular/common';
 import {
   afterNextRender,
@@ -19,6 +20,7 @@ import { Dialog } from '../dialog';
   templateUrl: './project-dialog.html',
 })
 export class ProjectDialog {
+  protected readonly t = translate;
   private readonly injector = inject(Injector);
   private readonly dialog = viewChild.required(Dialog);
   private readonly projectField = viewChild<ElementRef<HTMLElement>>('projectField');

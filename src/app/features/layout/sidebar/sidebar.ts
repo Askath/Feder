@@ -1,3 +1,4 @@
+import { translate } from '../../../language';
 import { tagColor } from '../../tags/tag-pill';
 import { folderPaths, groupFolders } from '../../projects/explorer-tree';
 import type { Folder } from '../../../notes.types';
@@ -16,6 +17,7 @@ import type { NoteSummary } from '../../../notes.types';
   templateUrl: './sidebar.html',
 })
 export class Sidebar {
+  protected readonly t = translate;
   readonly projectName = input('');
   readonly folders = input<Folder[]>([]);
   readonly section = input('all');
