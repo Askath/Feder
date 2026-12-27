@@ -34,6 +34,20 @@ is not required for this command.
 - `electron/preload/index.js` exposes the renderer's Electron API.
 - `electron/storage/` contains the SQLite note service and its tests.
 
+## Raven components
+
+Feder installs `@askath/raven` from [the compiled package](vendor/askath-raven-0.2.0.tgz)
+with the normal `pnpm install`. Contributors need no private registry credentials.
+Import standalone controls in the component that owns the template. For example, add
+`RvButton` to its imports and use `<button rv-button type="submit">Save</button>`.
+Keep form handling and keyboard behavior in Feder.
+
+To update Raven, put the new versioned tarball in `vendor/` and run
+`pnpm add ./vendor/askath-raven-VERSION.tgz` with its actual filename. Remove the superseded
+archive, update the link above and commit the new package with `package.json` and
+`pnpm-lock.yaml`. Verify with `pnpm install --frozen-lockfile` and `pnpm build`.
+See [application themes](docs/spec/themes.md) for the token mapping and theme checks.
+
 ## Checks
 
 Add focused `*.spec.ts` tests for behavior changes. Add Playwright and axe checks for new

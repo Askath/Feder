@@ -1,6 +1,6 @@
 # Create your own theme
 
-Start with **Notebooks Light** or **Notebooks Dark** and add a stylesheet in **Settings → Custom CSS**. Your changes apply across projects on this device. The theme picker still shows the two built-in choices, so keep each design you make as a separate `.css` file.
+Choose **Raven** or **Notebooks** in [Settings → Theme](settings.md#change-the-theme), select a light or dark mode and save it. Then open **Settings → Custom CSS** to add your stylesheet. It applies across projects and stays active when you switch palettes. Keep a separate `.css` file for each design because custom styles do not add cards to the theme picker.
 
 This example, **Evergreen**, gives the selected note, the current line and the preview headings a shared green accent. It changes shades when you switch between light and dark mode.
 

@@ -86,16 +86,98 @@ test('switches application themes and retains the draft', async ({
     await dialog.getByRole('radio', { name: new RegExp(label) }).check();
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(window.locator('html')).toHaveAttribute('data-theme', id);
-    if (label.startsWith('Raven')) {
-      await expect(window.locator('body')).toHaveCSS(
-        'background-color',
-        id === 'dark' ? 'rgb(23, 24, 26)' : 'rgb(245, 240, 232)',
+    const raven = label.startsWith('Raven');
+    await expect(window.locator('html')).toHaveAttribute(
+      'data-palette',
+      raven ? 'raven' : 'notebooks',
+    );
+    if (raven) {
+      await expect(window.locator('html')).toHaveCSS(
+        '--canvas',
+        id === 'dark' ? /^#17181a$/i : /^#f5f0e8$/i,
       );
+    } else {
+      await expect(window.locator('#sidebar')).toHaveCSS('backdrop-filter', 'none');
     }
     await expect(editorPage.editor).toContainText('Reading');
     await expectNoAccessibilityViolations(window);
     await window.screenshot({ path: testInfo.outputPath(label + '.png') });
   }
+});
+
+test('Raven glass follows the toolbar mode and reduced transparency preference', async ({
+  app,
+  window,
+  editorPage,
+}, info) => {
+  test.slow();
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0].setSize(1360, 860);
+  });
+  const cdp = await window.context().newCDPSession(window);
+  const setTransparency = (value: 'reduce' | 'no-preference') =>
+    cdp.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-transparency', value }],
+    });
+
+  await editorPage.editor.fill('# Field notes\n\nKeep this draft when switching modes.');
+  const picker = await openSettings(window);
+  await picker.dialog.getByRole('button', { name: 'Theme', exact: true }).click();
+  await picker.dialog.getByRole('radio', { name: /Raven Light/ }).check();
+  await picker.dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  const explorer = window.getByRole('button', { name: 'Toggle project explorer', exact: true });
+  if ((await explorer.getAttribute('aria-expanded')) === 'false') await explorer.click();
+  const root = window.locator('html');
+  const toggle = window.getByRole('button', { name: 'Dark mode', exact: true });
+  const panels = [
+    window.locator('#sidebar'),
+    window.locator('.notes > .explorer-panel'),
+    window.locator('app-toolbar [role="toolbar"]'),
+  ];
+
+  for (const mode of ['Light', 'Dark']) {
+    await setTransparency('no-preference');
+    if (mode === 'Dark') await toggle.click();
+    await expect(root).toHaveAttribute('data-palette', 'raven');
+    await expect(root).toHaveAttribute('data-theme', mode.toLowerCase());
+    await expect(editorPage.editor).toContainText('Keep this draft');
+    for (const panel of panels) {
+      await expect(panel).toBeVisible();
+      await expect(panel).toHaveCSS('backdrop-filter', /blur\([1-9]/);
+    }
+    const preview = window.getByRole('region', { name: 'Markdown preview' });
+    await expect(preview.getByRole('heading', { name: 'Field notes' })).toHaveCSS(
+      'font-family',
+      /Cormorant Garamond/,
+    );
+    await expect(editorPage.editor).toHaveCSS('filter', 'none');
+    const divider = window.getByRole('separator', { name: 'Resize preview' });
+    const initialSplit = await divider.getAttribute('aria-valuenow');
+    if (!initialSplit) throw new Error('Missing preview split value');
+    await divider.press('ArrowRight');
+    await expect(divider).not.toHaveAttribute('aria-valuenow', initialSplit);
+    await divider.press('ArrowLeft');
+    await expect(divider).toHaveAttribute('aria-valuenow', initialSplit);
+    await editorPage.editor.focus();
+    await window.screenshot({ path: info.outputPath('raven-' + mode + '.png') });
+
+    const { dialog, settings } = await openSettings(window);
+    await expect(dialog).toHaveCSS('backdrop-filter', /blur\([1-9]/);
+    await expectNoAccessibilityViolations(window);
+    await dialog.getByRole('button', { name: 'Theme', exact: true }).click();
+    await expect(dialog.getByRole('radio', { name: new RegExp('Raven ' + mode) })).toBeChecked();
+    await expectNoAccessibilityViolations(window);
+    await window.screenshot({ path: info.outputPath('raven-' + mode + '-settings.png') });
+
+    await setTransparency('reduce');
+    for (const panel of [...panels, dialog]) {
+      await expect(panel).toHaveCSS('backdrop-filter', 'none');
+    }
+    await window.keyboard.press('Escape');
+    await expect(settings).toBeFocused();
+    await expectNoAccessibilityViolations(window);
+  }
+  await cdp.detach();
 });
 
 test('toolbar toggles theme and settings reflects the saved selection', async ({

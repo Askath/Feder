@@ -21,6 +21,17 @@
   <img src=".github/images/feder-light.png" alt="Feder showing a salt marsh field note with Markdown on the left and a rendered schedule and packing list on the right.">
 </picture>
 
+## Raven themes
+
+Open **Settings → Theme**, choose **Raven Light** or **Raven Dark**, then select **Save**.
+Use the toolbar’s sun or moon to switch modes without leaving Raven. Your selection applies
+across projects. [Compare the four built-in themes](docs/site/settings.md#change-the-theme).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/screenshots/raven-dark.png">
+  <img src=".github/screenshots/raven-light.png" alt="Feder in Raven with a field journal, Markdown source and live preview side by side.">
+</picture>
+
 ## Make Feder your own
 
 - [Import Markdown files](docs/site/import.md) and keep the originals untouched.

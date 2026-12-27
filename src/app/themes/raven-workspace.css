@@ -1,0 +1,120 @@
+:root[data-palette='raven'] {
+  & app-root {
+    background: var(--glass-haze), var(--canvas);
+    padding: var(--pane-gap);
+  }
+  & app-sidebar.folders,
+  & app-root .notes:not(.w-0) {
+    background: transparent;
+    border: 0;
+  }
+  /* Leave the resize handles at their existing positions. The gap lives
+     inside each sliding pane so collapsed panes take up no space. */
+  & div.sidebar,
+  & .notes > .explorer-panel,
+  & app-toolbar [role='toolbar'] {
+    background: var(--glass-nav);
+    backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-edge);
+    border-radius: var(--glass-radius);
+    box-shadow: var(--glass-shadow);
+  }
+  & div.sidebar {
+    width: calc(var(--folder-size) - var(--pane-gap));
+    padding-inline: clamp(6px, 0.7vw, 12px);
+  }
+  & .notes > .explorer-panel {
+    width: calc(var(--note-size) - var(--pane-gap));
+    background: var(--glass-track);
+    padding-inline: 8px;
+  }
+  & .notes header {
+    background: var(--glass-fill);
+    backdrop-filter: var(--glass-blur);
+    margin-inline: -8px;
+    padding-inline: 16px 8px;
+    border-bottom: 1px solid var(--glass-edge);
+    margin-bottom: 12px;
+  }
+  & .notes header h2 {
+    font-size: 16px;
+  }
+  & .notes #explorer-tag-search {
+    border: 1px solid var(--glass-edge);
+    border-radius: 100px;
+    padding: 9px 14px;
+    background: var(--glass-field);
+    font-size: 13px;
+  }
+  & .notes #explorer-tag-search::placeholder,
+  & .note-header input::placeholder {
+    color: var(--muted);
+  }
+  & .notes .note-entry {
+    border-radius: 16px;
+  }
+  & .sidebar button,
+  & app-toolbar [role='toolbar'] button,
+  & app-root .nb-icon,
+  & app-root app-tag-pill,
+  & app-toolbar app-view-switcher > div {
+    border-radius: 100px;
+  }
+  & .sidebar button.nb-settings {
+    border: 1px solid var(--glass-edge);
+    background: var(--glass-fill);
+    height: 38px;
+    padding-top: 0;
+  }
+  & .sidebar button:is([aria-pressed='true'], .drop),
+  & .notes .note-entry[aria-current='true'],
+  & app-toolbar app-view-switcher button[aria-pressed='true'] {
+    color: var(--raven-on-primary-subtle);
+    background: var(--wash);
+    box-shadow: inset 0 0 0 1px var(--glass-edge);
+  }
+  & app-toolbar [role='toolbar'] {
+    height: 54px;
+    border-radius: 100px;
+  }
+  & app-toolbar app-view-switcher > div {
+    background: var(--glass-field);
+    border: 1px solid var(--glass-edge);
+  }
+  & app-toolbar .crumb {
+    color: var(--body-text);
+  }
+  & app-toolbar [role='toolbar'] button:hover,
+  & .sidebar button.nb-settings:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  & .note-header {
+    padding: 18px 22px;
+    border-bottom: none;
+  }
+  & .note-header h2 {
+    font-family: 'Cormorant Garamond Variable', Georgia, serif;
+    font-size: clamp(28px, 4cqw, 38px);
+    letter-spacing: -0.025em;
+  }
+  & .note-header input {
+    border-radius: 12px;
+  }
+  @container (max-width: 560px) {
+    & app-toolbar [role='toolbar'] {
+      height: 90px;
+      border-radius: var(--glass-radius);
+    }
+    & .note-header {
+      padding: 10px 12px;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    & :is(.sidebar, app-toolbar, .notes) button {
+      transition:
+        background-color 180ms,
+        color 180ms;
+    }
+  }
+}

@@ -35,7 +35,7 @@ app-root textarea:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-app-root button:not(.rv-button):enabled:hover {
+app-root button:where(:not(.rv-button)):enabled:hover {
   background-color: var(--hover);
 }
 svg.nb,

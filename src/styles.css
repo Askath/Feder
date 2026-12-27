@@ -9,6 +9,9 @@
 @import './app/themes/paper-light.css';
 @import './notebooks.css';
 @import './app/themes/raven.css';
+@import './app/themes/raven-workspace.css';
+@import './app/themes/raven-editor.css';
+@import './app/themes/raven-dialogs.css';
 
 @theme inline {
   --color-canvas: var(--canvas);
