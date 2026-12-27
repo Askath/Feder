@@ -103,7 +103,10 @@ Use the docmd CLI (0.10.3) from the repository root. Each serve command builds i
 | Public guide   | `docs/site/` | `pnpm build-docs`  | `pnpm serve-docs`  | `guide-site/` |
 | Internal specs | `docs/spec/` | `pnpm build-specs` | `pnpm serve-specs` | `spec-site/`  |
 
-Publish only `guide-site/`. The legacy `site/` directory may contain old internal pages.
+Run `pnpm --dir webpage install --frozen-lockfile`, `pnpm build-pages` and `pnpm test:pages`
+to build and verify the combined GitHub Pages artifact at `pages-site/`. The public website
+is published at `/Feder/` and the guide at `/Feder/guide/`. Only publish `pages-site/`;
+never include `spec-site/` or the legacy `site/` directory.
 
 ## Security
 

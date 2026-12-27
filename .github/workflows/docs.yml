@@ -1,9 +1,20 @@
-name: Deploy Docs
+name: Deploy Feder website and guide
 
 on:
   push:
     branches: [main]
-    paths: ['docs/**']
+    paths:
+      - 'webpage/**'
+      - 'docs/**'
+      - 'assets/**'
+      - '.github/images/**'
+      - 'vendor/**'
+      - 'package.json'
+      - 'docmd*.json'
+      - 'scripts/assemble-pages.cjs'
+      - 'scripts/pages.test.cjs'
+      - '.github/workflows/docs.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,6 +23,7 @@ permissions:
 
 jobs:
   docs:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -32,15 +44,21 @@ jobs:
       - name: Install docmd CLI
         run: npm install --global @docmd/core@0.10.3
 
-      - name: Build public guide
-        run: pnpm build-docs
+      - name: Install website dependencies
+        run: pnpm --dir webpage install --frozen-lockfile
+
+      - name: Build public website and guide
+        run: pnpm build-pages
+
+      - name: Verify Pages artifact
+        run: pnpm test:pages
 
       - name: Build internal specs
         run: pnpm build-specs
 
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
-          path: guide-site/
+          path: pages-site/
 
       - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
         id: deploy

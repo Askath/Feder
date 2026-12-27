@@ -58,6 +58,7 @@ Thumbs.db
 /site/
 /spec-site/
 /guide-site/
+/pages-site/
 
 # Pinned standalone MCP integration fixture
 /.mcp-tests/

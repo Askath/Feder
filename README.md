@@ -11,6 +11,10 @@
 <p align="center">
   <a href="https://github.com/Askath/Feder/releases"><strong>Download for Apple silicon</strong></a>
   &nbsp;·&nbsp;
+  <a href="https://askath.github.io/Feder/">Website</a>
+  &nbsp;·&nbsp;
+  <a href="https://askath.github.io/Feder/guide/">User guide</a>
+  &nbsp;·&nbsp;
   <a href="docs/site/first-note.md">Write your first note</a>
   &nbsp;·&nbsp;
   <a href="docs/site/shortcuts.md">Keyboard shortcuts</a>
