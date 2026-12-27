@@ -50,7 +50,7 @@ type Operation = 'idle' | 'placing' | 'saving' | 'switching';
 
 @Component({
   selector: 'app-root',
-  host: { id: 'workspace', '[class.rv-workspace]': "theme().palette === 'raven'" },
+  host: { id: 'workspace', class: 'rv-workspace' },
   providers: [NativeRequests],
   imports: [
     Sidebar,
@@ -126,9 +126,8 @@ export class App implements AfterViewInit {
   protected readonly projectExplorer = viewChild.required(ProjectExplorer);
   private readonly api = inject(ELECTRON_API);
   protected readonly settings = inject(EditorSettings);
-  protected readonly theme = computed(() => resolveTheme(this.settings.current().theme));
   private readonly appearanceEffect = effect(() => {
-    const theme = this.theme();
+    const theme = resolveTheme(this.settings.current().theme);
     const root = document.documentElement;
     root.dataset['theme'] = theme.dark ? 'dark' : 'light';
     root.dataset['palette'] = theme.palette;

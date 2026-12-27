@@ -1,4 +1,4 @@
-:root[data-palette='raven'] {
+:root[data-palette] {
   & app-editor {
     --pane-label-height: 36px;
     overflow: hidden;

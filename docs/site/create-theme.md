@@ -2,6 +2,8 @@
 
 Choose **Raven** or **Notebooks** in [Settings → Theme](settings.md#change-the-theme), select a light or dark mode and save it. Then open **Settings → Custom CSS** to add your stylesheet. It applies across projects and stays active when you switch palettes. Keep a separate `.css` file for each design because custom styles do not add cards to the theme picker.
 
+Both palettes use the same Raven layout. To keep the built-in typography and spacing, change only color properties and variables.
+
 This example, **Evergreen**, gives the selected note, the current line and the preview headings a shared green accent. It changes shades when you switch between light and dark mode.
 
 ![Evergreen in light mode with dark green headings and a pale highlight on the active line](/assets/guide/evergreen-light.png)

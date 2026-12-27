@@ -1,5 +1,5 @@
 /* Frost the outer sheet once. Its contents share the same backdrop. */
-:root[data-palette='raven'] {
+:root[data-palette] {
   app-library-settings input[type='radio'] {
     accent-color: var(--raven-primary);
   }

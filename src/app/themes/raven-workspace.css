@@ -1,4 +1,4 @@
-:root[data-palette='raven'] {
+:root[data-palette] {
   /* Raven supplies the backdrop and outer padding. Feder's sliding panes
      own their gap so the inner divider stays flush when either pane closes. */
   & app-root.rv-workspace {

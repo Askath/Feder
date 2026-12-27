@@ -21,21 +21,19 @@
   <img src=".github/images/feder-light.png" alt="Feder showing a Markdown note and its live preview side by side.">
 </picture>
 
-## Raven themes
+## One workspace, four themes
 
-Raven groups folders and notes in a frosted sidebar. The toolbar floats above the writing area,
-while the editor and preview share a solid background.
+All four themes use Raven’s Liquid Glass layout. Folders and notes share a frosted sidebar.
+A glass toolbar floats above the editor and preview, which share one solid writing surface.
+Switching themes changes the colors, including syntax highlighting, while the controls stay in place.
 
-Open **Settings → Theme**, choose **Raven Light** or **Raven Dark**, then select **Save**.
-Use the toolbar’s sun or moon to switch modes without leaving Raven. Your selection applies
-across projects. [Compare the four built-in themes](docs/site/settings.md#change-the-theme).
+Choose a theme in [Settings → Theme](docs/site/settings.md#change-the-theme) and select **Save**.
+Use the toolbar’s sun or moon to switch between light and dark within your chosen palette.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/screenshots/raven-dark.png">
-  <img src=".github/screenshots/raven-light.png" alt="Feder in Raven with the library and note list open beside the editor and preview.">
-</picture>
-
-[View Raven Light](.github/screenshots/raven-light.png) · [View Raven Dark](.github/screenshots/raven-dark.png)
+| Palette   | Light                                                  | Dark                                                      |
+| --------- | ------------------------------------------------------ | --------------------------------------------------------- |
+| Raven     | [Ivory and violet](.github/images/feder-light.png)     | [Charcoal and lavender](.github/images/feder-dark.png)    |
+| Notebooks | [White and indigo](.github/images/notebooks-light.png) | [Warm gray and yellow](.github/images/notebooks-dark.png) |
 
 ## Make Feder your own
 

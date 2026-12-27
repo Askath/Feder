@@ -51,9 +51,9 @@ Open [split view](preview.md) to compare the two panes. The font settings affect
 | Raven     | Warm off-white with violet accents | Charcoal with soft lavender accents     |
 | Notebooks | White with indigo accents          | Warm gray with yellow accents (default) |
 
-In Raven, the library and note list share a frosted panel. The toolbar and dialogs use translucent glass. The editor and preview stay solid so the text remains easy to read.
+All four themes use Raven’s Liquid Glass layout. Switching themes changes the workspace and syntax colors while keeping the same fonts, spacing and controls. The library and note list share a frosted panel, the toolbar and dialogs use translucent glass, and the editor and preview share a solid surface.
 
-If your system reports reduced transparency or forced colors, Feder removes the blur and uses opaque panels. You can keep your preferred Raven mode.
+If your system reports reduced transparency or forced colors, Feder removes the blur and uses opaque panels. This works in both palettes and both modes.
 
 The toolbar’s sun or moon switches modes within the same palette. For example, if you save **Raven Light**, switching to dark mode gives you **Raven Dark**. You can also press **⌘K** and search for `theme` in the [command picker](commands.md).
 
