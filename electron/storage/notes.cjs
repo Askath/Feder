@@ -113,11 +113,15 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     return worker?.close();
   };
 
-  function transaction(operation) {
-    db.exec('BEGIN IMMEDIATE');
+  // Resolve public IDs and consume them in one synchronous snapshot. Existing
+  // mutation helpers join the outer transaction instead of opening another.
+  function transaction(operation, write = true) {
+    if (db.isTransaction) return operation();
+    db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
     try {
       requireCompatibleSchema();
       const result = operation();
+      if (result instanceof Promise) throw Error('Transactions must be synchronous');
       db.exec('COMMIT');
       return result;
     } catch (error) {
@@ -485,16 +489,23 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     return { ...note, tags: indexMetadata(note) };
   }
 
-  async function storeImage(projectId, noteId, bytes, mime, onStored) {
-    readNote(projectId, noteId);
+  async function storeImage(projectId, noteId, bytes, mime, onStored, reference) {
     const id = randomUUID();
     const file = join(attachments, id);
     await mkdir(attachments, { recursive: true });
     await writeFile(file, bytes, { flag: 'wx' });
     try {
       return transaction(() => {
+        // File I/O yielded to other clients. A restore can reuse both internal IDs.
+        if (reference) {
+          if (ids.resolveProject(reference.projectId) !== projectId)
+            throw Error('Project not found');
+          if (ids.resolveNote(projectId, reference.noteId) !== noteId)
+            throw Error('Note not found');
+        }
+        const note = readNote(projectId, noteId);
         db.prepare('INSERT INTO images (id, note_id, mime) VALUES (?, ?, ?)').run(id, noteId, mime);
-        return onStored(id);
+        return onStored(id, note);
       });
     } catch (error) {
       await unlink(file);
@@ -533,6 +544,14 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
 
   return {
     close,
+    /** @template T
+     * @param {() => T} operation
+     * @param {boolean} [write]
+     * @returns {T}
+     */
+    transaction(operation, write = true) {
+      return transaction(operation, write);
+    },
     libraryVersion,
     async copyNote(projectId, sourceNoteId, title, markdown) {
       readNote(projectId, sourceNoteId);
@@ -578,16 +597,21 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       }
     },
     addImage(projectId, noteId, bytes, mime) {
-      return storeImage(projectId, noteId, bytes, mime, (id) => id);
+      return storeImage(projectId, noteId, bytes, mime, (id) => id, undefined);
     },
-    appendImage(projectId, noteId, expectedRevision, bytes, mime, alt) {
-      const note = readNote(projectId, noteId);
-      if (note.revision !== expectedRevision)
-        throw new Error('REVISION_CONFLICT: Note revision conflict');
-      return storeImage(projectId, noteId, bytes, mime, (id) => {
-        const markdown = note.markdown + '\n\n![' + alt + '](attachment/' + id + ')';
-        return saveNote({ projectId, noteId, expectedRevision, markdown });
-      });
+    /** @param {{projectId:string,noteId:string}} [reference] */
+    appendImage(projectId, noteId, expectedRevision, bytes, mime, alt, reference) {
+      return storeImage(
+        projectId,
+        noteId,
+        bytes,
+        mime,
+        (id, note) => {
+          const markdown = note.markdown + '\n\n![' + alt + '](attachment/' + id + ')';
+          return saveNote({ projectId, noteId, expectedRevision, markdown });
+        },
+        reference,
+      );
     },
     /** @returns {Promise<{ bytes: Buffer<ArrayBuffer>, mime: string } | null>} */
     async readImage(projectId, noteId, id) {
