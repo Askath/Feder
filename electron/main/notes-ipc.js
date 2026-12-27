@@ -2,11 +2,11 @@
 const { registerHandlers, notify } = require('./ipc-router');
 const { createAI } = require('./ai');
 const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
-const { writeFile } = require('node:fs/promises');
+const { open, writeFile, rename, rm } = require('node:fs/promises');
 const path = require('node:path');
 const { openLibrary } = require('../storage/notes.cjs');
 const { validateImage, MAX_IMAGE_BYTES } = require('../storage/image-validation.cjs');
-const { readSelectedFile, readMarkdownFile } = require('../storage/bounded-file.cjs');
+const { readSelectedFile, readMarkdownFile, isMarkdown } = require('../storage/bounded-file.cjs');
 const { peekImport, takeImport, pickMarkdown } = require('./markdown-import');
 const { DialogRuns } = require('./dialog-runs');
 const { LibrarySession } = require('./library-session');
@@ -184,6 +184,35 @@ function registerNoteHandlers() {
       },
       'read-image': (_, projectId, noteId, id) => getLibrary().readImage(projectId, noteId, id),
       'save-note': (_, request) => getLibrary().saveNote(request),
+      'open-temporary': async () => {
+        const filename = takeImport();
+        if (!filename || !isMarkdown(filename)) throw new Error('Select a Markdown file');
+        return { name: path.basename(filename), markdown: await readMarkdownFile(filename) };
+      },
+      'save-temporary': async ({ window }, markdown) => {
+        if (Buffer.byteLength(markdown) > 5 * 1024 * 1024)
+          throw new Error('Markdown file too large');
+        const result = await dialog.showSaveDialog(window, {
+          title: 'Save Markdown to disk',
+          defaultPath: 'Untitled.md',
+          filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }],
+        });
+        if (result.canceled || !result.filePath) return false;
+        if (!isMarkdown(result.filePath)) throw new Error('Choose a Markdown file');
+        const temporary = path.join(path.dirname(result.filePath), '.feder-' + crypto.randomUUID());
+        const file = await open(temporary, 'wx', 0o600);
+        try {
+          try {
+            await file.writeFile(markdown);
+          } finally {
+            await file.close();
+          }
+          await rename(temporary, result.filePath);
+        } finally {
+          await rm(temporary, { force: true });
+        }
+        return true;
+      },
       'peek-import': () => peekImport(),
       'finish-import': async (_, projectId) => {
         const filename = takeImport();

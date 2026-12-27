@@ -13,6 +13,13 @@ export class ImportDialog {
   protected readonly filename = signal('');
   protected readonly projects = signal<Project[]>([]);
   protected readonly defaultProjectId = signal('');
+  readonly temporary = output();
+
+  protected openTemporary(): void {
+    this.dialog().close();
+    this.temporary.emit();
+  }
+
   readonly confirmed = output<string>();
   readonly canceled = output();
 

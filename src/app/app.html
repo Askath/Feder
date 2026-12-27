@@ -89,14 +89,30 @@
           class="-mx-2 -my-1 block max-w-full field-sizing-content truncate px-2 py-1 not-focus:cursor-pointer not-focus:bg-transparent! focus:text-clip"
           aria-label="Note title"
           placeholder="Untitled"
-          [value]="session.id() ? session.title() : session.draftTitle()"
-          [readOnly]="!session.id() && operation === 'saving'"
+          [value]="session.id() || session.temporary() ? session.title() : session.draftTitle()"
+          [readOnly]="!!session.temporary() || (!session.id() && operation === 'saving')"
           (focus)="originalTitle = noteTitle.value"
           (input)="!session.id() && session.draftTitle.set(noteTitle.value)"
           (blur)="renameNote(noteTitle)"
           (keydown)="handleTitleKey($event, noteTitle)"
         />
       </h2>
+      @if (session.temporary()) {
+        <button
+          type="button"
+          class="rounded border border-line px-2 py-1 text-sm"
+          (click)="requestSave()"
+        >
+          Save to disk
+        </button>
+        <button
+          type="button"
+          class="rounded border border-line px-2 py-1 text-sm"
+          (click)="importTemporary()"
+        >
+          Import into library
+        </button>
+      }
       @if (session.id()) {
         <button
           class="rounded px-2 text-sm text-muted hover:bg-surface"
@@ -183,7 +199,7 @@
   </div>
   <app-footer
     [dirty]="session.dirty()"
-    [saved]="!!session.id()"
+    [saved]="!!session.id() || !!session.temporary()"
     [words]="editor()?.words() ?? 0"
     [position]="editor()?.position() ?? ''"
   />
@@ -199,7 +215,11 @@
   (discarded)="resolveSwitch('discard')"
   (canceled)="resolveSwitch('cancel')"
 />
-<app-import-dialog (confirmed)="confirmImport($event)" (canceled)="cancelImport()" />
+<app-import-dialog
+  (temporary)="requestEditorAction({ kind: 'temporary' })"
+  (confirmed)="confirmImport($event)"
+  (canceled)="cancelImport()"
+/>
 <app-project-dialog
   [projects]="library.projects()"
   [currentProjectId]="library.projectId()"

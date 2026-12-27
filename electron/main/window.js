@@ -36,6 +36,17 @@ function createWindow() {
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' } : {}),
     webPreferences: { ...productionPreferences },
   });
+  win.webContents.on('will-prevent-unload', (event) => {
+    const answer = require('electron').dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      message: 'Discard unsaved edits?',
+      detail: 'Keep editing to save your changes before leaving.',
+      buttons: ['Keep editing', 'Discard'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (answer === 1) event.preventDefault();
+  });
   win.on('close', () => saveBounds(directory, win.getNormalBounds()));
   const openExternal = (target) => {
     let parsed;

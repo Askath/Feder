@@ -94,3 +94,9 @@ it('renames without saving dirty Markdown and uses the new revision on save', as
   });
   expect(session.dirty()).toBe(false);
 });
+
+it('treats a cancelled temporary open like a cancelled import', () => {
+  const request = { kind: 'temporary' } as const;
+  expect(decideSwitch(request, true, 'request').kind).toBe('prompt');
+  expect(decideSwitch(request, true, 'cancel').kind).toBe('cancel-import');
+});

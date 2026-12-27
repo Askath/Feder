@@ -246,6 +246,14 @@ export class App implements AfterViewInit {
         this.sidebarOpen.set(false);
       } else if (restoreSidebar) this.sidebarOpen.set(true);
     };
+    const protectDraft = (event: BeforeUnloadEvent) => {
+      if (this.session.temporary() && this.session.dirty()) {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    };
+    window.addEventListener('beforeunload', protectDraft);
+    this.lifetime.onDestroy(() => window.removeEventListener('beforeunload', protectDraft));
     window.addEventListener('resize', adapt);
     window.addEventListener('keydown', this.handleShortcut, true);
     this.lifetime.onDestroy(() => {
@@ -536,13 +544,14 @@ export class App implements AfterViewInit {
     if (event.isComposing) return;
     if (event.key === 'Escape') {
       input.value = this.originalTitle;
-      if (!this.session.id()) this.session.draftTitle.set(input.value);
+      if (!this.session.id() && !this.session.temporary()) this.session.draftTitle.set(input.value);
     } else if (event.key !== 'Enter') return;
     input.blur();
     this.editor()?.focus();
   }
 
   protected renameNote(input: HTMLInputElement): void {
+    if (this.session.temporary()) return;
     const title = input.value.trim();
     if (!this.session.id()) {
       this.session.draftTitle.set(title);
@@ -554,9 +563,41 @@ export class App implements AfterViewInit {
     void this.save(title);
   }
 
+  protected importTemporary(): void {
+    if (this.busy || !this.session.temporary()) return;
+    void this.save(this.session.temporary().replace(/\.(md|markdown)$/i, '') || 'Untitled');
+  }
+
+  private async saveToDisk(): Promise<void> {
+    const editor = this.editor();
+    if (!editor || !this.api) return;
+    this.operation = 'saving';
+    editor.setEditable(false);
+    let saved = false;
+    try {
+      saved = await this.api.saveTemporary(editor.markdown);
+      if (saved) this.session.load(undefined, this.session.temporary());
+    } catch {
+      this.error.set(
+        'Could not save Markdown. Choose a writable .md or .markdown file up to 5 MiB.',
+      );
+    } finally {
+      this.operation = 'idle';
+      if (!this.lifetime.destroyed) {
+        editor.setEditable(true);
+        editor.focus();
+        await this.resolveSwitch(saved ? 'saved' : 'cancel');
+      }
+    }
+  }
+
   protected requestSave(): void {
     if (this.busy) return;
     this.error.set('');
+    if (this.session.temporary()) {
+      void this.saveToDisk();
+      return;
+    }
     if (!this.session.id()) {
       const title = this.session.draftTitle().trim();
       if (title) void this.save(title);
@@ -585,6 +626,10 @@ export class App implements AfterViewInit {
         this.toggleFavorite('pins');
         break;
       case 'image':
+        if (this.session.temporary()) {
+          this.error.set('Import this note into the library before adding attachments.');
+          return;
+        }
         if (this.session.id()) void this.placeImage();
         else {
           this.imageAfterSave = true;
@@ -684,7 +729,7 @@ export class App implements AfterViewInit {
     this.requestEditorAction({ kind: 'open', noteId, projectId });
   }
 
-  private requestEditorAction(action: EditorAction): void {
+  protected requestEditorAction(action: EditorAction): void {
     if (this.busy) return;
     void this.resolveSwitch('request', action);
   }
@@ -720,6 +765,8 @@ export class App implements AfterViewInit {
     editor.setEditable(false);
     try {
       let note: Note | null = null;
+      const file = action.kind === 'temporary' ? await this.api?.openTemporary() : undefined;
+      if (action.kind === 'temporary' && !file) throw new Error('Could not open Markdown');
       const changingProject = action.kind === 'open-project' || action.kind === 'create-project';
       if (changingProject) await this.library.switchProject(action);
       if (action.kind === 'import') {
@@ -736,8 +783,8 @@ export class App implements AfterViewInit {
       }
       if (this.lifetime.destroyed) return;
       if (action.kind === 'new' && this.viewMode() === 'preview') this.viewMode.set('split');
-      editor.load(note?.markdown);
-      this.session.load(note ?? undefined);
+      editor.load(file?.markdown ?? note?.markdown);
+      this.session.load(note ?? undefined, file?.name);
       this.error.set('');
       if (changingProject) this.explorerOpen.set(true);
       if (action.kind === 'import' && note) await this.library.notesChanged(note.projectId);
@@ -745,6 +792,7 @@ export class App implements AfterViewInit {
       const errors = {
         new: 'Could not create a new note.',
         open: 'Could not open the note.',
+        temporary: 'Could not open the Markdown file.',
         import: 'Could not import the Markdown file.',
         'open-project': 'Could not open the project.',
         'create-project': 'Could not create the project.',

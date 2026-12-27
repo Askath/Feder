@@ -32,6 +32,8 @@ interface Calls {
   'read-version': API['readVersion'];
   'open-note': API['openNote'];
   'save-note': API['saveNote'];
+  'open-temporary': API['openTemporary'];
+  'save-temporary': API['saveTemporary'];
   'peek-import': API['peekImport'];
   'pick-markdown': API['pickMarkdown'];
   'finish-import': API['finishImport'];

@@ -170,3 +170,34 @@ test('canceling the save title releases only the current import', async ({
   await expect(editorPage.editor).toContainText('Keep this draft');
   await expect(editorPage.editor).toBeFocused();
 });
+
+test('temporary Markdown stays outside the library until explicitly imported', async ({
+  app,
+  dataDir,
+  editorPage,
+  window,
+}) => {
+  const source = join(dataDir, 'Review notes.md');
+  const output = join(dataDir, 'Edited.md');
+  await writeFile(source, 'Original');
+  await expect(editorPage.project).toHaveText('Default project');
+  await app.evaluate(
+    ({ app, dialog }, { source, output }) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: output });
+      app.emit('open-file', { preventDefault: () => undefined }, source);
+    },
+    { source, output },
+  );
+  await window.getByRole('button', { name: 'Open temporarily' }).click();
+  await expect(editorPage.editor).toContainText('Original');
+  await window.screenshot({ path: test.info().outputPath('temporary.png') });
+  await editorPage.editor.fill('Edited');
+  await expectNoAccessibilityViolations(window);
+  await window.getByRole('button', { name: 'Save to disk' }).click();
+  await expect.poll(() => readFile(output, 'utf8').catch(() => undefined)).toBe('Edited');
+  expect(await readFile(source, 'utf8')).toBe('Original');
+  const explorer = window.getByRole('complementary', { name: 'Project explorer' });
+  await expect(explorer.getByRole('button', { name: /^Review notes/ })).toHaveCount(0);
+  await window.getByRole('button', { name: 'Import into library' }).click();
+  await expect(explorer.getByRole('button', { name: /^Review notes/ })).toHaveCount(1);
+});

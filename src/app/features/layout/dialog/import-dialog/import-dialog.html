@@ -10,7 +10,10 @@
         </option>
       }
     </select>
-    <div class="mt-4 flex gap-3">
+    <div class="mt-4 flex flex-wrap gap-3">
+      <button type="button" class="rounded border border-line px-3 py-2" (click)="openTemporary()">
+        Open temporarily
+      </button>
       <button type="submit" class="rounded bg-accent px-3 py-2 text-on-accent">Import</button>
       <button type="button" class="rounded border border-line px-3 py-2" (click)="cancel()">
         Cancel

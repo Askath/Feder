@@ -144,6 +144,8 @@ export interface DesktopAPI extends NoteLibrary {
   takeProjectMenu: () => Promise<ProjectCommand | null>;
   onProjectMenuAvailable: (callback: () => void) => () => void;
   onOpenNoteRequested: (callback: () => void) => () => void;
+  openTemporary: () => Promise<{ name: string; markdown: string }>;
+  saveTemporary: (markdown: string) => Promise<boolean>;
   peekImport: () => Promise<string | null>;
   pickMarkdown: () => Promise<void>;
   finishImport: (projectId?: string) => Promise<Note | null>;

@@ -4,6 +4,7 @@ import type { NoteSummary, ProjectAction } from '../../notes.types';
 
 export type EditorAction =
   | { kind: 'new' }
+  | { kind: 'temporary' }
   | { kind: 'open'; noteId: string; projectId?: string }
   | { kind: 'import'; projectId: string }
   | ProjectAction;
@@ -20,7 +21,9 @@ export function decideSwitch(
   if (!action) return { kind: 'stay' };
   if (event === 'request' && dirty) return { kind: 'prompt', action };
   if (event === 'cancel' || (event === 'saved' && dirty))
-    return { kind: action.kind === 'import' ? 'cancel-import' : 'stay' };
+    return {
+      kind: action.kind === 'import' || action.kind === 'temporary' ? 'cancel-import' : 'stay',
+    };
   return { kind: 'apply', action };
 }
 
@@ -30,20 +33,24 @@ export class NoteSession {
   private readonly active = signal<NoteSummary | undefined>(undefined);
   private editVersion = 0;
   private readonly modified = signal(false);
+  readonly temporary = signal('');
   readonly draftTitle = signal('');
   readonly dirty = computed(() => this.modified() || !!this.draftTitle().trim());
   readonly current = this.active.asReadonly();
   readonly projectId = computed(() => this.active()?.projectId);
   readonly id = computed(() => this.active()?.id);
   readonly tags = computed(() => this.active()?.tags ?? []);
-  readonly title = computed(() => this.active()?.title ?? (this.draftTitle().trim() || 'Untitled'));
+  readonly title = computed(
+    () => this.active()?.title ?? (this.temporary() || this.draftTitle().trim() || 'Untitled'),
+  );
 
   edit(): void {
     this.editVersion++;
     this.modified.set(true);
   }
 
-  load(note: NoteSummary | undefined): void {
+  load(note: NoteSummary | undefined, filename = ''): void {
+    this.temporary.set(filename);
     this.active.set(note);
     this.draftTitle.set('');
     this.editVersion = 0;
@@ -73,6 +80,7 @@ export class NoteSession {
                 }
               : { projectId, markdown, title: title ?? '' },
           );
+    this.temporary.set('');
     this.active.set(result);
     this.draftTitle.set('');
     if (!rename) this.modified.set(this.editVersion !== version);

@@ -38,6 +38,11 @@ export const test = base.extend<ElectronFixtures>({
     try {
       await use(app);
     } finally {
+      // Teardown can close an intentionally dirty draft. Never block CI on a native prompt.
+      if (app.windows().length)
+        await app.evaluate(({ dialog }) => {
+          dialog.showMessageBoxSync = () => 1;
+        });
       await app.close();
     }
   },
