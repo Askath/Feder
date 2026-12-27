@@ -37,7 +37,7 @@ async function setup(t, source) {
   await once(server, 'listening');
   const url = 'http://127.0.0.1:' + server.address().port;
   await assert.rejects(httpLibrary(url, randomUUID()).getProjects());
-  return { ...httpLibrary(url, token), restricted: httpLibrary(url, scoped), pool };
+  return { ...httpLibrary(url, token), restricted: httpLibrary(url, scoped), pool, url, scoped };
 }
 libraryContract(setup);
 test('migrates SQLite IDs, folders, revisions, Markdown and tags and rejects races', async (t) => {
@@ -262,6 +262,88 @@ test('all prefixes must occur within one note even if matching chunks exist else
     expected,
   );
   await assert.rejects(remote.restricted.searchNoteBodies({ projectId: other.id, query: 'quar' }));
+});
+
+test('project context batches searches and reads while honoring grants and budgets', async (t) => {
+  const remote = await setup(t);
+  const other = await remote.createProject('Private');
+  await remote.saveNote({ projectId: other.id, title: 'Secret', markdown: 'cobalt' });
+  const projectId = 'default';
+  for (let i = 0; i < 35; i++)
+    await remote.saveNote({ projectId, title: 'Unrelated ' + i, markdown: 'tiny' });
+  const long = '漢'.repeat(800);
+  const first = await remote.saveNote({ projectId, title: 'Cobalt', markdown: 'ribbon' });
+  await remote.saveNote({ projectId, title: 'Second', markdown: 'café '.repeat(300) + long });
+  await remote.restricted.openProject(projectId);
+  const terms = ['cafe', 'cobalt', 'rib', long, ...Array.from({ length: 8 }, (_, i) => 'x' + i)];
+  const queries = [];
+  const client = await remote.pool.connect();
+  const query = client.query.bind(client);
+  t.mock.method(client, 'query', (sql, ...args) => {
+    queries.push(sql);
+    return query(sql, ...args);
+  });
+  client.release();
+  const ask = await remote.restricted.projectExcerpts(projectId, terms, { local: false });
+  assert.equal(ask.length, 32);
+  assert.deepEqual(
+    ask.slice(0, 2).map((n) => n.title),
+    ['Cobalt', 'Second'],
+  );
+  assert.ok(!ask.some((n) => n.title === 'Secret'));
+  assert.ok(queries.length > 0 && queries.length <= 4, 'SQL statements: ' + queries.length);
+  const complete = await remote.restricted.projectExcerpts(projectId, terms, {
+    local: true,
+    completion: { noteId: first.id },
+  });
+  assert.equal(complete.length, 1);
+  assert.equal(complete[0].title, 'Second');
+  assert.equal(complete[0].text.length, 800);
+  assert.ok(complete[0].text.includes('漢'));
+  // Bypass the desktop's active-project check and exercise the server grant directly.
+  const forbidden = await fetch(remote.url + '/library', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + remote.scoped },
+    body: JSON.stringify({ method: 'projectExcerpts', args: [other.id, terms, { local: true }] }),
+  });
+  assert.ok(!forbidden.ok);
+  assert.doesNotMatch(await forbidden.text(), /Secret/);
+});
+
+test('project context disconnect cancels a blocked PostgreSQL read', async (t) => {
+  const remote = await setup(t);
+  await remote.openProject('default');
+  const blocker = await remote.pool.connect();
+  const controller = new AbortController();
+  const waitForBlock = async (expected) => {
+    for (let i = 0; i < 100; i++) {
+      const result = await blocker.query(
+        "SELECT 1 FROM pg_locks WHERE relation='notes'::regclass AND NOT granted",
+      );
+      if (Boolean(result.rowCount) === expected) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.fail(expected ? 'read never blocked' : 'cancelled read still waiting for the lock');
+  };
+  try {
+    await blocker.query('BEGIN; LOCK notes IN ACCESS EXCLUSIVE MODE');
+    const request = remote.projectExcerpts(
+      'default',
+      ['example'],
+      { local: false },
+      controller.signal,
+    );
+    const rejected = assert.rejects(request, { name: 'AbortError' });
+    await waitForBlock(true);
+    controller.abort();
+    await rejected;
+    await waitForBlock(false);
+  } finally {
+    controller.abort();
+    await blocker.query('ROLLBACK');
+    blocker.release();
+  }
+  assert.deepEqual((await remote.getExplorer('default')).notes, []);
 });
 
 test('retries after lost replies keep one note and one set of copied images', async (t) => {
