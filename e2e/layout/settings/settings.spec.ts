@@ -74,6 +74,35 @@ test('applies editor typography, keeps undo history, and restores preferences on
   }
 });
 
+test('restores the native Linux canvas from the saved palette on launch', async ({ dataDir }) => {
+  test.skip(process.platform !== 'linux', 'Linux native window backing');
+  let app = await launchElectron(dataDir);
+  const nativeColor = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase(),
+    );
+  try {
+    let window = await app.firstWindow();
+    await expect(new EditorPage(window).editor).toBeVisible();
+    await expect.poll(nativeColor).toBe('#2c2a2e');
+    const { dialog } = await openSettings(window);
+    await dialog.getByRole('button', { name: 'Theme', exact: true }).click();
+    await dialog.getByRole('radio', { name: /Raven Light/ }).check();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect.poll(nativeColor).toBe('#f5f0e8');
+    await app.close();
+
+    app = await launchElectron(dataDir);
+    window = await app.firstWindow();
+    await expect(window.locator('html')).toHaveAttribute('data-palette', 'raven');
+    await expect(window.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect.poll(nativeColor).toBe('#f5f0e8');
+  } finally {
+    await app.close();
+  }
+});
+
 async function showWorkspace(app: ElectronApplication, window: Page) {
   await app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()[0].setSize(1440, 950);
@@ -126,6 +155,19 @@ test('switches application themes and retains the draft', async ({
     await expect(root).toHaveAttribute('data-palette', palette);
     await expect(window.locator('app-root')).toHaveClass(/\brv-workspace\b/);
     await expect(window.locator('body')).toHaveCSS('font-family', /DM Sans/);
+    if (process.platform === 'linux') {
+      const canvas = await root.evaluate((element) =>
+        getComputedStyle(element).getPropertyValue('--canvas').trim().toLowerCase(),
+      );
+      await expect
+        .poll(() =>
+          app.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase(),
+          ),
+        )
+        .toBe(canvas);
+    }
+
     if (palette === 'raven') {
       await expect(root).toHaveCSS('--canvas', mode === 'dark' ? /^#17181a$/i : /^#f5f0e8$/i);
     }
