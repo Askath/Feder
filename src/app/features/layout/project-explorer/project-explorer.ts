@@ -10,6 +10,7 @@ import {
   Component,
   computed,
   ElementRef,
+  effect,
   inject,
   Injector,
   input,
@@ -63,6 +64,37 @@ export class ProjectExplorer {
   readonly projectId = input<string>();
   readonly explorer = input<Explorer>({ notes: [], folders: [], sort: 'recent' });
   readonly activeNoteId = input<string>();
+  readonly displayedNote = input<NoteSummary>();
+  private readonly readRevisions = signal(this.loadReadRevisions());
+  private readonly recordRead = effect(() => {
+    const note = this.displayedNote();
+    if (!note || !this.unread(note)) return;
+    const updated = new Map(this.readRevisions());
+    updated.set(note.id, this.version(note));
+    this.readRevisions.set(updated);
+    try {
+      localStorage.setItem('feder.read-revisions', JSON.stringify([...updated]));
+    } catch {
+      // Continue showing read state in memory when storage is disabled or full.
+    }
+  });
+
+  private loadReadRevisions(): Map<string, string> {
+    try {
+      return new Map(JSON.parse(localStorage.getItem('feder.read-revisions') ?? '[]'));
+    } catch {
+      return new Map();
+    }
+  }
+
+  private version(note: NoteSummary): string {
+    return JSON.stringify([note.projectId, note.revision, note.updatedAt]);
+  }
+
+  protected unread(note: NoteSummary): boolean {
+    return this.readRevisions().get(note.id) !== this.version(note);
+  }
+
   readonly tagFilter = input<string>();
   readonly tagFilterCleared = output();
   readonly tagFilterChanged = output<string>();

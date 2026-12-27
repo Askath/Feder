@@ -171,3 +171,31 @@ it('preserves order and navigation across offscreen groups', () => {
   expect(select).toHaveBeenCalledWith('100');
   fixture.destroy();
 });
+
+it('marks only the displayed revision read and keeps that state across restarts', () => {
+  const setup = () => {
+    const fixture = TestBed.createComponent(ProjectExplorer);
+    fixture.componentRef.setInput('projectId', 'work');
+    fixture.componentRef.setInput('explorer', { notes: [notes[0]], sort: 'recent', folders: [] });
+    fixture.detectChanges();
+    return fixture;
+  };
+  localStorage.removeItem('feder.read-revisions');
+  const first = setup();
+  const badge = (host: HTMLElement) => host.querySelector('[title="Unread"]');
+  expect(badge(first.nativeElement)).toBeTruthy();
+  first.componentRef.setInput('displayedNote', notes[0]);
+  first.detectChanges();
+  expect(badge(first.nativeElement)).toBeNull();
+  first.destroy();
+  const second = setup();
+  expect(badge(second.nativeElement)).toBeNull();
+  second.componentRef.setInput('explorer', {
+    notes: [{ ...notes[0], revision: 2 }],
+    sort: 'recent',
+    folders: [],
+  });
+  second.detectChanges();
+  expect(badge(second.nativeElement)).toBeTruthy();
+  localStorage.removeItem('feder.read-revisions');
+});

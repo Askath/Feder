@@ -239,9 +239,16 @@
                     }
                   </span>
                 }
-                <span class="block text-xs text-muted">{{
-                  note.updatedAt | date: 'MMM d, h:mm a'
-                }}</span>
+                <span class="block text-xs text-muted">
+                  @if (unread(note)) {
+                    <span title="Unread" class="inline-block size-2 rounded-full bg-accent mr-1"
+                      ><span class="sr-only">Unread</span></span
+                    >
+                  } @else {
+                    <span class="sr-only">Read</span>
+                  }
+                  {{ note.updatedAt | date: 'MMM d, h:mm a' }}</span
+                >
               </span>
             </span>
           </button>
