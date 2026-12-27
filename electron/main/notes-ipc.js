@@ -103,6 +103,7 @@ function registerNoteHandlers() {
           });
           if (response !== 1) return false;
           library.removeDefaults();
+          window.webContents.reload();
           return true;
         }
         const exporting = action === 'export';
@@ -130,11 +131,21 @@ function registerNoteHandlers() {
           cancelId: 0,
         });
         if (response !== 1) return false;
-        const version = library.libraryVersion();
-        await library.exportLibrary(app.getPath('userData'));
-        if (library.libraryVersion() !== version) throw Error('Library changed');
-        library.restoreLibrary(filePaths[0]);
-        return true;
+        const restored = await library.restoreLibrary(filePaths[0], async () => {
+          const answer = await dialog.showMessageBox(window, {
+            type: 'warning',
+            message: t('Restore with an incomplete safety copy?'),
+            detail: t(
+              'Some current attachments are missing. The safety copy contains the database, available attachments and missing-attachments.json. It cannot fully undo this restore.',
+            ),
+            buttons: [t('Cancel'), t('Restore anyway')],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          return answer.response === 1;
+        });
+        if (restored) window.webContents.reload();
+        return restored;
       },
       'export-user-css': async ({ window: parent }, css) => {
         const { canceled, filePath } = await dialog.showSaveDialog(parent, {

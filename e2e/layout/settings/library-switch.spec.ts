@@ -100,3 +100,37 @@ test('changes libraries only after a successful connection and returns to SQLite
     server.close();
   }
 });
+
+test('drops a staged Cloud switch when invalid CSS returns to another page', async ({
+  app,
+  window,
+  editorPage,
+}) => {
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('switch-library');
+    ipcMain.handle('switch-library', () => {
+      throw Error('Unexpected switch');
+    });
+  });
+  await expect(editorPage.project).toHaveText('Default project');
+  await editorPage.settings.click();
+  const dialog = window.getByRole('dialog', { name: 'Settings' });
+  await dialog.getByRole('button', { name: 'Custom CSS' }).click();
+  const stylesheet = dialog.getByLabel('Workspace stylesheet');
+  await stylesheet.fill('invalid');
+  const library = dialog.getByRole('button', { name: 'Library', exact: true });
+  await library.click();
+  await dialog.getByRole('radio', { name: /Cloud/ }).check();
+  await dialog.getByLabel('Server URL').fill('https://cloud.example.org');
+  await dialog.getByLabel('Access token').fill('synthetic');
+  const save = dialog.getByRole('button', { name: 'Save', exact: true });
+  await save.click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await stylesheet.fill('');
+  await library.click();
+  await expect(dialog.getByRole('radio', { name: /Local/ })).toBeChecked();
+  await expectNoAccessibilityViolations(window);
+  await save.click();
+  await expect(dialog).toBeHidden({ timeout: 3000 });
+  await expect(editorPage.project).toHaveText('Default project');
+});

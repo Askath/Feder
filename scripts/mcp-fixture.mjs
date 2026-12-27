@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const revision = '56e898f3c0d818c17c1a70f03d267b5f245d2e7a';
+const revision = '7ed650ccad18f7719c0775aa1711ae345ac3adf1';
 const root = resolve(import.meta.dirname, '..');
 const cache = join(root, '.mcp-tests');
 const fixture = join(cache, revision);

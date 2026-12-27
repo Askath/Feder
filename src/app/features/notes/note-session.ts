@@ -1,5 +1,5 @@
 import { translate } from '../../language';
-import { computed, inject, Service, signal } from '@angular/core';
+import { computed, inject, linkedSignal, Service, signal } from '@angular/core';
 import { NOTE_LIBRARY } from '../../electron-api';
 import type { NoteSummary, ProjectAction } from '../../notes.types';
 
@@ -36,7 +36,19 @@ export class NoteSession {
   private readonly modified = signal(false);
   readonly temporary = signal('');
   readonly draftTitle = signal('');
-  readonly dirty = computed(() => this.modified() || !!this.draftTitle().trim());
+  private readonly pendingTitle = linkedSignal({
+    source: this.active,
+    computation: (): string | undefined => undefined,
+  });
+  readonly documentVersion = signal(0);
+  readonly titleInput = computed(
+    () => this.pendingTitle() ?? this.active()?.title ?? (this.temporary() || this.draftTitle()),
+  );
+  readonly rename = computed(() => {
+    const value = this.pendingTitle()?.trim();
+    return value && value !== this.active()?.title ? value : undefined;
+  });
+  readonly dirty = computed(() => this.modified() || !!this.draftTitle().trim() || !!this.rename());
   readonly current = this.active.asReadonly();
   readonly projectId = computed(() => this.active()?.projectId);
   readonly id = computed(() => this.active()?.id);
@@ -47,12 +59,18 @@ export class NoteSession {
       (this.temporary() || this.draftTitle().trim() || translate('Untitled')),
   );
 
+  editTitle(value: string): void {
+    if (this.active()) this.pendingTitle.set(value);
+    else if (!this.temporary()) this.draftTitle.set(value);
+  }
+
   edit(): void {
     this.editVersion++;
     this.modified.set(true);
   }
 
   load(note: NoteSummary | undefined, filename = ''): void {
+    this.documentVersion.update((value) => value + 1);
     this.temporary.set(filename);
     this.active.set(note);
     this.draftTitle.set('');
@@ -68,6 +86,13 @@ export class NoteSession {
   ): Promise<string | undefined> {
     if (!this.api || !projectId) throw new Error('Project not found');
     const version = this.editVersion;
+    const pending = this.rename();
+    if (!copy && title === undefined && pending) {
+      // Renames and body updates use separate revision-checked requests.
+      const saveBody = this.modified();
+      await this.save(projectId, markdown, pending);
+      if (!saveBody) return;
+    }
     const note = this.active();
     const rename = note && title !== undefined && !copy;
     const result =

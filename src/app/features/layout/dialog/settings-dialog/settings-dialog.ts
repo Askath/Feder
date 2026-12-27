@@ -15,6 +15,8 @@ import {
   EditorSettings,
 } from '../../../editor/editor-preferences';
 
+type SettingsPage = 'font' | 'theme' | 'css' | 'library' | 'keys' | 'ai';
+
 @Component({
   selector: 'app-settings-dialog',
   imports: [Dialog, LibrarySettings],
@@ -36,7 +38,7 @@ export class SettingsDialog {
   protected readonly themes = themes;
   protected readonly fonts = signal<string[]>([]);
   protected readonly fontError = signal(false);
-  protected readonly page = signal<'font' | 'theme' | 'css' | 'library' | 'keys' | 'ai'>('font');
+  protected readonly page = signal<SettingsPage>('font');
   protected readonly styles = inject(UserStyles);
   private readonly api = inject(ELECTRON_API);
   protected readonly draft = signal('');
@@ -121,7 +123,7 @@ export class SettingsDialog {
     this.working.set(true);
     this.error.set('');
     try {
-      if (await this.api.maintainLibrary(action)) window.location.reload();
+      await this.api.maintainLibrary(action);
     } catch {
       this.error.set(
         'Library operation failed. Check folder permissions, available space and backup contents.',
@@ -172,8 +174,15 @@ export class SettingsDialog {
     }
   }
 
+  protected selectPage(page: SettingsPage): void {
+    // Leaving Library destroys the fields, including on CSS or AI validation errors.
+    // Never submit credentials that are no longer visible to the user.
+    if (page !== 'library') this.choice.set(undefined);
+    this.page.set(page);
+  }
+
   protected async showAI() {
-    this.page.set('ai');
+    this.selectPage('ai');
     if (this.loadedAI || this.loadingAI()) return;
     this.loadingAI.set(true);
     const ready = await this.ai.ready;
@@ -203,9 +212,8 @@ export class SettingsDialog {
   show(preferences: EditorPreferences): void {
     this.draft.set(this.styles.text());
     this.enabled.set(this.styles.enabled());
-    this.choice.set(undefined);
     this.uiLanguage.set(interfaceLanguage());
-    this.page.set('font');
+    this.selectPage('font');
     this.loadedAI = false;
     this.key.set('');
     this.provider.set(this.savedProvider());
@@ -235,8 +243,7 @@ export class SettingsDialog {
   }
 
   protected cancel(): void {
-    this.choice.set(undefined);
-    this.page.set('font');
+    this.selectPage('font');
     this.key.set('');
     this.importing()?.abort();
     this.importing.set(null);
@@ -265,7 +272,7 @@ export class SettingsDialog {
         try {
           compileStyles(this.draft());
         } catch (error) {
-          this.page.set('css');
+          this.selectPage('css');
           this.error.set(error instanceof Error ? error.message : 'Invalid CSS.');
           return;
         }
@@ -281,12 +288,12 @@ export class SettingsDialog {
           this.aiEnabled() !== saved.enabled)
       ) {
         if (this.engine() === 'api' && !this.usesKey()) {
-          this.page.set('ai');
+          this.selectPage('ai');
           this.error.set('Select an API provider for inline completion.');
           return;
         }
         if (this.usesKey() && !this.hasKey() && !this.key().trim()) {
-          this.page.set('ai');
+          this.selectPage('ai');
           this.error.set('Enter an API key for this provider.');
           return;
         }
@@ -305,7 +312,7 @@ export class SettingsDialog {
           );
           this.key.set('');
         } catch {
-          this.page.set('ai');
+          this.selectPage('ai');
           this.error.set('Could not save AI settings. Check your system keyring.');
           return;
         } finally {

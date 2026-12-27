@@ -46,6 +46,8 @@ import {
   type SwitchEvent,
 } from './features/notes/note-session';
 
+type Operation = 'idle' | 'placing' | 'saving' | 'switching';
+
 @Component({
   selector: 'app-root',
   host: { id: 'workspace' },
@@ -78,7 +80,7 @@ export class App implements AfterViewInit {
     () => new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'medium' }),
   );
   protected readonly editor = viewChild(Editor);
-  protected readonly conflict = signal<object | null>(null);
+  protected readonly conflict = signal<{ createdId?: string } | null>(null);
   private readonly saveDialog = viewChild.required(SaveDialog);
   private readonly unsavedDialog = viewChild.required(UnsavedDialog);
   private readonly importDialog = viewChild.required(ImportDialog);
@@ -145,7 +147,13 @@ export class App implements AfterViewInit {
 
   protected editingTitle = false;
   protected originalTitle = '';
-  protected operation: 'idle' | 'placing' | 'saving' | 'switching' = 'idle';
+  private readonly activity = signal<Operation>('idle');
+  protected get operation(): Operation {
+    return this.activity();
+  }
+  private set operation(value: Operation) {
+    this.activity.set(value);
+  }
   private readonly notes = inject(NOTE_LIBRARY);
   private pendingAction?: EditorAction;
   protected readonly library = inject(ProjectLibrary);
@@ -468,16 +476,16 @@ export class App implements AfterViewInit {
 
   private async initializeLibrary(): Promise<void> {
     const isDestroyed = () => this.lifetime.destroyed;
+    // Local file requests must not wait on a remote project or explorer request.
+    this.listenForNativeRequests();
+    const pendingFile = this.offerFileRequest();
     let lastNoteId: string | null = null;
     try {
       lastNoteId = await this.library.initialize();
     } catch {
       this.error.set('Could not open the note library. Please restart the app to retry.');
     }
-    // The project name is already visible. Subscribe before loading the
-    // watcher chunk so a native Open Note command cannot be lost in between.
     if (isDestroyed()) return;
-    this.listenForNativeRequests();
     if (this.notes?.libraryVersion) {
       const { watchNote, reloadEditor } = await import('./features/notes/watch-note');
       if (isDestroyed()) return;
@@ -496,9 +504,17 @@ export class App implements AfterViewInit {
         ),
       );
     }
-    await this.library.refresh();
+    await Promise.all([this.library.refresh(), pendingFile]);
+    if (isDestroyed()) return;
     if (!this.library.explorer().notes.some(({ id }) => id === lastNoteId)) lastNoteId = null;
-    if (lastNoteId && !this.session.dirty() && !this.session.id() && !this.busy) {
+    if (
+      lastNoteId &&
+      !this.session.documentVersion() &&
+      !this.session.dirty() &&
+      !this.session.id() &&
+      !this.editingTitle &&
+      !this.busy
+    ) {
       await this.applyEditorAction({ kind: 'open', noteId: lastNoteId });
     } else {
       await this.offerFileRequest();
@@ -556,10 +572,8 @@ export class App implements AfterViewInit {
       error: (message) => {
         this.error.set(message);
       },
-      importFile: async (filename) => {
-        const destination = await this.library.importDestination();
-        if (!this.lifetime.destroyed)
-          this.importDialog().show(filename, this.library.projects(), destination);
+      importFile: (filename) => {
+        void this.importDialog().prepare(filename, () => this.library.importDestination());
       },
     });
   }
@@ -578,24 +592,27 @@ export class App implements AfterViewInit {
   }
 
   protected handleTitleKey(event: KeyboardEvent, input: HTMLInputElement): void {
-    if (event.isComposing) return;
+    if (event.isComposing || input.readOnly || this.operation !== 'idle') return;
     if (event.key === 'Escape') {
-      input.value = this.originalTitle;
-      if (!this.session.id() && !this.session.temporary()) this.session.draftTitle.set(input.value);
+      input.value = this.session.id() ? this.session.title() : this.originalTitle;
+      this.session.editTitle(input.value);
     } else if (event.key !== 'Enter') return;
+    else if (this.session.id()) this.originalTitle = this.session.title();
+    // Enter must not insert a newline after focus moves back to CodeMirror.
+    event.preventDefault();
     input.blur();
     this.editor()?.focus();
   }
 
-  protected renameNote(input: HTMLInputElement): void {
-    if (this.session.temporary()) return;
-    const title = input.value.trim();
-    if (!this.session.id()) {
-      this.session.draftTitle.set(title);
+  protected renameNote(): void {
+    if (!this.session.id()) return;
+    const title = this.session.rename();
+    if (!title) {
+      this.session.editTitle(this.session.title());
       return;
     }
-    input.value = this.session.title();
-    if (!title || title === input.value || this.busy) return;
+    // Closing a modal restores focus to the title. A second blur must not commit a cancelled edit.
+    if (this.busy || this.pendingAction || this.originalTitle === this.session.titleInput()) return;
     this.error.set('');
     void this.save(title);
   }
@@ -857,12 +874,12 @@ export class App implements AfterViewInit {
   }
 
   protected async resolveConflict(choice: 'copy' | 'reload' | 'cancel'): Promise<void> {
+    const noteId = this.conflict()?.createdId ?? this.session.id();
     this.conflict.set(null);
     if (choice === 'copy') {
-      await this.save(this.session.title() + ' (copy)', true);
+      await this.save((this.session.rename() ?? this.session.title()) + ' (copy)', true);
       return;
     }
-    const noteId = this.session.id();
     if (choice === 'reload' && noteId) {
       await this.applyEditorAction({ kind: 'open', noteId });
       await this.library.notesChanged();
@@ -873,6 +890,7 @@ export class App implements AfterViewInit {
   protected async save(title?: string, copy = false, automatic = false): Promise<void> {
     const editor = this.editor();
     if (!editor || this.operation !== 'idle') return;
+    if (this.editingTitle) this.originalTitle = this.session.titleInput();
     const renaming = this.session.id() && title !== undefined && !copy;
     if (!renaming) this.deferredSave.cancel();
     this.operation = 'saving';
@@ -881,9 +899,11 @@ export class App implements AfterViewInit {
     let saved = false;
     try {
       // Capture the document and edit version before yielding to the event loop.
-      const section = !this.session.id() || copy ? this.section() : undefined;
+      const creating = !this.session.id();
+      const section = creating || copy ? this.section() : undefined;
       const before = editor.markdown;
       const canonical = await this.session.save(this.library.projectId(), before, title, copy);
+      if (creating && this.session.dirty()) this.deferredSave.schedule();
       const { finishSave } = await import('./features/notes/save-note');
       const warning = await finishSave(
         this.session,
@@ -898,8 +918,10 @@ export class App implements AfterViewInit {
       await this.library.notesChanged();
     } catch (error) {
       this.deferredSave.cancel();
-      if (error instanceof Error && error.message.includes('Note revision conflict')) {
-        if (!this.lifetime.destroyed) this.conflict.set({});
+      const message = error instanceof Error ? error.message : '';
+      const createdId = /CREATION_CHANGED: ([a-f0-9-]{36})$/.exec(message)?.[1];
+      if (createdId || message.includes('Note revision conflict')) {
+        if (!this.lifetime.destroyed) this.conflict.set({ createdId });
         return;
       }
       this.error.set('Could not save the note. Please try again.');

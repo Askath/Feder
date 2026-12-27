@@ -99,7 +99,7 @@ class LibraryConnection {
     if (!this.remote) return undefined;
     if (!this.client) {
       const origin = serverOrigin(this.config.url);
-      this.client = this.connect(origin, this.credential(origin));
+      this.client = this.connect(origin, this.credential(origin), dirname(this.file));
     }
     return this.client;
   }
@@ -114,7 +114,7 @@ class LibraryConnection {
         const origin = serverOrigin(choice.url);
         const token = choice.token.trim() || this.credential(origin);
         if (!token) throw Error('Missing token');
-        candidate = this.connect(origin, token);
+        candidate = this.connect(origin, token, dirname(this.file));
         const projects = responses['get-projects'].parse(await candidate.getProjects());
         if (!projects.projects.some((p) => p.id === projects.lastProjectId))
           throw Error('No accessible project');
