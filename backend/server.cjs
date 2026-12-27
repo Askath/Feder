@@ -1,8 +1,8 @@
 const { CreationChanged } = require('../electron/main/creation-changed.cjs');
-const { createOnce } = require('./receipts.cjs');
+const { createOnce, ReceiptDenied } = require('./receipts.cjs');
 const { createServer } = require('node:http');
 const { timingSafeEqual } = require('node:crypto');
-const { excerpts } = require('../electron/main/project-excerpts.cjs');
+const { projectContext } = require('./project-context.cjs');
 const { Pool } = require('pg');
 const { initialize, perform } = require('./storage.cjs');
 const { requests } = require('../electron/main/ipc-schemas.js');
@@ -80,21 +80,12 @@ async function createBackend(pool, token, source, scopedTokens = {}) {
           (options.completion?.noteId != null && typeof options.completion.noteId !== 'string')
         )
           throw Error('Invalid search');
+        if (grant[1] && !grant[1].includes(project)) throw Error('Unavailable');
         const controller = new AbortController();
-        res.on('close', () => controller.abort());
-        const result = await transaction(pool, async (db) => {
-          const run = (name, args) => perform(db, name, args, grant[1]);
-          const library = {
-            listNotes: async (id) => (await run('getExplorer', [id])).notes,
-            searchNoteBodies: (query) => run('searchNoteBodies', [query]),
-            readNote: (id, note) => run('changedNote', [id, note, 0]),
-          };
-          return excerpts(library, project, terms, {
-            local: options.local,
-            completion: options.completion,
-            signal: controller.signal,
-          });
-        });
+        res.once('close', () => controller.abort());
+        const result = await transaction(pool, (db) =>
+          projectContext(pool, db, project, terms, options, controller.signal),
+        );
         res.setHeader('Content-Type', 'application/json');
         return res.end(JSON.stringify({ result }));
       }
@@ -128,6 +119,7 @@ async function createBackend(pool, token, source, scopedTokens = {}) {
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ result }));
     } catch (error) {
+      if (error instanceof ReceiptDenied) return res.writeHead(403).end();
       if (error instanceof CreationChanged)
         return res
           .writeHead(409, { 'Content-Type': 'application/json' })

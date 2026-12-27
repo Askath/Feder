@@ -47,6 +47,29 @@ module.exports = function libraryContract(createLibrary) {
     );
   });
 
+  test('ranking is independent of note lengths in another project', async (t) => {
+    const library = await createLibrary(t);
+    const { id: projectId } = await library.createProject('Rank');
+    const save = (markdown) => library.saveNote({ projectId, title: 'Sample', markdown });
+    const concise = await save('word');
+    const repeated = await save('word word ' + 'filler '.repeat(8));
+    const search = () => library.searchNoteBodies({ projectId, query: 'word' });
+    const expected = [{ noteId: concise.id }, { noteId: repeated.id }];
+    const version = await library.libraryVersion();
+    assert.deepEqual(await search(), expected);
+    assert.equal(await library.libraryVersion(), version);
+    const other = await library.createProject('Other');
+    await library.saveNote({
+      projectId: other.id,
+      title: 'Other',
+      markdown: 'noise '.repeat(1000),
+    });
+    assert.deepEqual(await search(), expected);
+    // The same length change inside the selected project does affect BM25.
+    await save('noise '.repeat(1000));
+    assert.deepEqual(await search(), [...expected].reverse());
+  });
+
   test('copies only owned images and shares repeated destinations within the copy', async (t) => {
     const library = await createLibrary(t);
     const { id: projectId } = await library.createProject('Images');

@@ -981,6 +981,25 @@ test('repairs wrong front matter even when the expected public IDs appear in bod
   assert.match(repaired.markdown, /Reference/);
 });
 
+test('read-only public search uses local project frequencies and keeps snippets', (t) => {
+  const root = directory(t);
+  const library = openLibrary(root);
+  const project = library.createProject('Project');
+  const save = (body) => library.createNote(project.id, 'Sample', body);
+  const concise = save('Word');
+  const repeated = save('word word ' + 'filler '.repeat(8));
+  library.createNote('default', 'Unrelated', 'noise '.repeat(1000));
+  library.close();
+  const reader = openLibrary(root, { readOnly: true });
+  t.after(() => reader.close());
+  const results = [...reader.publicNotes(project.id, 'WOR')];
+  assert.deepEqual(
+    results.map((n) => n.noteId),
+    [reader.publicNoteId(concise.id), reader.publicNoteId(repeated.id)],
+  );
+  assert.equal(results[0].excerpt, 'Word');
+});
+
 test('uses FTS match context, ranks title matches first and filters Unicode tags', (t) => {
   const lib = openLibrary(directory(t));
   t.after(() => lib.close());
@@ -1349,4 +1368,80 @@ test('reset preserves the revision floor for both recreated and restored notes',
   await library.restoreLibrary(backup);
   assert.ok(library.readNote(projectId, first.id).revision > 3);
   assert.throws(() => update(first.id, 2), /REVISION_CONFLICT/);
+});
+
+test('public ID resolution and use share a snapshot while another connection replaces default', async (t) => {
+  const root = directory(t);
+  const desktop = openLibrary(root);
+  const client = openLibrary(root);
+  const reader = openLibrary(root, { readOnly: true });
+  const other = openLibrary(directory(t));
+  const writer = new DatabaseSync(join(root, 'notes.sqlite'));
+  t.after(() => {
+    writer.close();
+    other.close();
+    reader.close();
+    client.close();
+    desktop.close();
+  });
+  const original = desktop.publicProjectId('default');
+  const replacement = other.publicProjectId('default');
+  assert.notEqual(original, replacement);
+  other.createNote('default', 'Private', 'Private');
+  const snapshot = await other.exportLibrary(directory(t));
+  // Attempt a competing identity change between public resolution and use.
+  writer.exec('PRAGMA busy_timeout = 0');
+  const replace = writer.prepare("UPDATE projects SET public_id=? WHERE id='default'");
+  for (const connection of [reader, client]) {
+    connection.transaction(() => {
+      const id = connection.resolveProject(original);
+      assert.throws(() => replace.run(replacement), /locked|busy/);
+      if (connection === client) connection.createNote(id, 'Allowed', 'Allowed');
+      assert.ok([...connection.publicNotes(id)].every((note) => note.projectId === original));
+    }, connection === client);
+  }
+  assert.equal(await desktop.restoreLibrary(snapshot), true);
+  assert.throws(
+    () => reader.transaction(() => [...reader.publicNotes(reader.resolveProject(original))], false),
+    /Project not found/,
+  );
+  assert.throws(
+    () =>
+      client.transaction(() =>
+        client.createNote(client.resolveProject(original), 'Forbidden', 'Forbidden'),
+      ),
+    /Project not found/,
+  );
+  assert.equal(
+    desktop.listNotes('default').some((note) => note.title === 'Forbidden'),
+    false,
+  );
+});
+
+test('an attachment must still belong to the authorized project and note when committed', async (t) => {
+  const root = directory(t);
+  const desktop = openLibrary(root);
+  const replacement = openLibrary(directory(t));
+  t.after(() => {
+    desktop.close();
+    replacement.close();
+  });
+  const id = 'sample-welcome';
+  const ref = { projectId: desktop.publicProjectId('default'), noteId: desktop.publicNoteId(id) };
+  await desktop.restoreLibrary(await replacement.exportLibrary(directory(t)));
+  const current = desktop.readNote('default', id);
+  await assert.rejects(
+    desktop.appendImage(
+      'default',
+      id,
+      current.revision,
+      Buffer.from('test'),
+      'image/png',
+      'test',
+      ref,
+    ),
+    /Project not found/,
+  );
+  assert.deepEqual(desktop.readNote('default', id), current);
+  assert.deepEqual(readdirSync(join(root, 'attachments')), []);
 });
