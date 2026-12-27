@@ -4,6 +4,7 @@ import { expect, test } from '../../fixtures';
 import { expectNoAccessibilityViolations } from '../../utils/accessibility';
 
 test('changes libraries only after a successful connection and returns to SQLite', async ({
+  app,
   window,
   editorPage,
 }, info) => {
@@ -43,6 +44,13 @@ test('changes libraries only after a successful connection and returns to SQLite
       return dialog;
     };
     await expect(editorPage.project).toHaveText('Default project');
+    // A library-only switch must still work when local preferences are read-only.
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('save-editor-preferences');
+      ipcMain.handle('save-editor-preferences', () => {
+        throw Error('Read-only preferences');
+      });
+    });
     const dialog = await settings();
     await dialog.getByRole('radio', { name: /Cloud/ }).check();
     await dialog.getByLabel('Server URL').fill('http://127.0.0.1:' + String(address.port));

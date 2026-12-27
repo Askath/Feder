@@ -311,7 +311,15 @@ export class SettingsDialog {
           this.savingAI.set(false);
         }
       }
-      await this.settings.save(preferences);
+      const current = this.settings.current();
+      if (
+        !choice ||
+        fontName(current.fontFamily) !== this.fontFamily() ||
+        current.fontSize !== preferences.fontSize ||
+        (current.theme ?? 'dark') !== preferences.theme ||
+        !!current.vim !== !!preferences.vim
+      )
+        await this.settings.save(preferences);
       await applyLanguage(this.uiLanguage());
       if (this.draft() !== this.styles.text() || this.enabled() !== this.styles.enabled())
         this.styles.save(this.draft(), this.enabled());
