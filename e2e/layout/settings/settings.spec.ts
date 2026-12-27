@@ -313,3 +313,29 @@ test('imports a GitHub theme into the draft and saves an offline copy', async ({
   await expect(window.locator('.sidebar')).toHaveCSS('letter-spacing', '2px');
   expect(requests).toBe(2);
 });
+
+test('Raven library controls follow the current accent and leave storage unchanged on cancel', async ({
+  window,
+  editorPage,
+}) => {
+  const { dialog } = await openSettings(window);
+  const tab = (name: string) => dialog.getByRole('button', { name, exact: true }).click();
+  await tab('Theme');
+  await dialog.getByRole('radio', { name: /Raven Light/ }).check();
+  await tab('Save');
+  await expect(dialog).toBeHidden();
+  for (const accent of ['rgb(103, 81, 127)', 'rgb(187, 169, 211)']) {
+    await editorPage.settings.click();
+    await tab('Library');
+    const local = dialog.getByRole('radio', { name: /Local/ });
+    await expect(local).toBeChecked();
+    await expect(local).toHaveCSS('accent-color', accent);
+    await dialog.getByRole('radio', { name: /Cloud/ }).check();
+    await expect(dialog.getByLabel('Server URL')).toHaveClass(/\brv-input\b/);
+    await expect(dialog.getByLabel('Access token')).toHaveClass(/\brv-input\b/);
+    await expectNoAccessibilityViolations(window);
+    await tab('Cancel');
+    await expect(dialog).toBeHidden();
+    await window.getByRole('button', { name: 'Dark mode', exact: true }).click();
+  }
+});
