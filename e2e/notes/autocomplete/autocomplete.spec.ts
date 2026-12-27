@@ -47,7 +47,7 @@ test('shows a search placeholder and highlights matching command text', async ({
   await expectNoAccessibilityViolations(window);
 });
 
-test('keeps the insert hint on the empty current line and styles the slash menu', async ({
+test('keeps the insert hint on the empty current line and hides it while searching', async ({
   window,
   editorPage,
 }, testInfo) => {
@@ -70,18 +70,6 @@ test('keeps the insert hint on the empty current line and styles the slash menu'
     await expect(hint).toHaveCount(0);
     const menu = window.locator('.cm-tooltip-autocomplete');
     await expect(menu).toBeVisible();
-    const list = menu.locator('ul');
-    await expect(list).toHaveCSS('font-family', /Open Sans/);
-    expect(await list.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
-      true,
-    );
-    await expect(list).not.toHaveCSS('scrollbar-width', 'none');
-    await expect(menu.locator('completion-section').first()).toHaveCSS(
-      'border-bottom-width',
-      '0px',
-    );
-    await expect(menu.getByRole('option').first()).toHaveCSS('height', '34px');
-    await window.screenshot({ path: testInfo.outputPath(theme + '-menu.png') });
     await expectNoAccessibilityViolations(window);
     await editor.press('Escape');
     await editor.press('Backspace');

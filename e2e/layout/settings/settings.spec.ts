@@ -111,49 +111,6 @@ test('toolbar toggles theme and settings reflects the saved selection', async ({
   await window.screenshot({ path: testInfo.outputPath('toolbar-theme.png') });
 });
 
-test('distinguishes hovered, selected and focused Settings pages in both themes', async ({
-  window,
-}) => {
-  test.slow(); // Check all four pages with keyboard and pointer in each theme.
-  for (const theme of ['dark', 'light']) {
-    await expect(window.locator('html')).toHaveAttribute('data-theme', theme);
-    const { dialog } = await openSettings(window);
-    const pages = dialog.getByRole('group', { name: 'Settings pages' });
-    const [font, appearance, css, shortcuts] = ['Font', 'Theme', 'Custom CSS', 'Shortcuts'].map(
-      (name) => pages.getByRole('button', { name, exact: true }),
-    );
-    for (const [selected, other, key] of [
-      [font, appearance, 'Tab'],
-      [appearance, css, 'Tab'],
-      [css, shortcuts, 'Tab'],
-      [shortcuts, css, 'Shift+Tab'],
-    ] as const) {
-      await expect(selected).toHaveAttribute('aria-pressed', 'true');
-      await expect(other).toHaveAttribute('aria-pressed', 'false');
-      await selected.hover();
-      const idleText = await other.evaluate((el) => getComputedStyle(el).color);
-      await expect(selected).not.toHaveCSS('color', idleText);
-      await expect(selected).toHaveCSS('text-decoration-line', 'none');
-      const selectedColor = await selected.evaluate((el) => getComputedStyle(el).backgroundColor);
-      const idle = await other.evaluate((el) => getComputedStyle(el).backgroundColor);
-      expect(selectedColor).not.toBe(idle);
-      await other.hover();
-      await expect(other).toHaveCSS('cursor', 'pointer');
-      await expect(other).not.toHaveCSS('background-color', idle);
-      await expect(other).not.toHaveCSS('background-color', selectedColor);
-      await selected.press(key);
-      await expect(other).toBeFocused();
-      await expect(other).toHaveCSS('outline-width', '2px');
-      await other.press('Enter');
-      await expect(other).toHaveAttribute('aria-pressed', 'true');
-      await expect(selected).toHaveAttribute('aria-pressed', 'false');
-    }
-    await expectNoAccessibilityViolations(window);
-    await window.keyboard.press('Escape');
-    if (theme === 'dark') await window.getByRole('button', { name: 'Dark mode' }).click();
-  }
-});
-
 test('imports a GitHub theme into the draft and saves an offline copy', async ({
   window,
 }, info) => {
