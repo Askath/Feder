@@ -234,4 +234,18 @@ test('opens and saves temporary files when project lookup fails', async ({
   await editorPage.editor.press('ControlOrMeta+s');
   await expect.poll(() => readFile(output, 'utf8').catch(() => undefined)).toBe('New content');
   expect(await readFile(source, 'utf8')).toBe('Source');
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('get-projects');
+    ipcMain.handle('get-projects', () => ({
+      projects: [{ id: 'default', name: 'Default project' }],
+      lastProjectId: 'default',
+      lastNoteId: null,
+    }));
+  });
+  await editorPage.editor.fill('Edited during outage');
+  await window.getByRole('button', { name: 'Import into library' }).click();
+  const explorer = window.getByRole('complementary', { name: 'Project explorer' });
+  await expect(explorer.getByRole('button', { name: /^Offline/ })).toBeVisible();
+  await expect(editorPage.editor).toContainText('Edited during outage');
+  expect(await readFile(source, 'utf8')).toBe('Source');
 });

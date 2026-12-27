@@ -26,23 +26,22 @@ export class ProjectLibrary {
   }
 
   async initialize(): Promise<string | null> {
+    const load = this.load;
     const { projects, lastProjectId, lastNoteId, remote } = await this.bridge.getProjects();
     this.remote.set(!!remote);
+    if (load !== this.load) return null;
     this.list.set(projects);
     this.selected.set(lastProjectId);
     return lastNoteId;
   }
 
-  readonly importReady = signal(false);
   private importRequest = 0;
   async importDestination() {
     const request = ++this.importRequest;
-    this.importReady.set(false);
-    const { projects, lastProjectId } = await this.bridge.getProjects();
-    if (request === this.importRequest) {
-      this.list.set(projects);
-      this.importReady.set(projects.length > 0);
-    }
+    const load = this.load;
+    const { projects: available, lastProjectId } = await this.bridge.getProjects();
+    if (request === this.importRequest && load === this.load) this.list.set(available);
+    const projects = this.projects();
     const current = this.projectId();
     const destination =
       current && projects.some(({ id }) => id === current) ? current : lastProjectId;
@@ -70,11 +69,15 @@ export class ProjectLibrary {
   }
 
   async refresh(external = false): Promise<boolean> {
-    const projectId = this.projectId();
     const load = ++this.load;
+    let projectId = this.projectId();
     const current = () => load === this.load && projectId === this.projectId();
     try {
-      if (external) {
+      if (external && !projectId) {
+        await this.initialize();
+        projectId = this.projectId();
+        if (!current()) return false;
+      } else if (external) {
         const { projects } = await this.bridge.getProjects();
         if (!current()) return false;
         this.list.set(projects);

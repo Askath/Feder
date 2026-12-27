@@ -1,3 +1,13 @@
+const { responses } = require('./ipc-schemas.js');
+const creationResponses = {
+  saveNote: responses['save-note'],
+  copyNote: responses['copy-note'],
+  importNote: responses['finish-import'].unwrap(),
+  createProject: responses['create-project'],
+  createFolder: responses['create-folder'],
+  addImage: responses['place-image'].unwrap().shape.id.uuidv4(),
+};
+const { CreationChanged } = require('./creation-changed.cjs');
 const { pendingWrites } = require('./pending-writes.cjs');
 function creates(method, args) {
   return (
@@ -48,10 +58,24 @@ function httpLibrary(url, token, directory = undefined) {
         : AbortSignal.timeout(30000),
       body: JSON.stringify({ method, args, operationId }),
     });
-    if (response.status === 409) throw Error('REVISION_CONFLICT: Note revision conflict');
+    if (response.status === 409) {
+      const conflict = await response.json().catch(() => null);
+      if (operationId && conflict?.createdId) throw new CreationChanged(conflict.createdId);
+      throw Error('REVISION_CONFLICT: Note revision conflict');
+    }
     if (!response.ok)
       throw Object.assign(Error('Request rejected'), { definitive: response.status === 400 });
     const { result } = await response.json();
+    // A malformed success may follow a committed write. Validate before
+    // pendingWrites retires its ID, including the destination of note creates.
+    if (operationId) {
+      const created = creationResponses[method].parse(result);
+      if (['saveNote', 'importNote', 'copyNote'].includes(method)) {
+        const project = method === 'copyNote' ? args[0] : args[0].projectId;
+        if (created.projectId !== project) throw Error('Unexpected project');
+      }
+      return created;
+    }
     return result;
   }
   /** @typedef {Omit<Required<import('../../shared/desktop-api').NoteLibrary>,'placeImage'> & {
@@ -65,24 +89,34 @@ function httpLibrary(url, token, directory = undefined) {
           method,
           async (...args) => {
             if (method === 'addImage') args[2] = Buffer.from(args[2]).toString('base64');
+            const generation = profile.start(method);
             const result = creates(method, args)
               ? await pending(method, args, (id) => send(method, args, undefined, id))
               : await send(method, args);
             if (method === 'readImage' && result)
               result.bytes = Buffer.from(result.bytes, 'base64');
-            return profile.apply(method, args, result);
+            return profile.apply(method, args, result, generation);
           },
         ]),
       )
     )
   );
+  async function activeProjectRead(method, projectId, params, signal) {
+    signal?.throwIfAborted();
+    if (profile.current() !== projectId) throw Error('Project changed.');
+    const result = await send(method, [projectId, ...params], signal);
+    signal?.throwIfAborted();
+    if (profile.current() !== projectId) throw Error('Project changed.');
+    return result;
+  }
   return {
     ...library,
+    async projectSummaries(projectId, signal) {
+      const explorer = await activeProjectRead('getExplorer', projectId, [], signal);
+      return explorer.notes.filter((note) => note.projectId === projectId);
+    },
     async projectExcerpts(projectId, terms, options, signal) {
-      if (profile.current() !== projectId) throw Error('Project changed.');
-      const notes = await send('projectExcerpts', [projectId, terms, options], signal);
-      signal?.throwIfAborted();
-      if (profile.current() !== projectId) throw Error('Project changed.');
+      const notes = await activeProjectRead('projectExcerpts', projectId, [terms, options], signal);
       if (!notes.length && !options.completion) throw Error('Save a note in this project first.');
       return notes;
     },

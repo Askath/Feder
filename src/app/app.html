@@ -90,7 +90,7 @@
           [attr.aria-label]="t('Note title')"
           [placeholder]="t('Untitled')"
           [value]="session.titleInput()"
-          [readOnly]="!!session.temporary() || operation === 'saving'"
+          [readOnly]="!!session.temporary() || operation !== 'idle'"
           (focus)="editingTitle = true; originalTitle = noteTitle.value"
           (input)="session.editTitle(noteTitle.value)"
           (blur)="editingTitle = false; renameNote()"
@@ -108,7 +108,7 @@
         <button
           type="button"
           class="rounded border border-line px-2 py-1 text-sm"
-          [disabled]="!library.importReady() || !library.projectId()"
+          [disabled]="!library.projectId()"
           (click)="importTemporary()"
         >
           {{ t('Import into library') }}
