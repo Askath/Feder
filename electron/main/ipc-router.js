@@ -1,5 +1,6 @@
 // @ts-check
 
+const { CreationChanged } = require('./creation-changed.cjs');
 const { recordSecurityEvent } = require('./security-events');
 
 /** @param {string} message */
@@ -74,6 +75,11 @@ function registerHandlers(ipc, findWindow, handlers, commands) {
             ? 'import-rejected'
             : 'operation-failed',
         );
+        if (
+          error instanceof CreationChanged &&
+          (channel === 'save-note' || channel === 'copy-note')
+        )
+          throw new Error(error.message);
         if (error instanceof Error && publicErrors.has(error.message))
           throw new Error(error.message);
         if (channel === 'finish-import')

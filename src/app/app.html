@@ -1,6 +1,6 @@
 <aside
   class="navigation-pane flex shrink-0"
-  aria-label="Library"
+  [attr.aria-label]="t('Library')"
   [attr.aria-hidden]="!sidebarOpen()"
 >
   <app-sidebar
@@ -25,13 +25,13 @@
     (settingsRequested)="showSettings()"
   />
   @if (sidebarOpen()) {
-    <app-pane-handle label="Resize folders" pane="folder" />
+    <app-pane-handle [label]="t('Resize folders')" pane="folder" />
   }
 </aside>
 <aside
   class="navigation-pane flex shrink-0"
   [attr.role]="explorerOpen() ? null : 'presentation'"
-  [attr.aria-label]="explorerOpen() ? 'Project explorer' : null"
+  [attr.aria-label]="explorerOpen() ? t('Project explorer') : null"
 >
   <app-project-explorer
     [pinned]="pinned()"
@@ -61,14 +61,14 @@
   />
 
   @if (explorerOpen()) {
-    <app-pane-handle label="Resize note list" pane="note" />
+    <app-pane-handle [label]="t('Resize note list')" pane="note" />
   }
 </aside>
 <main
   class="flex min-h-0 min-w-0 flex-1 flex-col"
   [class.mac-inset]="isMac && !sidebarOpen() && !explorerOpen()"
 >
-  <h1 class="sr-only">Feder workspace</h1>
+  <h1 class="sr-only">{{ t('Feder workspace') }}</h1>
   <app-toolbar
     [(sidebar)]="sidebarOpen"
     [(explorer)]="explorerOpen"
@@ -87,30 +87,47 @@
         <input
           #noteTitle
           class="-mx-2 -my-1 block max-w-full field-sizing-content truncate px-2 py-1 not-focus:cursor-pointer not-focus:bg-transparent! focus:text-clip"
-          aria-label="Note title"
-          placeholder="Untitled"
-          [value]="session.id() ? session.title() : session.draftTitle()"
-          [readOnly]="!session.id() && operation === 'saving'"
-          (focus)="originalTitle = noteTitle.value"
-          (input)="!session.id() && session.draftTitle.set(noteTitle.value)"
-          (blur)="renameNote(noteTitle)"
+          [attr.aria-label]="t('Note title')"
+          [placeholder]="t('Untitled')"
+          [value]="session.titleInput()"
+          [readOnly]="!!session.temporary() || operation !== 'idle'"
+          (focus)="editingTitle = true; originalTitle = noteTitle.value"
+          (input)="session.editTitle(noteTitle.value)"
+          (blur)="editingTitle = false; renameNote()"
           (keydown)="handleTitleKey($event, noteTitle)"
         />
       </h2>
+      @if (session.temporary()) {
+        <button
+          type="button"
+          class="rounded border border-line px-2 py-1 text-sm"
+          (click)="requestSave()"
+        >
+          {{ t('Save to disk') }}
+        </button>
+        <button
+          type="button"
+          class="rounded border border-line px-2 py-1 text-sm"
+          [disabled]="!library.projectId()"
+          (click)="importTemporary()"
+        >
+          {{ t('Import into library') }}
+        </button>
+      }
       @if (session.id()) {
         <button
           class="rounded px-2 text-sm text-muted hover:bg-surface"
-          aria-label="Version history"
-          [title]="session.dirty() ? 'Save changes to view history' : 'Version history'"
+          [attr.aria-label]="t('Version history')"
+          [title]="session.dirty() ? t('Save changes to view history') : t('Version history')"
           [disabled]="session.dirty() || operation !== 'idle'"
           (click)="showHistory()"
         >
-          History
+          {{ t('History') }}
         </button>
         <button
           class="nb-icon"
-          title="Pin to top"
-          aria-label="Pin note"
+          [title]="t('Pin to top')"
+          [attr.aria-label]="t('Pin note')"
           [attr.aria-pressed]="pinned().has(session.id()!)"
           (click)="toggleFavorite('pins')"
         >
@@ -118,14 +135,19 @@
         </button>
         <button
           class="nb-icon"
-          title="Favorite"
-          aria-label="Favorite"
+          [title]="t('Favorite')"
+          [attr.aria-label]="t('Favorite')"
           [attr.aria-pressed]="favoriteIds().has(session.id()!)"
           (click)="toggleFavorite()"
         >
           <svg class="nb"><use href="#nb-star" /></svg>
         </button>
-        <button class="nb-icon" title="Move note" aria-label="Move note" (click)="moveCurrent()">
+        <button
+          class="nb-icon"
+          [title]="t('Move note')"
+          [attr.aria-label]="t('Move note')"
+          (click)="moveCurrent()"
+        >
           <svg class="nb"><use href="#nb-folder-input" /></svg>
         </button>
       }
@@ -154,13 +176,13 @@
             [attr.role]="warning ? 'status' : 'alert'"
             aria-atomic="true"
           >
-            <strong class="block">{{ notice.label }}</strong>
-            {{ message }}
+            <strong class="block">{{ t(notice.label) }}</strong>
+            {{ t(message) }}
           </p>
           <button
             type="button"
             class="size-7 shrink-0 rounded text-lg hover:bg-ink/15 focus-visible:outline-2"
-            [attr.aria-label]="'Dismiss ' + notice.label.toLowerCase()"
+            [attr.aria-label]="t('Dismiss ' + notice.label.toLowerCase())"
             (click)="dismissNotice(notice.source)"
           >
             ×
@@ -177,13 +199,15 @@
       (completionError)="warning.set($event)"
       [preferences]="settings.current()"
       [(viewMode)]="viewMode"
-      (edited)="session.edit()"
+      (saveRequested)="requestSave()"
+      (edited)="edited()"
       (templateRequested)="showTemplates($event)"
     />
   </div>
   <app-footer
     [dirty]="session.dirty()"
-    [saved]="!!session.id()"
+    [remote]="library.remote() && !!session.id()"
+    [saved]="!!session.id() || !!session.temporary()"
     [words]="editor()?.words() ?? 0"
     [position]="editor()?.position() ?? ''"
   />
@@ -199,7 +223,11 @@
   (discarded)="resolveSwitch('discard')"
   (canceled)="resolveSwitch('cancel')"
 />
-<app-import-dialog (confirmed)="confirmImport($event)" (canceled)="cancelImport()" />
+<app-import-dialog
+  (temporary)="requestEditorAction({ kind: 'temporary' })"
+  (confirmed)="confirmImport($event)"
+  (canceled)="cancelImport()"
+/>
 <app-project-dialog
   [projects]="library.projects()"
   [currentProjectId]="library.projectId()"
@@ -218,7 +246,13 @@
     (canceled)="offerFileRequest()"
   />
 }
-<app-settings-dialog (saved)="offerFileRequest()" (dismissed)="offerFileRequest()" />
+@defer (on immediate) {
+  <app-settings-dialog
+    #preferencesDialog
+    (saved)="offerFileRequest()"
+    (dismissed)="offerFileRequest()"
+  />
+}
 @defer (on immediate) {
   <app-ai-dialog #aiDialog (dismissed)="offerFileRequest()" />
 }
@@ -229,12 +263,12 @@
   [cancelable]="operation === 'idle'"
   (canceled)="closeHistory()"
 >
-  <h2 id="history-title" class="text-lg font-semibold">Version history</h2>
+  <h2 id="history-title" class="text-lg font-semibold">{{ t('Version history') }}</h2>
   @if (versions.error() || previewVersion.error()) {
-    <p role="alert">Could not load note history.</p>
+    <p role="alert">{{ t('Could not load note history.') }}</p>
   } @else if (versions.hasValue()) {
     @if (versions.value().length) {
-      <label for="version" class="block mt-3">Saved version</label>
+      <label for="version" class="block mt-3">{{ t('Saved version') }}</label>
       <select
         id="version"
         #version
@@ -244,26 +278,26 @@
       >
         @for (item of versions.value(); track item.revision) {
           <option [value]="item.revision">
-            Revision {{ item.revision }} · {{ item.updatedAt | date: 'medium' }}
+            Revision {{ item.revision }} · {{ historyDate().format(item.updatedAt) }}
           </option>
         }
       </select>
       @if (previewVersion.hasValue()) {
         <textarea
           class="mt-3 w-full rounded border border-line p-2 font-mono"
-          aria-label="Saved Markdown"
+          [attr.aria-label]="t('Saved Markdown')"
           rows="12"
           readonly
           [value]="previewVersion.value()"
         ></textarea>
-        <p>The current Markdown will remain in history.</p>
+        <p>{{ t('The current Markdown will remain in history.') }}</p>
       }
     } @else {
-      <p>No earlier versions yet.</p>
+      <p>{{ t('No earlier versions yet.') }}</p>
     }
   }
   @if (versions.isLoading() || previewVersion.isLoading()) {
-    <p role="status">Loading…</p>
+    <p role="status">{{ t('Loading…') }}</p>
   }
   <div class="mt-4 flex gap-3">
     <button
@@ -271,14 +305,14 @@
       [disabled]="operation !== 'idle'"
       (click)="closeHistory()"
     >
-      Cancel
+      {{ t('Cancel') }}
     </button>
     <button
       class="rounded bg-accent px-3 py-2 text-on-accent disabled:opacity-50"
       [disabled]="operation !== 'idle' || !previewVersion.hasValue()"
       (click)="restoreVersion()"
     >
-      Restore version
+      {{ t('Restore version') }}
     </button>
   </div>
 </app-dialog>

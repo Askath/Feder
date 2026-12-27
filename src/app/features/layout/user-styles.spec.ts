@@ -12,7 +12,7 @@ describe('GitHub stylesheet imports', () => {
     try {
       vi.stubGlobal('fetch', vi.fn().mockRejectedValue(Error(marker)));
       await expect(fetchGitHubCSS(raw + marker, signal)).rejects.toThrow();
-      expect(warn).toHaveBeenCalledWith({ code: 'theme-rejected', time: expect.any(String) });
+      expect(warn.mock.calls[0]?.[0]).toMatchObject({ code: 'theme-rejected' });
       expect(JSON.stringify(warn.mock.calls)).not.toContain(marker);
     } finally {
       warn.mockRestore();

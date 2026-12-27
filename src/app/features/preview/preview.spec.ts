@@ -224,3 +224,17 @@ it('never loads local paths or malformed attachment references as images', async
   expect(host.querySelector('img')).toBeNull();
   expect(host.textContent).toContain('bad local relative');
 });
+
+it('translates generated task labels without translating the task text', async () => {
+  const { interfaceLanguage, applyLanguage } = await import('../../language');
+  const { renderMarkdown } = await import('./render-markdown');
+  const previous = interfaceLanguage();
+  try {
+    await applyLanguage('de');
+    const result = await renderMarkdown('- [ ] Task', 'dark');
+    expect(result).toContain('aria-label="Aufgabe"');
+    expect(result).toContain(' Task</li>');
+  } finally {
+    await applyLanguage(previous);
+  }
+});
