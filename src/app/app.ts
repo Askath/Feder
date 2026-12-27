@@ -19,6 +19,8 @@ import { Sidebar } from './features/layout/sidebar/sidebar';
 import { Footer } from './features/layout/footer/footer';
 import { Toolbar } from './features/layout/toolbar/toolbar';
 import type { ViewMode } from './features/layout/view-switcher/view-switcher';
+import { DatePipe } from '@angular/common';
+import { Dialog } from './features/layout/dialog/dialog';
 import { ConflictDialog } from './features/layout/dialog/conflict-dialog/conflict-dialog';
 import { SaveDialog } from './features/layout/dialog/save-dialog/save-dialog';
 import { UnsavedDialog } from './features/layout/dialog/unsaved-dialog/unsaved-dialog';
@@ -32,7 +34,7 @@ import { OpenNoteDialog } from './features/layout/dialog/open-note-dialog/open-n
 import { ProjectDialog } from './features/layout/dialog/project-dialog/project-dialog';
 import { ProjectExplorer } from './features/layout/project-explorer/project-explorer';
 import { ProjectLibrary } from './features/projects/project-library';
-import type { Note, ProjectAction } from './notes.types';
+import type { Note, NoteSummary, ProjectAction } from './notes.types';
 import { formatTagQuery, parseTagQuery } from './features/tags/tag-query';
 import {
   NoteSession,
@@ -52,6 +54,8 @@ import {
     Footer,
     Toolbar,
     Editor,
+    Dialog,
+    DatePipe,
     ConflictDialog,
     SaveDialog,
     UnsavedDialog,
@@ -309,6 +313,7 @@ export class App implements AfterViewInit {
       this.operation !== 'idle' ||
       this.native.checking ||
       !!this.conflict() ||
+      this.historyDialog().open ||
       this.saveDialog().open ||
       this.unsavedDialog().open ||
       this.importDialog().open ||
@@ -320,6 +325,71 @@ export class App implements AfterViewInit {
       this.settingsDialog().open ||
       this.projectExplorer().actionOpen
     );
+  }
+
+  protected readonly historyDialog = viewChild.required<Dialog>('historyDialog');
+  protected readonly historyTarget = signal<NoteSummary | undefined>(undefined);
+  protected readonly versions = resource({
+    params: this.historyTarget,
+    loader: async ({ params }) => this.notes?.noteHistory?.(params.projectId, params.id) ?? [],
+  });
+  protected readonly selectedVersion = linkedSignal(() =>
+    this.versions.hasValue() ? this.versions.value()[0]?.revision : undefined,
+  );
+  protected readonly previewVersion = resource({
+    params: () => {
+      const note = this.historyTarget();
+      const revision = this.selectedVersion();
+      return note && revision ? { note, revision } : undefined;
+    },
+    loader: async ({ params: { note, revision } }) =>
+      this.notes?.readVersion?.(note.projectId, note.id, revision),
+  });
+
+  protected showHistory(): void {
+    if (this.busy || this.session.dirty()) return;
+    this.historyTarget.set(this.session.current());
+    this.historyDialog().show();
+  }
+
+  protected closeHistory(): void {
+    this.historyTarget.set(undefined);
+    this.historyDialog().close();
+    void this.offerFileRequest();
+  }
+
+  protected async restoreVersion(): Promise<void> {
+    const note = this.historyTarget();
+    const editor = this.editor();
+    const markdown = this.previewVersion.hasValue() ? this.previewVersion.value() : undefined;
+    if (
+      !editor ||
+      !note ||
+      note !== this.session.current() ||
+      this.session.dirty() ||
+      this.operation !== 'idle' ||
+      !this.notes ||
+      markdown === undefined
+    )
+      return;
+    this.operation = 'saving';
+    try {
+      const restored = await this.notes.saveNote({
+        projectId: note.projectId,
+        noteId: note.id,
+        expectedRevision: note.revision,
+        markdown,
+      });
+      editor.load(restored.markdown);
+      this.session.load(restored);
+      this.error.set('');
+      await this.library.notesChanged();
+    } catch {
+      this.error.set('Could not restore this version. Check for newer edits and try again.');
+    } finally {
+      this.operation = 'idle';
+      this.closeHistory();
+    }
   }
 
   protected async showSettings(): Promise<void> {

@@ -81,6 +81,8 @@ const api = {
   copyNote: (projectId, sourceNoteId, title, markdown) =>
     invoke('copy-note', projectId, sourceNoteId, title, markdown),
   changedNote: (projectId, id, revision) => invoke('changed-note', projectId, id, revision),
+  noteHistory: (projectId, id) => invoke('note-history', projectId, id),
+  readVersion: (projectId, id, revision) => invoke('read-version', projectId, id, revision),
   openNote: (projectId, id) => invoke('open-note', projectId, id),
   saveNote: (request) => invoke('save-note', request),
   peekImport: () => invoke('peek-import'),

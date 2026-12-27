@@ -1102,3 +1102,31 @@ test('copies exactly rendered local attachment destinations, including image ref
   );
   assert.equal(await lib.readImage('default', copy.id, unused), null);
 });
+
+test('history retains prior Markdown across restarts and stale restores cannot overwrite', (t) => {
+  const root = directory(t);
+  let library = openLibrary(root);
+  const original = library.saveNote({ projectId: 'default', title: 'History', markdown: 'one' });
+  const update = {
+    projectId: 'default',
+    noteId: original.id,
+    expectedRevision: original.revision,
+    markdown: 'two',
+  };
+  const second = library.saveNote(update);
+  library.close();
+  library = openLibrary(root);
+  t.after(() => library.close());
+  const versions = library.noteHistory('default', original.id);
+  assert.deepEqual(versions, [{ revision: original.revision, updatedAt: original.updatedAt }]);
+  const markdown = library.readVersion('default', original.id, original.revision);
+  assert.equal(markdown, original.markdown);
+  const other = library.createProject('Other');
+  assert.throws(() => library.noteHistory(other.id, original.id));
+  assert.throws(() => library.readVersion(other.id, original.id, original.revision));
+  assert.throws(() => library.saveNote({ ...update, markdown }), /conflict/);
+  assert.equal(library.readNote('default', original.id).markdown, second.markdown);
+  const restored = library.saveNote({ ...update, markdown, expectedRevision: second.revision });
+  assert.equal(restored.markdown, original.markdown);
+  assert.equal(library.readVersion('default', original.id, second.revision), second.markdown);
+});

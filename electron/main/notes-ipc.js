@@ -117,6 +117,9 @@ function registerNoteHandlers() {
       'copy-note': (_, ...args) => getLibrary().copyNote(...args),
       'changed-note': (_, projectId, id, revision) =>
         getLibrary().changedNote(projectId, id, revision),
+      'note-history': (_, projectId, id) => getLibrary().noteHistory(projectId, id),
+      'read-version': (_, projectId, id, revision) =>
+        getLibrary().readVersion(projectId, id, revision),
       'open-note': (_, projectId, id) => getLibrary().openNote(projectId, id),
       'place-image': async ({ window }, projectId, noteId) => {
         const library = getLibrary();

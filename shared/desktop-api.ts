@@ -86,6 +86,11 @@ export interface NoteLibrary {
     markdown: string,
   ) => Promise<Note>;
   changedNote: (projectId: string, id: string, revision: number) => Promise<Note | null>;
+  noteHistory?: (
+    projectId: string,
+    id: string,
+  ) => Promise<{ revision: number; updatedAt: number }[]>;
+  readVersion?: (projectId: string, id: string, revision: number) => Promise<string>;
   openNote: (projectId: string, id: string) => Promise<Note>;
   saveNote: (request: SaveNote) => Promise<Note>;
 }

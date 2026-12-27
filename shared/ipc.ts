@@ -27,6 +27,8 @@ interface Calls {
   'library-version': API['libraryVersion'];
   'copy-note': API['copyNote'];
   'changed-note': API['changedNote'];
+  'note-history': API['noteHistory'];
+  'read-version': API['readVersion'];
   'open-note': API['openNote'];
   'save-note': API['saveNote'];
   'peek-import': API['peekImport'];

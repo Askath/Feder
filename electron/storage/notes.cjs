@@ -339,6 +339,18 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
         FOREIGN KEY (project_id, notebook_id) REFERENCES notebooks(project_id, id)
       );
       CREATE INDEX IF NOT EXISTS notes_by_project ON notes (project_id, updated_at DESC);
+      CREATE TABLE IF NOT EXISTS note_history (
+        note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+        revision INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        markdown TEXT NOT NULL,
+        PRIMARY KEY (note_id, revision)
+      );
+      CREATE TRIGGER IF NOT EXISTS archive_markdown BEFORE UPDATE OF markdown ON notes
+      WHEN OLD.markdown <> NEW.markdown AND OLD.revision <> NEW.revision
+      BEGIN
+        INSERT INTO note_history VALUES (OLD.id, OLD.revision, OLD.updated_at, OLD.markdown);
+      END;
       CREATE TABLE IF NOT EXISTS images (
         id TEXT PRIMARY KEY NOT NULL,
         note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
@@ -846,6 +858,26 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       setSetting(`explorer-sort:${projectId}`, sort);
     },
     readNote,
+    noteHistory(projectId, id) {
+      readNote(projectId, id);
+      return db
+        .prepare(
+          'SELECT revision, updated_at AS updatedAt FROM note_history WHERE note_id=? ORDER BY revision DESC',
+        )
+        .all(id)
+        .map((row) => ({ revision: Number(row.revision), updatedAt: Number(row.updatedAt) }));
+    },
+    readVersion(projectId, id, revision) {
+      requireProject(projectId);
+      const version = db
+        .prepare(
+          `SELECT h.markdown FROM note_history h JOIN notes n ON n.id=h.note_id
+        WHERE n.project_id=? AND h.note_id=? AND h.revision=?`,
+        )
+        .get(projectId, id, revision);
+      if (!version) throw new Error('Version not found');
+      return String(version.markdown);
+    },
     openNote(projectId, id) {
       const note = readNote(projectId, id);
       setSetting(`last-note:${projectId}`, note.id);
