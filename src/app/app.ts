@@ -728,9 +728,21 @@ export class App implements AfterViewInit {
     this.openRequested.set('templates');
   }
 
-  protected applyTemplate(body: string): void {
+  protected applyTemplate({ id, body }: { id: string; body: string }): void {
     if (this.viewMode() === 'preview') this.viewMode.set('split');
-    this.editor()?.insertMarkdown(body, this.templateRange);
+    const editor = this.editor();
+    const range = this.templateRange;
+    // Only initialize a blank plan. Never insert a second YAML block into an existing note.
+    if (editor && id === 'template-implementation-plan') {
+      const text = editor.markdown;
+      if (!text || (range?.from === 0 && range.to === text.length)) {
+        // Previously seeded templates can still contain the original state line.
+        body =
+          '---\ntags: ["status:draft"]\n---\n\n' +
+          body.replace(/^## Status\n\nState: draft$/m, '## Status');
+      }
+    }
+    editor?.insertMarkdown(body, range);
     void this.offerFileRequest();
   }
 

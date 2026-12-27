@@ -196,8 +196,8 @@ in place of the examples below.
 
 ### Find information without changing notes
 
-| Skill                                                                                                | Example                                                                          |
-| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Skill                                                                                                    | Example                                                                          |
+| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | [feder-library](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/feder-library/SKILL.md)     | Show all my projects with IDs, folders, note counts and common tags.             |
 | [feder-find-note](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/feder-find-note/SKILL.md) | Read note `n8c1f0ad329ba` in project `p7e63b0a829fc`.                            |
 | [feder-search](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/feder-search/SKILL.md)       | Across all projects, compare decisions tagged release and cite the source notes. |
@@ -217,8 +217,8 @@ Read-only skills are instructions, not access control; configure `FEDER_READ_ONL
 
 ### Write and organize notes
 
-| Skill                                                                                                    | Example                                                                   |
-| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Skill                                                                                                        | Example                                                                   |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
 | [feder-note-taking](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/feder-note-taking/SKILL.md) | Save these meeting notes, tag them and attach the supplied diagram.       |
 | [feder-organize](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/feder-organize/SKILL.md)       | Create a Research project and a Fieldwork folder with a May subfolder.    |
 | [feder-templates](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/feder-templates/SKILL.md)     | Show available templates and create an agenda using the meeting template. |
@@ -246,6 +246,13 @@ For a new task, try `$fill-out-template Create a plan for keyboard search in thi
 Save the returned reference. Review and save your edits in Feder before approving
 the work. In a later session, pass the same reference with “Resume” to continue
 from the first unfinished phase.
+
+Each plan has one status tag in its YAML. For example, a paused task might have
+`tags: [search, "status:paused"]`. Search for `#status:paused` in Feder or use
+`search_library` with `"tag": "status:paused"`. The skill replaces the status tag
+as work moves through draft, active, paused, abandoned or completed. The **Status**
+section keeps approval, phase checks, blockers and next steps. A tag alone never
+authorizes work.
 
 The [two-session walkthrough](https://github.com/Askath/Feder-MCP/blob/main/.agents/skills/fill-out-template/walkthrough.md)
 shows the expected note changes. Existing libraries keep their customized

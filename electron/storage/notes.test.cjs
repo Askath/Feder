@@ -462,6 +462,18 @@ const starterTitles = [
   'Refactoring plan',
 ];
 
+test('the plan template explains lifecycle tags without becoming a draft task', (t) => {
+  const library = openLibrary(directory(t));
+  t.after(() => library.close());
+  const id = 'template-implementation-plan';
+  const body = library.readTemplate(id);
+  for (const state of ['draft', 'active', 'paused', 'abandoned', 'completed'])
+    assert.ok(body.includes('status:' + state), state);
+  assert.doesNotMatch(body, /^State:/m);
+  assert.match(body, /## Status[\s\S]*Approval and agreed scope/);
+  assert.deepEqual(library.readNote('default', id).tags, []);
+});
+
 test('adds starter templates once to existing libraries and preserves edits until reset', (t) => {
   const root = directory(t);
   let library = openLibrary(root);
