@@ -164,7 +164,7 @@ function registerNoteHandlers() {
       'get-editor-preferences': () => localLibrary().getEditorPreferences(),
       'save-editor-preferences': (_, preferences) =>
         localLibrary().saveEditorPreferences(preferences),
-      'get-projects': () => getLibrary().getProjects(),
+      'get-projects': async () => ({ ...(await getLibrary().getProjects()), remote: !!remote }),
       'get-explorer': (_, projectId) => getLibrary().getExplorer(projectId),
       'list-templates': () => getLibrary().listTemplates(),
       'read-template': (_, id) => getLibrary().readTemplate(id),

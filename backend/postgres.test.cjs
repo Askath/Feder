@@ -52,8 +52,11 @@ test('migrates SQLite IDs, folders, revisions, Markdown and tags and rejects rac
   });
   const imageId = await source.addImage('default', note.id, image, 'image/png');
   const original = source.readNote('default', note.id);
+  const template = source.listTemplates()[0];
+  const body = source.readTemplate(template.id);
   source.close();
   const remote = await setup(t, root);
+  assert.equal(await remote.readTemplate(template.id), body);
   assert.deepEqual(await remote.openNote('default', note.id), original);
   assert.deepEqual((await remote.getExplorer('default')).folders, [{ ...folder }]);
   assert.deepEqual((await remote.readImage('default', note.id, imageId)).bytes, image);
@@ -68,6 +71,16 @@ test('migrates SQLite IDs, folders, revisions, Markdown and tags and rejects rac
   assert.deepEqual((await remote.readImage('default', copied.id, copyId)).bytes, image);
   assert.equal((await remote.listTemplates()).length, 4);
   const other = await remote.createProject('Other');
+  const imported = await remote.importNote('default', 'Trip', 'Café');
+  assert.ok(
+    (await remote.searchNoteBodies({ projectId: 'default', query: 'cafe' })).some(
+      (row) => row.noteId === imported.id,
+    ),
+  );
+  const projects = await remote.getProjects();
+  assert.equal(projects.lastProjectId, 'default');
+  assert.equal(projects.lastNoteId, imported.id);
+  await assert.rejects(remote.restricted.importNote(other.id, 'Denied', 'No'));
   await assert.rejects(remote.openNote(other.id, note.id));
   await assert.rejects(remote.restricted.getExplorer(other.id));
   await assert.rejects(remote.restricted.createProject('Denied'));

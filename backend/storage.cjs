@@ -16,6 +16,8 @@ const fields =
 function terms(text) {
   return (
     text
+      .normalize('NFD')
+      .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
       .normalize('NFC')
       .toLowerCase()
       .match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) ?? []
@@ -140,12 +142,14 @@ async function perform(db, method, args, allowed) {
       ids,
     );
   if (method === 'readTemplate')
-    return (
-      await one('SELECT markdown FROM notes WHERE template AND id=$1 AND project=ANY($2)', a, ids)
-    ).markdown;
+    return markdownBody(
+      (await one('SELECT markdown FROM notes WHERE template AND id=$1 AND project=ANY($2)', a, ids))
+        .markdown,
+    );
   if (
     [
       'saveNote',
+      'importNote',
       'moveNote',
       'copyNote',
       'createFolder',
@@ -253,6 +257,7 @@ async function perform(db, method, args, allowed) {
       );
     }
     case 'copyNote':
+    case 'importNote':
     case 'saveNote': {
       const owner = (await one('SELECT public_id FROM projects WHERE id=$1', project)).public_id;
       if (a.noteId) {
@@ -328,6 +333,7 @@ async function perform(db, method, args, allowed) {
           b,
         );
       await remember(id);
+      if (method === 'importNote') await query('UPDATE state SET active=$1', project);
       return created;
     }
     default:

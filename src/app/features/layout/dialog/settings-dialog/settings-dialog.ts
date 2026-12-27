@@ -4,7 +4,16 @@ import { AISettings } from '../../../ai/ai-settings';
 import { cssExample, compileStyles, fetchGitHubCSS, UserStyles } from '../../user-styles';
 import { ELECTRON_API } from '../../../../electron-api';
 import { themes } from '../../../../themes/themes';
-import { Component, inject, computed, ElementRef, output, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  input,
+  inject,
+  computed,
+  ElementRef,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
 import type { EditorPreferences } from '../../../../notes.types';
 import { Dialog } from '../dialog';
 import {
@@ -19,6 +28,7 @@ import {
   templateUrl: './settings-dialog.html',
 })
 export class SettingsDialog {
+  readonly remote = input(false);
   protected readonly t = translate;
   protected readonly uiLanguage = signal(interfaceLanguage());
   protected chooseLanguage(value: string) {
