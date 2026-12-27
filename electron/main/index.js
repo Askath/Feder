@@ -18,7 +18,30 @@ process.on('uncaughtException', () => {
 });
 
 restoreLibraryFolder(app);
+const { markdownArguments } = require('./cli');
+const files = markdownArguments(process.argv, process.cwd());
+if (!app.requestSingleInstanceLock({ files })) {
+  app.exit(0);
+}
 registerNoteHandlers();
+files.forEach(enqueueImport);
+app.on('second-instance', (_event, _argv, _directory, data) => {
+  if (
+    data &&
+    typeof data === 'object' &&
+    'files' in data &&
+    Array.isArray(data.files) &&
+    data.files.length
+  ) {
+    for (const file of data.files) {
+      if (typeof file === 'string') enqueueImport(file);
+    }
+    return;
+  }
+  const window = BrowserWindow.getAllWindows()[0] ?? createWindow();
+  if (window.isMinimized()) window.restore();
+  window.focus();
+});
 
 app.on('open-file', (event, filename) => {
   event.preventDefault();
