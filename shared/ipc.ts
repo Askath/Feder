@@ -8,8 +8,11 @@ interface Calls {
   'ai-provider': API['aiProvider'];
   'ai-settings': API['saveAI'];
   'ai-run': API['runAI'];
+  'get-library-connection': API['getLibraryConnection'];
+  'switch-library': API['switchLibrary'];
   'maintain-library': API['maintainLibrary'];
   'export-user-css': API['exportUserCSS'];
+  'set-language': API['setLanguage'];
   'get-editor-preferences': API['getEditorPreferences'];
   'save-editor-preferences': API['saveEditorPreferences'];
   'get-projects': API['getProjects'];

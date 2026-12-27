@@ -1,3 +1,4 @@
+const { translate: t } = require('./language');
 const { recordSecurityEvent } = require('./security-events');
 const { app, BrowserWindow, screen, shell } = require('electron');
 const path = require('node:path');
@@ -39,9 +40,9 @@ function createWindow() {
   win.webContents.on('will-prevent-unload', (event) => {
     const answer = require('electron').dialog.showMessageBoxSync(win, {
       type: 'warning',
-      message: 'Discard unsaved edits?',
-      detail: 'Keep editing to save your changes before leaving.',
-      buttons: ['Keep editing', 'Discard'],
+      message: t('Discard unsaved edits?'),
+      detail: t('Keep editing to save your changes before leaving.'),
+      buttons: [t('Keep editing'), t('Discard')],
       defaultId: 0,
       cancelId: 0,
     });

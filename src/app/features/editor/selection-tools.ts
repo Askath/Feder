@@ -1,3 +1,4 @@
+import { translate } from '../../language';
 import { Facet, StateEffect, StateField } from '@codemirror/state';
 import { EditorView, keymap, showTooltip, type Tooltip } from '@codemirror/view';
 import { foldService } from '@codemirror/language';
@@ -49,16 +50,16 @@ function toolbar(view: EditorView) {
   const dom = document.createElement('div');
   dom.className = 'selection-tools';
   dom.setAttribute('role', 'toolbar');
-  dom.setAttribute('aria-label', 'Format selection');
+  dom.setAttribute('aria-label', translate('Format selection'));
   const modifier = formatModifier === 'Meta' ? '⌘' : 'Alt+';
   for (const [index, [name, icon, marker]] of actions.entries()) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.setAttribute('aria-label', name);
+    button.setAttribute('aria-label', translate(name));
     const digit = String(index + 1);
     const shortcut = modifier + digit;
     button.setAttribute('aria-keyshortcuts', formatModifier + '+' + digit);
-    button.title = name + ' · ' + shortcut;
+    button.title = translate(name) + ' · ' + shortcut;
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     const use = document.createElementNS(svg.namespaceURI, 'use');
     use.setAttribute('href', '#nb-' + icon);
@@ -78,13 +79,13 @@ function toolbar(view: EditorView) {
   const writing = document.createElement('button');
   writing.type = 'button';
   writing.className = 'selection-writing';
-  writing.setAttribute('aria-label', 'Writing tools');
+  writing.setAttribute('aria-label', translate('Writing tools'));
   const isMac = formatModifier === 'Meta';
   const hint = document.createElement('small');
-  hint.textContent = isMac ? '⌘⇧J' : 'Ctrl+Shift+J';
+  hint.textContent = isMac ? '⌘⇧J' : translate('Ctrl') + '+' + translate('Shift') + '+J';
   writing.setAttribute('aria-keyshortcuts', isMac ? 'Meta+Shift+J' : 'Control+Shift+J');
-  writing.title = 'Writing tools · ' + hint.textContent;
-  writing.append('✦ AI', hint);
+  writing.title = translate('Writing tools') + ' · ' + hint.textContent;
+  writing.append('✦ ' + translate('AI'), hint);
   writing.onmousedown = (event) => {
     event.preventDefault();
   };
