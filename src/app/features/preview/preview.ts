@@ -1,3 +1,4 @@
+import { locale, translate } from '../../language';
 import { NoteSession } from '../notes/note-session';
 import { NOTE_LIBRARY } from '../../electron-api';
 import { PreviewZoom } from './preview-zoom';
@@ -10,13 +11,14 @@ import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
   host: {
     class: 'block min-h-0 min-w-0 flex-1 overflow-auto',
     role: 'region',
-    'aria-label': 'Markdown preview',
+    '[attr.aria-label]': "t('Markdown preview')",
     '(wheel)': 'onWheel($event)',
   },
   templateUrl: './preview.html',
   styleUrl: './preview.css',
 })
 export class Preview {
+  protected readonly t = translate;
   private readonly sanitizer = inject(DomSanitizer);
   readonly zoom = inject(PreviewZoom);
 
@@ -26,8 +28,10 @@ export class Preview {
     this.zoom.step(event.deltaY < 0 ? 1 : -1);
   }
 
+  readonly render = renderMarkdown;
   readonly markdown = input('');
   readonly theme = input('dark');
+  protected readonly failed = signal(false);
   readonly html = signal<SafeHtml | null>(null);
 
   constructor() {
@@ -36,6 +40,8 @@ export class Preview {
     const images = new Map<string, Promise<string | null>>();
     effect((onCleanup) => {
       session.id();
+      session.documentVersion();
+      this.html.set(null);
       onCleanup(() => {
         for (const url of images.values()) {
           void url.then((value) => {
@@ -46,6 +52,9 @@ export class Preview {
       });
     });
     effect((onCleanup) => {
+      session.documentVersion();
+      this.failed.set(false);
+      locale(); // Rebuild generated labels even when the source has not changed.
       const md = this.markdown();
       const theme = this.theme();
       let cancelled = false;
@@ -75,13 +84,14 @@ export class Preview {
         }
         return url;
       };
-      void renderMarkdown(md, theme, resolveImage)
+      void this.render(md, theme, resolveImage)
         .then((rendered) => {
           if (!cancelled) this.html.set(this.sanitizer.bypassSecurityTrustHtml(rendered));
         })
-        .catch((err: unknown) => {
+        .catch(() => {
           if (!cancelled) {
-            console.error(err);
+            this.html.set(null);
+            this.failed.set(true);
           }
         });
     });

@@ -1,8 +1,8 @@
-<div role="group" aria-label="Editor view" class="inline-flex rounded-lg bg-canvas">
+<div role="group" [attr.aria-label]="t('Editor view')" class="inline-flex rounded-lg bg-canvas">
   <button
     type="button"
-    aria-label="Editor only"
-    title="Editor only"
+    [attr.aria-label]="t('Editor only')"
+    [title]="t('Editor only')"
     [attr.aria-pressed]="mode() === 'editor'"
     (click)="mode.set('editor')"
     class="rounded-l-lg focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-gray-900"
@@ -14,8 +14,8 @@
   </button>
   <button
     type="button"
-    aria-label="Side-by-side"
-    title="Side-by-side"
+    [attr.aria-label]="t('Side-by-side')"
+    [title]="t('Side-by-side')"
     [attr.aria-pressed]="mode() === 'split'"
     (click)="mode.set('split')"
     class="-ml-px focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-gray-900"
@@ -28,8 +28,8 @@
   </button>
   <button
     type="button"
-    aria-label="Preview only"
-    title="Preview only"
+    [attr.aria-label]="t('Preview only')"
+    [title]="t('Preview only')"
     [attr.aria-pressed]="mode() === 'preview'"
     (click)="mode.set('preview')"
     class="-ml-px rounded-r-lg focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-gray-900"

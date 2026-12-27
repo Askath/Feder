@@ -18,6 +18,7 @@ function setup(operation) {
     (candidate) => (candidate === sender ? parent : null),
     {
       'open-note': operation,
+      'save-note': operation,
       'export-user-css': operation,
       'pick-markdown': operation,
       'set-move-note-enabled': operation,
@@ -85,4 +86,21 @@ test('redacts internal failures while preserving public conflict messages', asyn
     });
     await assert.rejects(handles.get('open-note')(event, 'p', 'n'), { message: expected });
   }
+});
+
+test('only sends a validated committed note ID to a saving renderer', async () => {
+  const { CreationChanged } = require('./creation-changed.cjs');
+  const id = '9870e3c2-df99-4f66-887a-740f17a459e9';
+  const save = { projectId: 'p', title: 'New', markdown: 'body' };
+  const { handles, event } = setup(() => {
+    throw new CreationChanged(id);
+  });
+  await assert.rejects(handles.get('save-note')(event, save), {
+    message: 'CREATION_CHANGED: ' + id,
+  });
+  await assert.rejects(handles.get('open-note')(event, 'p', 'n'), /Could not complete/);
+  const invalid = setup(() => {
+    throw new CreationChanged(id + ' private text');
+  });
+  await assert.rejects(invalid.handles.get('save-note')(invalid.event, save), /Could not complete/);
 });

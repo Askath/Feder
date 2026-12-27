@@ -9,22 +9,27 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EditorPage } from './pages/editor-page';
 
-export function launchElectron(dataDir: string): Promise<ElectronApplication> {
+export function launchElectron(
+  dataDir: string,
+  files: string[] = [],
+): Promise<ElectronApplication> {
   const executablePath = process.env['FEDER_EXECUTABLE'];
   const profile = `--user-data-dir=${dataDir}`;
   return executablePath
-    ? electron.launch({ executablePath, args: [profile], chromiumSandbox: true })
-    : electron.launch({ args: ['.', profile] });
+    ? electron.launch({ executablePath, args: [profile, ...files], chromiumSandbox: true })
+    : electron.launch({ args: ['.', profile, ...files] });
 }
 
-type ElectronFixtures = {
+interface ElectronFixtures {
   dataDir: string;
   app: ElectronApplication;
   window: Page;
   editorPage: EditorPage;
-};
+}
 
 export const test = base.extend<ElectronFixtures>({
+  // Playwright requires an object destructuring pattern even for a dependency-free fixture.
+  // eslint-disable-next-line no-empty-pattern
   dataDir: async ({}, use) => {
     const directory = await mkdtemp(join(tmpdir(), 'feder-e2e-'));
     try {
@@ -38,6 +43,11 @@ export const test = base.extend<ElectronFixtures>({
     try {
       await use(app);
     } finally {
+      // Teardown can close an intentionally dirty draft. Never block CI on a native prompt.
+      if (app.windows().length)
+        await app.evaluate(({ dialog }) => {
+          dialog.showMessageBoxSync = () => 1;
+        });
       await app.close();
     }
   },

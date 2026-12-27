@@ -10,6 +10,7 @@
 
 ## Engineering
 
+- [Desktop security](security.md)
 - [Production build](build.md)
 - [Application themes](themes.md)
 - [CodeMirror plan](codemirror-plan.md)
@@ -17,6 +18,7 @@
 - [Testing plan](testing-plan.md)
 - [Search performance](performance.md)
 - [PostgreSQL checklist](postgresql-todo.md)
+- [Run a PostgreSQL library](postgresql.md)
 - [Skills](skills.md)
 - [MCP review fixes](mcp-review-fixes.md)
 

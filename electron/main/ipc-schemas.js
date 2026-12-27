@@ -32,6 +32,7 @@ const saveNote = z.union([
 ]);
 
 const preferences = z.strictObject({
+  vim: z.boolean().optional(),
   fontFamily: z.union([
     z.enum(['default', 'menlo', 'consolas', 'courier-new']),
     z.templateLiteral(['local:', z.string().min(1).max(256)]),
@@ -96,6 +97,19 @@ const requests = {
       .max(100000)
       .refine((css) => Buffer.byteLength(css) <= 100000),
   ]),
+  'get-library-connection': noArgs,
+  'switch-library': z.tuple([
+    z.discriminatedUnion('remote', [
+      z.strictObject({ remote: z.literal(false) }),
+      z.strictObject({
+        remote: z.literal(true),
+        url: z.string().min(1).max(2048),
+        token: z.string().max(8192),
+      }),
+    ]),
+  ]),
+  'maintain-library': z.tuple([z.enum(['export', 'restore', 'remove'])]),
+  'set-language': z.tuple([z.enum(['de', 'en'])]),
   'get-editor-preferences': noArgs,
   'save-editor-preferences': z.tuple([preferences]),
   'get-projects': noArgs,
@@ -114,8 +128,12 @@ const requests = {
   'library-version': noArgs,
   'copy-note': z.tuple([id, id, z.string(), z.string()]),
   'changed-note': z.tuple([id, id, revision]),
+  'note-history': z.tuple([id, id]),
+  'read-version': z.tuple([id, id, revision]),
   'open-note': z.tuple([id, id]),
   'save-note': z.tuple([saveNote]),
+  'open-temporary': noArgs,
+  'save-temporary': z.tuple([z.string().max(5 * 1024 * 1024)]),
   'peek-import': noArgs,
   'pick-markdown': noArgs,
   'finish-import': z.tuple([id.optional()]),
@@ -128,11 +146,21 @@ const responses = {
   'ai-provider': aiConfig,
   'ai-settings': z.undefined(),
   'ai-run': aiResult,
+  'get-library-connection': z.strictObject({
+    remote: z.boolean(),
+    url: z.string(),
+    hasToken: z.boolean(),
+    secure: z.boolean(),
+  }),
+  'switch-library': z.undefined(),
+  'maintain-library': z.boolean(),
   'export-user-css': z.undefined(),
+  'set-language': z.undefined(),
   'get-editor-preferences': preferences,
   'save-editor-preferences': z.undefined(),
   'get-projects': z.strictObject({
     projects: z.array(project),
+    remote: z.boolean().optional(),
     lastProjectId: id,
     lastNoteId: id.nullable(),
   }),
@@ -151,8 +179,12 @@ const responses = {
   'library-version': z.string(),
   'copy-note': note,
   'changed-note': note.nullable(),
+  'note-history': z.array(z.strictObject({ revision, updatedAt: z.int() })),
+  'read-version': z.string(),
   'open-note': note,
   'save-note': note,
+  'open-temporary': z.strictObject({ name: z.string(), markdown: z.string() }),
+  'save-temporary': z.boolean(),
   'peek-import': z.string().nullable(),
   'pick-markdown': z.undefined(),
   'finish-import': note.nullable(),
