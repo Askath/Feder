@@ -81,7 +81,9 @@ export class ProjectExplorer {
 
   private loadReadRevisions(): Map<string, string> {
     try {
-      return new Map(JSON.parse(localStorage.getItem('feder.read-revisions') ?? '[]'));
+      return new Map(
+        JSON.parse(localStorage.getItem('feder.read-revisions') ?? '[]') as [string, string][],
+      );
     } catch {
       return new Map();
     }

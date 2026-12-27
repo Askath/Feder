@@ -96,6 +96,7 @@ const requests = {
       .max(100000)
       .refine((css) => Buffer.byteLength(css) <= 100000),
   ]),
+  'maintain-library': z.tuple([z.enum(['export', 'restore', 'remove'])]),
   'get-editor-preferences': noArgs,
   'save-editor-preferences': z.tuple([preferences]),
   'get-projects': noArgs,
@@ -130,6 +131,7 @@ const responses = {
   'ai-provider': aiConfig,
   'ai-settings': z.undefined(),
   'ai-run': aiResult,
+  'maintain-library': z.boolean(),
   'export-user-css': z.undefined(),
   'get-editor-preferences': preferences,
   'save-editor-preferences': z.undefined(),

@@ -1,3 +1,4 @@
+import { NoteSession } from '../../../notes/note-session';
 import { AISettings } from '../../../ai/ai-settings';
 import { cssExample, compileStyles, fetchGitHubCSS, UserStyles } from '../../user-styles';
 import { ELECTRON_API } from '../../../../electron-api';
@@ -25,7 +26,7 @@ export class SettingsDialog {
   protected readonly themes = themes;
   protected readonly fonts = signal<string[]>([]);
   protected readonly fontError = signal(false);
-  protected readonly page = signal<'font' | 'theme' | 'css' | 'keys' | 'ai'>('font');
+  protected readonly page = signal<'font' | 'theme' | 'css' | 'library' | 'keys' | 'ai'>('font');
   protected readonly styles = inject(UserStyles);
   private readonly api = inject(ELECTRON_API);
   protected readonly draft = signal('');
@@ -99,8 +100,28 @@ export class SettingsDialog {
   protected readonly fontSize = signal(String(defaultEditorPreferences.fontSize));
   protected readonly theme = signal('dark');
   private readonly settings = inject(EditorSettings);
+  protected readonly session = inject(NoteSession);
+  private readonly working = signal(false);
+  protected async maintainLibrary(action: 'export' | 'restore' | 'remove'): Promise<void> {
+    if (this.saving() || this.importing() || this.session.dirty() || !this.api?.maintainLibrary)
+      return;
+    this.working.set(true);
+    this.error.set('');
+    try {
+      if (await this.api.maintainLibrary(action)) window.location.reload();
+    } catch {
+      this.error.set(
+        'Library operation failed. Check folder permissions, available space and backup contents.',
+      );
+    } finally {
+      this.working.set(false);
+    }
+  }
+
   protected readonly savingAI = signal(false);
-  protected readonly saving = computed(() => this.settings.saving() || this.savingAI());
+  protected readonly saving = computed(
+    () => this.settings.saving() || this.savingAI() || this.working(),
+  );
   protected readonly provider = signal('off');
   protected readonly ai = inject(AISettings);
   protected readonly savedProvider = computed(() => this.ai.current().provider);

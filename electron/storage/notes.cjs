@@ -1,4 +1,5 @@
 const { isMarkdown, decodeMarkdown } = require('./bounded-file.cjs');
+const backup = require('./backup.cjs');
 const { identities, withIdentity } = require('./identity.cjs');
 const { bodyMatchExpression, searchBodies, startSearchWorker } = require('./body-search.cjs');
 const { randomUUID } = require('node:crypto');
@@ -283,11 +284,15 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     setSetting('legacy-notes-imported', 'true');
   }
 
+  function starterTemplates() {
+    return readdirSync(join(__dirname, 'templates')).filter(isMarkdown).sort();
+  }
+
   function seedSampleNotes() {
     const notes = getSetting('sample-notes-seeded') ? [] : [...sampleNotes];
     if (!getSetting('starter-templates-seeded')) {
       const templates = join(__dirname, 'templates');
-      for (const file of readdirSync(templates).filter(isMarkdown).sort()) {
+      for (const file of starterTemplates()) {
         const markdown = readMarkdown(join(templates, file));
         notes.push({
           id: 'template-' + parse(file).name,
@@ -576,6 +581,38 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       } catch {
         return null;
       }
+    },
+    removeDefaults() {
+      transaction(() => {
+        const ids = [
+          ...sampleNotes.map((note) => note.id),
+          ...starterTemplates().map((file) => 'template-' + parse(file).name),
+        ];
+        const remove =
+          db.prepare(`DELETE FROM notes WHERE project_id='default' AND notebook_id='default' AND id=? AND revision=1
+           AND NOT EXISTS (SELECT 1 FROM images WHERE note_id=notes.id)`);
+        for (const id of ids) {
+          if (!remove.run(id).changes) continue;
+          db.prepare('DELETE FROM notes_fts WHERE note_id=?').run(id);
+          db.prepare("DELETE FROM settings WHERE key='last-note:default' AND value=?").run(id);
+        }
+      });
+    },
+    exportLibrary(parent) {
+      return backup.exportLibrary(db, directory, parent);
+    },
+    restoreLibrary(folder) {
+      backup.restoreLibrary(
+        db,
+        directory,
+        folder,
+        transaction,
+        (note) => {
+          indexNote(note);
+          indexMetadata(note);
+        },
+        schemaVersion,
+      );
     },
     resetLibrary() {
       const images = db.prepare('SELECT id FROM images').all();

@@ -183,19 +183,19 @@ it('marks only the displayed revision read and keeps that state across restarts'
   localStorage.removeItem('feder.read-revisions');
   const first = setup();
   const badge = (host: HTMLElement) => host.querySelector('[title="Unread"]');
-  expect(badge(first.nativeElement)).toBeTruthy();
+  expect(badge(first.nativeElement as HTMLElement)).toBeTruthy();
   first.componentRef.setInput('displayedNote', notes[0]);
   first.detectChanges();
-  expect(badge(first.nativeElement)).toBeNull();
+  expect(badge(first.nativeElement as HTMLElement)).toBeNull();
   first.destroy();
   const second = setup();
-  expect(badge(second.nativeElement)).toBeNull();
+  expect(badge(second.nativeElement as HTMLElement)).toBeNull();
   second.componentRef.setInput('explorer', {
     notes: [{ ...notes[0], revision: 2 }],
     sort: 'recent',
     folders: [],
   });
   second.detectChanges();
-  expect(badge(second.nativeElement)).toBeTruthy();
+  expect(badge(second.nativeElement as HTMLElement)).toBeTruthy();
   localStorage.removeItem('feder.read-revisions');
 });

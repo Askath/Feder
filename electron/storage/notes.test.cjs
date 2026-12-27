@@ -1130,3 +1130,55 @@ test('history retains prior Markdown across restarts and stale restores cannot o
   assert.equal(restored.markdown, original.markdown);
   assert.equal(library.readVersion('default', original.id, second.revision), second.markdown);
 });
+
+test('removing defaults keeps edited starters, user notes and templates across restarts', (t) => {
+  const root = directory(t);
+  let library = openLibrary(root);
+  const starter = library.readNote('default', 'sample-welcome');
+  library.saveNote({
+    projectId: 'default',
+    noteId: starter.id,
+    expectedRevision: starter.revision,
+    markdown: 'keep',
+  });
+  const user = library.saveNote({
+    projectId: 'default',
+    title: 'Mine',
+    markdown: '---\ntemplate: yes\n---\nhello',
+  });
+  library.removeDefaults();
+  library.close();
+  library = openLibrary(root);
+  t.after(() => library.close());
+  assert.deepEqual(
+    new Set(library.listNotes('default').map((n) => n.id)),
+    new Set([user.id, starter.id]),
+  );
+  assert.deepEqual(
+    library.listTemplates().map((n) => n.id),
+    [user.id],
+  );
+});
+
+test('export and restore include attachments and reject incomplete backups before replacing notes', async (t) => {
+  const first = openLibrary(directory(t));
+  const second = openLibrary(directory(t));
+  t.after(() => {
+    first.close();
+    second.close();
+  });
+  const note = first.saveNote({ projectId: 'default', title: 'A', markdown: 'uniquephrase' });
+  const bytes = Buffer.from('test attachment');
+  const image = await first.addImage('default', note.id, bytes, 'image/png');
+  const backup = await first.exportLibrary(directory(t));
+  second.restoreLibrary(backup);
+  assert.deepEqual(second.readNote('default', note.id), note);
+  assert.deepEqual((await second.readImage('default', note.id, image)).bytes, bytes);
+  assert.deepEqual(await second.searchNoteBodies({ projectId: 'default', query: 'uniquephrase' }), [
+    { noteId: note.id },
+  ]);
+  const fresh = second.saveNote({ projectId: 'default', title: 'B', markdown: 'other' });
+  rmSync(join(backup, 'attachments', image));
+  assert.throws(() => second.restoreLibrary(backup));
+  assert.equal(second.readNote('default', fresh.id).title, 'B');
+});

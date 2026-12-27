@@ -136,6 +136,7 @@ export interface DesktopAPI extends NoteLibrary {
       | { mode: 'write'; text: string; prompt: string },
     preview?: (text: string) => void,
   ) => Promise<string | { error: string }>;
+  maintainLibrary?: (action: 'export' | 'restore' | 'remove') => Promise<boolean>;
   exportUserCSS?: (css: string) => Promise<void>;
   onDisableUserStyles?: (callback: () => void) => () => void;
   getEditorPreferences: () => Promise<EditorPreferences>;

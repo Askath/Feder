@@ -68,6 +68,52 @@ function registerNoteHandlers() {
           ai.run(request, previewFor(event, request.streamId), signal),
         ),
       'pick-markdown': () => pickMarkdown(),
+      'maintain-library': async ({ window }, action) => {
+        const library = getLibrary();
+        if (action === 'remove') {
+          const { response } = await dialog.showMessageBox(window, {
+            type: 'warning',
+            message: 'Remove default notes and templates?',
+            detail:
+              'Only unchanged starter notes and templates in the project root will be removed. Feder will reload.',
+            buttons: ['Cancel', 'Remove'],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          if (response !== 1) return false;
+          library.removeDefaults();
+          return true;
+        }
+        const exporting = action === 'export';
+        const { canceled, filePaths } = await dialog.showOpenDialog(window, {
+          title: exporting ? 'Choose backup destination' : 'Select a Feder backup folder',
+          properties: ['openDirectory', 'createDirectory'],
+        });
+        if (canceled || !filePaths[0]) return false;
+        if (exporting) {
+          const folder = await library.exportLibrary(filePaths[0]);
+          await dialog.showMessageBox(window, {
+            message: 'Library exported',
+            detail: path.basename(folder),
+          });
+          return false;
+        }
+        const { response } = await dialog.showMessageBox(window, {
+          type: 'warning',
+          message: 'Replace all projects from this backup?',
+          detail:
+            'Only restore trusted Feder backups. A safety copy of your current library will be saved in the database folder. Feder will reload.',
+          buttons: ['Cancel', 'Restore'],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        if (response !== 1) return false;
+        const version = library.libraryVersion();
+        await library.exportLibrary(app.getPath('userData'));
+        if (library.libraryVersion() !== version) throw Error('Library changed');
+        library.restoreLibrary(filePaths[0]);
+        return true;
+      },
       'export-user-css': async ({ window: parent }, css) => {
         const { canceled, filePath } = await dialog.showSaveDialog(parent, {
           title: 'Save custom CSS',
