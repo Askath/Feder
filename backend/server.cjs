@@ -1,5 +1,6 @@
 const { createServer } = require('node:http');
 const { timingSafeEqual } = require('node:crypto');
+const { excerpts } = require('../electron/main/project-excerpts.cjs');
 const { Pool } = require('pg');
 const { initialize, perform } = require('./storage.cjs');
 const { requests } = require('../electron/main/ipc-schemas.js');
@@ -51,6 +52,39 @@ async function createBackend(pool, token, source, scopedTokens = {}) {
         parts.push(part);
       }
       const { method, args } = JSON.parse(Buffer.concat(parts).toString('utf8'));
+      if (method === 'projectExcerpts') {
+        const [project, terms, options] = args;
+        requests['get-explorer'].parse([project]);
+        if (
+          args.length !== 3 ||
+          !Array.isArray(terms) ||
+          terms.length > 12 ||
+          !terms.every(
+            (word) =>
+              typeof word === 'string' && word.length <= 15000 && /^[\p{L}\p{N}]+$/u.test(word),
+          ) ||
+          typeof options?.local !== 'boolean' ||
+          (options.completion?.noteId != null && typeof options.completion.noteId !== 'string')
+        )
+          throw Error('Invalid search');
+        const controller = new AbortController();
+        res.on('close', () => controller.abort());
+        const result = await transaction(pool, async (db) => {
+          const run = (name, args) => perform(db, name, args, grant[1]);
+          const library = {
+            listNotes: async (id) => (await run('getExplorer', [id])).notes,
+            searchNoteBodies: (query) => run('searchNoteBodies', [query]),
+            readNote: (id, note) => run('changedNote', [id, note, 0]),
+          };
+          return excerpts(library, project, terms, {
+            local: options.local,
+            completion: options.completion,
+            signal: controller.signal,
+          });
+        });
+        res.setHeader('Content-Type', 'application/json');
+        return res.end(JSON.stringify({ result }));
+      }
       if (!methods.includes(method)) throw Error('Unknown method');
       const channel = method.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
       let params;

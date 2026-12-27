@@ -1,0 +1,41 @@
+// Shared by SQLite and the PostgreSQL endpoint. Only the search terms and
+// selection bounds need to travel to the note service.
+async function excerpts(library, projectId, terms, { completion, local, signal }) {
+  signal?.throwIfAborted();
+  const notes = await library.listNotes(projectId);
+  if (!notes.length && !completion) throw new Error('Save a note in this project first.');
+  const scores = new Map(notes.map(({ id }) => [id, 0]));
+  for (const term of terms) {
+    signal?.throwIfAborted();
+    for (const { noteId } of await library.searchNoteBodies({ projectId, query: term })) {
+      scores.set(noteId, (scores.get(noteId) ?? 0) + 1);
+    }
+    for (const { id, title } of notes) {
+      if (title.toLowerCase().includes(term)) scores.set(id, scores.get(id) + 3);
+    }
+  }
+  notes.sort((a, b) => scores.get(b.id) - scores.get(a.id));
+  const excerpts = [];
+  let remaining = completion ? 1600 : local ? 4000 : 48000;
+  const candidates = completion
+    ? notes.filter(({ id }) => id !== completion.noteId && scores.get(id) > 0).slice(0, 3)
+    : notes.slice(0, local ? 5 : 32);
+  for (const { id, title } of candidates) {
+    signal?.throwIfAborted();
+    if (remaining <= 0) break;
+    const { markdown } = await library.readNote(projectId, id);
+    const size = Math.min(completion ? 800 : local ? 1200 : 12000, remaining);
+    const lower = markdown.toLowerCase();
+    const hit = terms.toSorted((a, b) => b.length - a.length).find((term) => lower.includes(term));
+    const start = hit
+      ? Math.max(0, Math.min(lower.indexOf(hit) - Math.floor(size / 3), markdown.length - size))
+      : 0;
+    const text = markdown.slice(start, start + size);
+    excerpts.push({ title: title.slice(0, local ? 80 : 256), text });
+    remaining -= text.length;
+  }
+  signal?.throwIfAborted();
+  return excerpts;
+}
+
+module.exports = { excerpts };

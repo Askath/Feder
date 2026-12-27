@@ -1,3 +1,4 @@
+const { cloudProfile } = require('./cloud-profile.cjs');
 const methods = [
   'getProjects',
   'createProject',
@@ -20,14 +21,30 @@ const methods = [
   'addImage',
   'readImage',
 ];
-function httpLibrary(url, token) {
+function httpLibrary(url, token, directory = undefined) {
   const endpoint = new URL('/library', url);
+  const profile = cloudProfile(endpoint.origin, directory);
   if (
     !token ||
     (endpoint.protocol !== 'https:' &&
       !(endpoint.protocol === 'http:' && endpoint.hostname === '127.0.0.1'))
   )
     throw Error('Use HTTPS or loopback with a token');
+  async function send(method, args, signal) {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      redirect: 'error',
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(30000)])
+        : AbortSignal.timeout(30000),
+      body: JSON.stringify({ method, args }),
+    });
+    if (response.status === 409) throw Error('REVISION_CONFLICT: Note revision conflict');
+    if (!response.ok) throw Error('Request rejected');
+    const { result } = await response.json();
+    return result;
+  }
   /** @typedef {Omit<Required<import('../../shared/desktop-api').NoteLibrary>,'placeImage'> & {
     importNote:(note:{projectId:string,title:string,markdown:string})=>ReturnType<import('../../shared/desktop-api').NoteLibrary['saveNote']>
     addImage:(project:string,note:string,bytes:Uint8Array,mime:string)=>Promise<string>
@@ -39,19 +56,10 @@ function httpLibrary(url, token) {
           method,
           async (...args) => {
             if (method === 'addImage') args[2] = Buffer.from(args[2]).toString('base64');
-            const response = await fetch(endpoint, {
-              method: 'POST',
-              headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-              redirect: 'error',
-              signal: AbortSignal.timeout(30000),
-              body: JSON.stringify({ method, args }),
-            });
-            if (response.status === 409) throw Error('REVISION_CONFLICT: Note revision conflict');
-            if (!response.ok) throw Error('Request rejected');
-            const { result } = await response.json();
+            const result = await send(method, args);
             if (method === 'readImage' && result)
               result.bytes = Buffer.from(result.bytes, 'base64');
-            return result;
+            return profile.apply(method, args, result);
           },
         ]),
       )
@@ -59,6 +67,14 @@ function httpLibrary(url, token) {
   );
   return {
     ...library,
+    async projectExcerpts(projectId, terms, options, signal) {
+      if (profile.current() !== projectId) throw Error('Project changed.');
+      const notes = await send('projectExcerpts', [projectId, terms, options], signal);
+      signal?.throwIfAborted();
+      if (profile.current() !== projectId) throw Error('Project changed.');
+      if (!notes.length && !options.completion) throw Error('Save a note in this project first.');
+      return notes;
+    },
     readNote: (project, id) => library.changedNote(project, id, 0),
     listNotes: async (project) => (await library.getExplorer(project)).notes,
     importNote: (projectId, title, markdown) => library.importNote({ projectId, title, markdown }),
