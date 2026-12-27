@@ -21,6 +21,14 @@ node backend/server.cjs
 
 The server listens on 127.0.0.1 port 3131 by default. Override with `PORT`. For remote clients use an HTTPS reverse proxy with request limits and authorization header redaction. Requests are limited to 30 MiB including base64 image data. Use PostgreSQL backup and recovery tools for remote libraries.
 
+## Upgrade an existing server
+
+Back up PostgreSQL and stop older server processes first. Start the new server without `FEDER_MIGRATE_FROM`. It upgrades the schema transactionally, rebuilding the search index in bounded chunks and adding creation receipts. Allow time and disk space for reindexing. A conflict between sibling names after trimming, Unicode normalization and case folding rolls back the upgrade. Rename the conflicting folders using the prior server before retrying. Older servers cannot use the upgraded schema.
+
+Upgrade the server before connecting the new desktop. Project and note selection now belong to each desktop profile. Each project tracks its own changes. Search requires every prefix within the same note, including matches spread across chunks. Project AI uses one cancellable context request to retrieve bounded excerpts.
+
+If a reply is lost during creation, retry with the same profile, server, token and unchanged input. The desktop reuses the pending operation ID. PostgreSQL commits the receipt with the created record. Only the fingerprint and resource ID are retained with the operation ID. A successful response clears the pending ID so a later intentional copy produces a new record. A different payload starts a different operation. Confirm what was saved before modifying a failed request.
+
 ## Connect a desktop
 
 In Settings → Library select Cloud, enter the HTTPS origin and a client token, and save. For a server running on the same machine, use `http://127.0.0.1:3131`. Feder appends `/library`. Switching checks access to the project list and reloads the desktop. Each profile remembers the choice. Token reuse is restricted to the same origin. On systems without a secure keyring a newly entered token lasts only until exit.

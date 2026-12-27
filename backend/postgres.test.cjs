@@ -263,3 +263,54 @@ test('all prefixes must occur within one note even if matching chunks exist else
   );
   await assert.rejects(remote.restricted.searchNoteBodies({ projectId: other.id, query: 'quar' }));
 });
+
+test('retries after lost replies keep one note and one set of copied images', async (t) => {
+  const pool = await database(t);
+  const token = randomUUID();
+  const server = await createBackend(pool, token);
+  t.after(() => server.close());
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const root = mkdtempSync(join(tmpdir(), 'feder-pending-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const connect = () => httpLibrary('http://127.0.0.1:' + server.address().port, token, root);
+  const request = global.fetch;
+  let drop = true;
+  t.mock.method(global, 'fetch', async (...args) => {
+    const reply = await request(...args);
+    if (drop) {
+      drop = false;
+      await reply.text();
+      throw Error('Reply lost');
+    }
+    return reply;
+  });
+  const create = { projectId: 'default', title: 'One', markdown: 'meeting' };
+  await assert.rejects(connect().saveNote(create), /Reply lost/);
+  const saved = await connect().saveNote(create);
+  assert.equal((await connect().getExplorer('default')).notes.length, 1);
+  const image = require('pngjs').PNG.sync.write({
+    width: 1,
+    height: 1,
+    data: Buffer.from([1, 2, 3, 255]),
+  });
+  const imageId = await connect().addImage('default', saved.id, image, 'image/png');
+  const copy = () =>
+    connect().copyNote('default', saved.id, 'Copy', '![pixel](attachment/' + imageId + ')');
+  drop = true;
+  await assert.rejects(copy(), /Reply lost/);
+  await copy();
+  assert.equal((await pool.query('SELECT id FROM images')).rowCount, 2);
+  assert.equal((await pool.query('SELECT id FROM notes')).rowCount, 2);
+  await copy();
+  assert.equal((await pool.query('SELECT id FROM notes')).rowCount, 3);
+  const a = connect(),
+    b = httpLibrary('http://127.0.0.1:' + server.address().port, token);
+  await a.openProject('default');
+  const other = await b.createProject('Other');
+  assert.equal((await a.getProjects()).lastProjectId, 'default');
+  assert.equal((await b.getProjects()).lastProjectId, other.id);
+  const { messagesFor } = require('../electron/main/ai');
+  const messages = await messagesFor(a, { mode: 'ask', prompt: 'Meeting', projectId: 'default' });
+  assert.match(messages.at(-1).content, /meeting/);
+});

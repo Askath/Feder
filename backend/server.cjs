@@ -1,10 +1,11 @@
+const { createOnce } = require('./receipts.cjs');
 const { createServer } = require('node:http');
 const { timingSafeEqual } = require('node:crypto');
 const { excerpts } = require('../electron/main/project-excerpts.cjs');
 const { Pool } = require('pg');
 const { initialize, perform } = require('./storage.cjs');
 const { requests } = require('../electron/main/ipc-schemas.js');
-const { methods } = require('../electron/main/http-library.cjs');
+const { methods, creates } = require('../electron/main/http-library.cjs');
 const { validateImage } = require('../electron/storage/image-validation.cjs');
 async function transaction(pool, operation) {
   const db = await pool.connect();
@@ -51,7 +52,7 @@ async function createBackend(pool, token, source, scopedTokens = {}) {
         if (size > 30 * 1024 * 1024) return res.writeHead(413).end();
         parts.push(part);
       }
-      const { method, args } = JSON.parse(Buffer.concat(parts).toString('utf8'));
+      const { method, args, operationId } = JSON.parse(Buffer.concat(parts).toString('utf8'));
       if (method === 'projectExcerpts') {
         const [project, terms, options] = args;
         requests['get-explorer'].parse([project]);
@@ -99,7 +100,18 @@ async function createBackend(pool, token, source, scopedTokens = {}) {
       } else if (method === 'changedNote' && args[2] === 0) {
         params = [...requests['open-note'].parse(args.slice(0, 2)), 0];
       } else params = requests[channel].parse(args);
-      const result = await transaction(pool, (db) => perform(db, method, params, grant[1]));
+      if (
+        operationId !== undefined &&
+        (!creates(method, params) ||
+          typeof operationId !== 'string' ||
+          !/^[a-f0-9-]{36}$/.test(operationId))
+      )
+        throw Error('Invalid operation');
+      const result = await transaction(pool, (db) =>
+        operationId
+          ? createOnce(db, operationId, method, params, grant)
+          : perform(db, method, params, grant[1]),
+      );
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ result }));
     } catch (error) {

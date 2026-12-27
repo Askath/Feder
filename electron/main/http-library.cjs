@@ -1,3 +1,10 @@
+const { pendingWrites } = require('./pending-writes.cjs');
+function creates(method, args) {
+  return (
+    ['importNote', 'copyNote', 'createProject', 'createFolder', 'addImage'].includes(method) ||
+    (method === 'saveNote' && !args[0].noteId)
+  );
+}
 const { cloudProfile } = require('./cloud-profile.cjs');
 const methods = [
   'getProjects',
@@ -30,7 +37,8 @@ function httpLibrary(url, token, directory = undefined) {
       !(endpoint.protocol === 'http:' && endpoint.hostname === '127.0.0.1'))
   )
     throw Error('Use HTTPS or loopback with a token');
-  async function send(method, args, signal) {
+  const pending = pendingWrites(directory, endpoint.origin, token);
+  async function send(method, args, signal, operationId) {
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
@@ -38,10 +46,11 @@ function httpLibrary(url, token, directory = undefined) {
       signal: signal
         ? AbortSignal.any([signal, AbortSignal.timeout(30000)])
         : AbortSignal.timeout(30000),
-      body: JSON.stringify({ method, args }),
+      body: JSON.stringify({ method, args, operationId }),
     });
     if (response.status === 409) throw Error('REVISION_CONFLICT: Note revision conflict');
-    if (!response.ok) throw Error('Request rejected');
+    if (!response.ok)
+      throw Object.assign(Error('Request rejected'), { definitive: response.status === 400 });
     const { result } = await response.json();
     return result;
   }
@@ -56,7 +65,9 @@ function httpLibrary(url, token, directory = undefined) {
           method,
           async (...args) => {
             if (method === 'addImage') args[2] = Buffer.from(args[2]).toString('base64');
-            const result = await send(method, args);
+            const result = creates(method, args)
+              ? await pending(method, args, (id) => send(method, args, undefined, id))
+              : await send(method, args);
             if (method === 'readImage' && result)
               result.bytes = Buffer.from(result.bytes, 'base64');
             return profile.apply(method, args, result);
@@ -80,4 +91,4 @@ function httpLibrary(url, token, directory = undefined) {
     importNote: (projectId, title, markdown) => library.importNote({ projectId, title, markdown }),
   };
 }
-module.exports = { httpLibrary, methods };
+module.exports = { httpLibrary, methods, creates };

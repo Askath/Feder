@@ -23,8 +23,13 @@ async function upgrade(db) {
   );
   await db.query('CREATE TABLE IF NOT EXISTS feder_schema(version integer PRIMARY KEY)');
   const { version } = (await db.query('SELECT max(version) AS version FROM feder_schema')).rows[0];
-  if (version === 2) return;
-  if (version !== null) throw Error('Unsupported PostgreSQL schema');
+  if (version === 3) return;
+  if (version === null) await upgradeSearch(db);
+  else if (version !== 2) throw Error('Unsupported PostgreSQL schema');
+  await db.query(readFileSync(join(__dirname, '003-receipts.sql'), 'utf8'));
+}
+
+async function upgradeSearch(db) {
   await db.query(readFileSync(join(__dirname, '001-library.sql'), 'utf8'));
   await db.query('ALTER TABLE folders ADD COLUMN name_key text COLLATE "C"');
   await backfill(db, 'SELECT project,id,name FROM folders', (client, folder) =>
