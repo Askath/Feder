@@ -1,0 +1,112 @@
+/* Raven sets its tokens on html[data-theme]. Keep the mode separate from the
+   palette so existing mode-aware user styles and tag colors continue to work. */
+:root[data-palette='raven'] {
+  --canvas: var(--raven-bg);
+  --sidebar: var(--raven-sidebar);
+  --surface: var(--raven-surface);
+  --ink: var(--raven-text);
+  --muted: var(--raven-text-muted);
+  --accent: var(--raven-primary);
+  --on-accent: var(--raven-on-primary);
+  --link: var(--raven-link);
+  --line: var(--raven-border);
+  --panel: var(--raven-elevated);
+  --body-text: var(--raven-text-secondary);
+  --danger: var(--raven-danger);
+  --syntax-keyword: var(--raven-primary);
+  --syntax-string: var(--raven-success);
+  --syntax-number: var(--raven-warning);
+  --editor-heading: var(--raven-primary);
+  --editor-code: var(--raven-link);
+  --wash: var(--raven-selected);
+  --hover: var(--raven-hover);
+  --font-sans: 'DM Sans Variable', system-ui, sans-serif;
+}
+[data-palette='raven'] body {
+  font-family: var(--font-sans);
+}
+[data-palette='raven'] app-root dialog h2 {
+  font-size: 1.5rem;
+}
+[data-palette='raven'] app-root dialog h2,
+.theme-card[data-theme^='raven-'] .text-2xl {
+  font-family: 'Cormorant Garamond Variable', Georgia, serif;
+  font-weight: 650;
+}
+[data-palette='raven'] app-root dialog::backdrop {
+  background: var(--raven-scrim);
+}
+/* Both previews are visible at once, independently of the active root mode. */
+.theme-card[data-theme='raven-dark'] {
+  color-scheme: dark;
+  --canvas: #17181a;
+  --ink: #ede5d8;
+  --line: #36373c;
+  --accent: #bba9d3;
+}
+.theme-card[data-theme='raven-light'] {
+  color-scheme: light;
+  --canvas: #f5f0e8;
+  --ink: #232326;
+  --line: #dad1c5;
+  --accent: #67517f;
+}
+.theme-card input[type='radio'] {
+  accent-color: var(--accent);
+}
+/* Use the same Angular controls in Notebooks, with its original colors. */
+:root[data-palette='notebooks'] {
+  --raven-primary: var(--accent);
+  --raven-on-primary: var(--on-accent);
+  --raven-primary-hover: color-mix(in srgb, var(--accent) 90%, var(--ink));
+  --raven-primary-active: var(--accent);
+  --raven-input-bg: var(--canvas);
+  --raven-text: var(--ink);
+  --raven-hover: var(--hover);
+  --raven-focus: var(--accent);
+}
+
+/* The studio materials need a backdrop behind the panes, even when the
+   document is empty. Keep the color along the edges of the workspace. */
+:root[data-palette='raven'] {
+  --glass-radius: 24px;
+  --glass-blur: blur(24px) saturate(135%);
+  --glass-fill: color-mix(in srgb, var(--surface) 88%, transparent);
+  --glass-field: color-mix(in srgb, var(--raven-inset) 78%, transparent);
+  --glass-edge: color-mix(in srgb, var(--ink) 15%, transparent);
+  --glass-shadow: 0 12px 36px #00000012;
+  --glass-backdrop: color-mix(in srgb, var(--raven-scrim) 62%, transparent);
+  --glass-ambient: color-mix(in srgb, var(--accent) 9%, transparent);
+  --glass-nav: color-mix(in srgb, var(--surface) 54%, transparent);
+  --glass-track: color-mix(in srgb, var(--canvas) 66%, transparent);
+  --glass-haze:
+    radial-gradient(ellipse at 9% 2%, #c4b1df 0%, transparent 42%),
+    radial-gradient(ellipse at 94% 8%, #bccfdc, transparent 40%),
+    radial-gradient(ellipse at 30% 105%, #e6c6ad, transparent 52%);
+  --muted: var(--raven-text-secondary);
+  --pane-gap: clamp(5px, 0.7vw, 12px);
+}
+:root[data-palette='raven'][data-theme='dark'] {
+  --glass-fill: color-mix(in srgb, var(--surface) 85%, transparent);
+  --glass-field: color-mix(in srgb, var(--canvas) 65%, transparent);
+  --glass-edge: color-mix(in srgb, var(--ink) 13%, transparent);
+  --glass-shadow: 0 16px 42px #00000024;
+  --glass-ambient: color-mix(in srgb, var(--accent) 7%, transparent);
+  --glass-haze:
+    radial-gradient(ellipse at 6% 1%, #594968, transparent 42%),
+    radial-gradient(ellipse at 91% 0%, #364e60, transparent 42%),
+    radial-gradient(ellipse at 32% 105%, #4e4039, transparent 48%);
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :root[data-palette='raven'][data-theme] {
+    --glass-blur: none;
+    --glass-fill: var(--surface);
+    --glass-nav: var(--sidebar);
+    --glass-track: var(--canvas);
+    --glass-field: var(--raven-inset);
+    --glass-haze: none;
+    --glass-ambient: transparent;
+    --glass-shadow: none;
+    --glass-backdrop: var(--raven-scrim);
+  }
+}

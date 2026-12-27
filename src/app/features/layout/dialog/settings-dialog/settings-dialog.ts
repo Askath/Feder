@@ -1,3 +1,4 @@
+import { RvButton, RvSelect, RvTextField, RvCheckbox } from '@askath/raven';
 import { AISettings } from '../../../ai/ai-settings';
 import { cssExample, compileStyles, fetchGitHubCSS, UserStyles } from '../../user-styles';
 import { ELECTRON_API } from '../../../../electron-api';
@@ -13,7 +14,7 @@ import {
 
 @Component({
   selector: 'app-settings-dialog',
-  imports: [Dialog],
+  imports: [RvButton, RvSelect, RvTextField, RvCheckbox, Dialog],
   templateUrl: './settings-dialog.html',
 })
 export class SettingsDialog {

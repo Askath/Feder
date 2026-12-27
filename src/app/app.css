@@ -13,11 +13,11 @@
 }
 
 .toast-error {
-  --notice-color: #ff4545;
+  --notice-color: var(--raven-danger);
 }
 
 .toast-warning {
-  --notice-color: #ffcc18;
+  --notice-color: var(--raven-warning);
 }
 
 .toast {
