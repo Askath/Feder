@@ -1,3 +1,5 @@
-@if (html(); as content) {
+@if (failed()) {
+  <p role="alert" class="p-4">{{ t('Could not render the Markdown preview.') }}</p>
+} @else if (html(); as content) {
   <article class="preview p-4" [style.zoom]="zoom.value() / 100" [innerHTML]="content"></article>
 }

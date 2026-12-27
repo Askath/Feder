@@ -1,7 +1,8 @@
-const { createOnce } = require('./receipts.cjs');
+const { CreationChanged } = require('../electron/main/creation-changed.cjs');
+const { createOnce, ReceiptDenied } = require('./receipts.cjs');
 const { createServer } = require('node:http');
 const { timingSafeEqual } = require('node:crypto');
-const { excerpts } = require('../electron/main/project-excerpts.cjs');
+const { projectContext } = require('./project-context.cjs');
 const { Pool } = require('pg');
 const { initialize, perform } = require('./storage.cjs');
 const { requests } = require('../electron/main/ipc-schemas.js');
@@ -9,16 +10,26 @@ const { methods, creates } = require('../electron/main/http-library.cjs');
 const { validateImage } = require('../electron/storage/image-validation.cjs');
 async function transaction(pool, operation) {
   const db = await pool.connect();
+  let discard = false;
   try {
     await db.query('BEGIN');
     const result = await operation(db);
+    discard = true;
     await db.query('COMMIT');
+    discard = false;
     return result;
   } catch (error) {
-    await db.query('ROLLBACK');
+    // A failed COMMIT acknowledgement does not tell us whether it committed.
+    // Discard the connection and let the next attempt consult the receipt.
+    if (discard) throw new Error('Commit uncertain', { cause: error });
+    try {
+      await db.query('ROLLBACK');
+    } catch {
+      discard = true;
+    }
     throw error;
   } finally {
-    db.release();
+    db.release(discard);
   }
 }
 
@@ -44,6 +55,7 @@ async function createBackend(pool, token, source, scopedTokens = {}) {
       return expected.length === credential.length && timingSafeEqual(expected, credential);
     });
     if (!grant || req.method !== 'POST' || req.url !== '/library') return res.writeHead(403).end();
+    let executing = false;
     try {
       let size = 0;
       const parts = [];
@@ -68,21 +80,12 @@ async function createBackend(pool, token, source, scopedTokens = {}) {
           (options.completion?.noteId != null && typeof options.completion.noteId !== 'string')
         )
           throw Error('Invalid search');
+        if (grant[1] && !grant[1].includes(project)) throw Error('Unavailable');
         const controller = new AbortController();
-        res.on('close', () => controller.abort());
-        const result = await transaction(pool, async (db) => {
-          const run = (name, args) => perform(db, name, args, grant[1]);
-          const library = {
-            listNotes: async (id) => (await run('getExplorer', [id])).notes,
-            searchNoteBodies: (query) => run('searchNoteBodies', [query]),
-            readNote: (id, note) => run('changedNote', [id, note, 0]),
-          };
-          return excerpts(library, project, terms, {
-            local: options.local,
-            completion: options.completion,
-            signal: controller.signal,
-          });
-        });
+        res.once('close', () => controller.abort());
+        const result = await transaction(pool, (db) =>
+          projectContext(pool, db, project, terms, options, controller.signal),
+        );
         res.setHeader('Content-Type', 'application/json');
         return res.end(JSON.stringify({ result }));
       }
@@ -107,6 +110,7 @@ async function createBackend(pool, token, source, scopedTokens = {}) {
           !/^[a-f0-9-]{36}$/.test(operationId))
       )
         throw Error('Invalid operation');
+      executing = true;
       const result = await transaction(pool, (db) =>
         operationId
           ? createOnce(db, operationId, method, params, grant)
@@ -115,7 +119,19 @@ async function createBackend(pool, token, source, scopedTokens = {}) {
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ result }));
     } catch (error) {
-      res.writeHead(error.message === 'Conflict' ? 409 : 400).end();
+      if (error instanceof ReceiptDenied) return res.writeHead(403).end();
+      if (error instanceof CreationChanged)
+        return res
+          .writeHead(409, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ createdId: error.createdId }));
+      if (error.message === 'Conflict') return res.writeHead(409).end();
+      const rejected =
+        !executing ||
+        error.code?.startsWith('23') ||
+        ['Unavailable', 'Missing title', 'Missing name', 'Invalid operation'].includes(
+          error.message,
+        );
+      res.writeHead(rejected ? 400 : 503).end();
     }
   });
 }

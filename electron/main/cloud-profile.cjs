@@ -8,6 +8,7 @@ function cloudProfile(origin, directory) {
   const name = createHash('sha256').update(origin).digest('hex');
   const file = directory && join(directory, 'navigation-' + name + '.json');
   let active;
+  let navigation = 0;
   let notes = new Map();
   if (file) {
     try {
@@ -42,15 +43,26 @@ function cloudProfile(origin, directory) {
     }
   }
   return {
-    apply(method, args, result) {
+    start(method) {
+      // Only explicit navigation supersedes an in-flight selection. In particular
+      // an autosave may still be completing after a different note was opened.
+      if (['openProject', 'createProject', 'openNote', 'importNote'].includes(method)) navigation++;
+      return navigation;
+    },
+    apply(method, args, result, generation) {
+      if (generation !== navigation) return result;
       if (method === 'getProjects') {
         if (!result.projects.some((p) => p.id === active)) active = result.lastProjectId;
         return { ...result, lastProjectId: active, lastNoteId: notes.get(active) ?? null };
       }
       if (method === 'openProject') remember(args[0]);
       if (method === 'createProject') remember(result.id);
-      if (['openNote', 'saveNote', 'copyNote', 'importNote'].includes(method))
-        remember(result.projectId, result.id);
+      if (method === 'openNote' || method === 'importNote') remember(result.projectId, result.id);
+      if (
+        (method === 'copyNote' || (method === 'saveNote' && !args[0].noteId)) &&
+        result.projectId === active
+      )
+        remember(active, result.id);
       return result;
     },
     current: () => active,

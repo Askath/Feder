@@ -47,6 +47,7 @@ test('requires separate consent to restore when a live attachment is missing', a
   await restore.click();
   await expect(restore).toBeEnabled();
   await expectNoAccessibilityViolations(window);
+  await window.screenshot({ path: test.info().outputPath('recovery.png') });
   const hasImage = () =>
     window.evaluate(
       async ({ id, noteId }) =>

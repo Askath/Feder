@@ -43,6 +43,22 @@ function languageInstruction(language, mode) {
   return 'Answer in the language of the current question. ';
 }
 
+// Apple project search must not disclose the query, completion context or even
+// which notes matched. Rank only the summaries already visible in the explorer.
+function summaryLibrary(notes) {
+  const summaries = new Map(notes.map(({ id, excerpt }) => [id, excerpt ?? '']));
+  return {
+    listNotes: () => notes,
+    searchNoteBodies: ({ query }) => {
+      const hits = [];
+      for (const [noteId, text] of summaries)
+        if (text.toLowerCase().includes(query)) hits.push({ noteId });
+      return hits;
+    },
+    readNote: (_, id) => ({ markdown: summaries.get(id) }),
+  };
+}
+
 async function projectNotes(
   library,
   projectId,
@@ -53,11 +69,14 @@ async function projectNotes(
   const words = question.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const terms = [...new Set(completion ? words.reverse() : words)].slice(0, completion ? 5 : 12);
   if (library.projectExcerpts) {
-    const options = { local, completion: completion ? { noteId: completion.noteId } : undefined };
-    return library.projectExcerpts(projectId, terms, options, signal);
-  }
-  if (projectId !== (await library.getProjects()).lastProjectId)
+    if (!local) {
+      const options = { local, completion: completion ? { noteId: completion.noteId } : undefined };
+      return library.projectExcerpts(projectId, terms, options, signal);
+    }
+    library = summaryLibrary(await library.projectSummaries(projectId, signal));
+  } else if (projectId !== (await library.getProjects()).lastProjectId) {
     throw new Error('Project changed.');
+  }
   return require('./project-excerpts.cjs').excerpts(library, projectId, terms, {
     completion,
     local,
@@ -139,11 +158,15 @@ async function suggest(library, request, settings, local, remote, preview, signa
     !prefix.trim()
   )
     return '';
+  const localModel = settings.engine === 'apple';
   const notes =
     settings.scope === 'project'
-      ? await projectNotes(library, projectId, prefix.slice(-180), { completion: request, signal })
+      ? await projectNotes(library, projectId, prefix.slice(-180), {
+          completion: request,
+          local: localModel,
+          signal,
+        })
       : [];
-  const localModel = settings.engine === 'apple';
   const messages = [
     {
       role: 'system',

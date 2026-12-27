@@ -51,15 +51,8 @@ async function indexBody(db, { id, title, markdown }, { replace = false } = {}) 
     );
 }
 
-// Score full notes, never individual chunks. For a single prefix, ts_rank_cd
-// gives each matching position weight 0.1. Recover the frequency, aggregate
-// across chunks, then apply FTS5's BM25 constants within the requested project.
-async function searchBodies(db, project, query) {
-  const prefixes = [...new Set(terms(query))];
-  if (!prefixes.length) return [];
-  const result = await db.query(
-    `
-   WITH prefixes AS (
+// The AI selector counts distinct matching terms. Body search scores all occurrences.
+const prefixHits = `WITH prefixes AS (
      SELECT term, CASE WHEN octet_length(term)<=2046 THEN (term || ':*')::tsquery END AS q
      FROM unnest($2::text[]) term
    ), hits AS (
@@ -70,7 +63,16 @@ async function searchBodies(db, project, query) {
      SELECT n.id,p.term,1
      FROM prefixes p JOIN long_words w ON starts_with(w.word,p.term)
      JOIN notes n ON n.id=w.note WHERE n.project=$1
-   ), frequencies AS (
+   )`;
+
+// Score full notes, never individual chunks. For a single prefix, ts_rank_cd
+// gives each matching position weight 0.1. Recover the frequency, aggregate
+// across chunks, then apply FTS5's BM25 constants within the requested project.
+async function searchBodies(db, project, query) {
+  const prefixes = [...new Set(terms(query))];
+  if (!prefixes.length) return [];
+  const result = await db.query(
+    `${prefixHits}, frequencies AS (
      SELECT id,term,sum(occurrences) AS freq, count(*) OVER(PARTITION BY term) AS documents
      FROM hits GROUP BY id,term
    ), corpus AS (
@@ -89,4 +91,4 @@ async function searchBodies(db, project, query) {
   );
   return result.rows;
 }
-module.exports = { indexBody, searchBodies };
+module.exports = { indexBody, searchBodies, prefixHits, terms };

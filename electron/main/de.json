@@ -150,6 +150,7 @@
   "Load URL": "URL laden",
   "Saved · enter to replace": "Gespeichert · Eingeben zum Ersetzen",
   "Enter your API key": "API-Schlüssel eingeben",
+  "With Cloud, Apple Intelligence searches note titles and short previews on this Mac.": "Bei Cloud-Bibliotheken durchsucht Apple Intelligence Notiztitel und kurze Vorschauen auf diesem Mac.",
   "Processed on this Mac only.": "Nur auf diesem Mac verarbeitet.",
   "Sent to the provider as you type.": "Beim Tippen an den Anbieter gesendet.",
   "Includes nearby draft text and matching saved notes.": "Enthält umgebenden Entwurfstext und passende gespeicherte Notizen.",
@@ -392,5 +393,7 @@
   "Could not load library settings.": "Bibliothekseinstellungen konnten nicht geladen werden.",
   "Connecting…": "Verbinde…",
   "Could not connect. Check the Feder server URL and access token.": "Verbindung fehlgeschlagen. Prüfe Server-URL und Zugriffstoken.",
-  "Could not open the local library.": "Lokale Bibliothek konnte nicht geöffnet werden."
+  "Could not open the local library.": "Lokale Bibliothek konnte nicht geöffnet werden.",
+  "Could not render the Markdown preview.": "Die Markdown-Vorschau konnte nicht angezeigt werden.",
+  "Library unavailable. You can still open this file temporarily.": "Bibliothek nicht verfügbar. Du kannst diese Datei trotzdem vorübergehend öffnen."
 }
