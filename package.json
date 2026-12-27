@@ -59,7 +59,7 @@
     "codemirror": "^6.0.2",
     "highlight.js": "^11.13.0",
     "jpeg-js": "^0.4.4",
-    "mermaid": "12.4.1",
+    "mermaid": "13.0.0",
     "micromark": "^4.0.3",
     "pngjs": "^7.0.0",
     "rehype-sanitize": "^6.0.0",
