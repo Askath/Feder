@@ -273,7 +273,11 @@ test('project context batches searches and reads while honoring grants and budge
     await remote.saveNote({ projectId, title: 'Unrelated ' + i, markdown: 'tiny' });
   const long = '漢'.repeat(800);
   const first = await remote.saveNote({ projectId, title: 'Cobalt', markdown: 'ribbon' });
-  await remote.saveNote({ projectId, title: 'Second', markdown: 'café '.repeat(300) + long });
+  await remote.saveNote({
+    projectId,
+    title: 'Second',
+    markdown: 'café '.repeat(300) + long + ' end'.repeat(220),
+  });
   await remote.restricted.openProject(projectId);
   const terms = ['cafe', 'cobalt', 'rib', long, ...Array.from({ length: 8 }, (_, i) => 'x' + i)];
   const queries = [];
@@ -299,7 +303,7 @@ test('project context batches searches and reads while honoring grants and budge
   assert.equal(complete.length, 1);
   assert.equal(complete[0].title, 'Second');
   assert.equal(complete[0].text.length, 800);
-  assert.ok(complete[0].text.includes('漢'));
+  assert.equal(complete[0].text, long);
   // Bypass the desktop's active-project check and exercise the server grant directly.
   const forbidden = await fetch(remote.url + '/library', {
     method: 'POST',

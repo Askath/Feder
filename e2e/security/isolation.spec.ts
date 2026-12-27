@@ -40,7 +40,7 @@ test('isolates the editor and blocks inline scripts, remote connections and navi
     if (process.platform === 'linux') {
       // Electron only reports ProcessMetric.sandboxed on macOS and Windows.
       // Compare with the browser to exclude inherited container restrictions.
-      const status = (pid: number) => readFile('/proc/' + pid + '/status', 'utf8');
+      const status = (pid: number) => readFile('/proc/' + String(pid) + '/status', 'utf8');
       const [renderer, browser] = await Promise.all([status(state.pid), status(state.mainPid)]);
       expect(renderer).toMatch(/^NoNewPrivs:\s+1$/m);
       expect(renderer).toMatch(/^Seccomp:\s+2$/m);

@@ -12,9 +12,9 @@ function clipExcerpt(markdown, terms, size) {
   if (markdown.length <= size) return markdown;
   const lower = markdown.toLowerCase();
   const hit = terms.toSorted((a, b) => b.length - a.length).find((term) => lower.includes(term));
-  const start = hit
-    ? Math.max(0, Math.min(lower.indexOf(hit) - Math.floor(size / 3), markdown.length - size))
-    : 0;
+  if (!hit) return markdown.slice(0, size);
+  const leading = Math.min(Math.floor(size / 3), Math.max(0, size - hit.length));
+  const start = Math.max(0, Math.min(lower.indexOf(hit) - leading, markdown.length - size));
   return markdown.slice(start, start + size);
 }
 
