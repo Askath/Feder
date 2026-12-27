@@ -4,7 +4,6 @@
     overflow: hidden;
     border: 1px solid var(--glass-edge);
     border-radius: var(--glass-radius);
-    background-color: var(--glass-fill);
   }
 
   & app-editor :is(.source, .reading) {
@@ -16,7 +15,32 @@
     outline-offset: -2px;
   }
 
-  /* Keep the native CodeMirror text layer and its anchored popups unfiltered. */
+  /* Apply the blur to floating controls only. Filtering the editor changes
+     the containing block for CodeMirror's positioned tooltips. */
+  & app-editor .cm-editor .cm-tooltip:is(.selection-tools, .slash-menu) {
+    background: var(--rv-glass-bg);
+    backdrop-filter: var(--rv-glass-filter);
+    border: 1px solid var(--glass-edge);
+    border-radius: 16px;
+    box-shadow: var(--rv-glass-shadow);
+    color: var(--ink);
+  }
+
+  & app-editor .cm-editor .cm-tooltip.slash-menu > ul,
+  & app-editor .cm-editor .cm-insert-hint::before,
+  & app-editor .cm-editor .cm-slash-placeholder {
+    font-family: var(--font-sans);
+  }
+
+  & app-editor .cm-editor .cm-tooltip.slash-menu > ul > li[aria-selected='true'] {
+    background: var(--raven-selected);
+    color: var(--raven-on-primary-subtle);
+  }
+
+  & app-editor .cm-editor .selection-tools button {
+    border-radius: 100px;
+  }
+
   & app-editor .source :is(.cm-editor, .cm-gutters) {
     background-color: transparent;
   }

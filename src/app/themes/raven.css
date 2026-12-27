@@ -5,7 +5,7 @@
   --sidebar: var(--raven-sidebar);
   --surface: var(--raven-surface);
   --ink: var(--raven-text);
-  --muted: var(--raven-text-muted);
+  --muted: var(--raven-text-secondary);
   --accent: var(--raven-primary);
   --on-accent: var(--raven-on-primary);
   --link: var(--raven-link);
@@ -20,6 +20,10 @@
   --editor-code: var(--raven-link);
   --wash: var(--raven-selected);
   --hover: var(--raven-hover);
+  --glass-radius: 24px;
+  --glass-field: var(--raven-inset);
+  --glass-edge: color-mix(in srgb, var(--ink) 15%, transparent);
+  --pane-gap: clamp(5px, 0.7vw, 12px);
   --font-sans: 'DM Sans Variable', system-ui, sans-serif;
 }
 [data-palette='raven'] body {
@@ -64,49 +68,4 @@
   --raven-text: var(--ink);
   --raven-hover: var(--hover);
   --raven-focus: var(--accent);
-}
-
-/* The studio materials need a backdrop behind the panes, even when the
-   document is empty. Keep the color along the edges of the workspace. */
-:root[data-palette='raven'] {
-  --glass-radius: 24px;
-  --glass-blur: blur(24px) saturate(135%);
-  --glass-fill: color-mix(in srgb, var(--surface) 88%, transparent);
-  --glass-field: color-mix(in srgb, var(--raven-inset) 78%, transparent);
-  --glass-edge: color-mix(in srgb, var(--ink) 15%, transparent);
-  --glass-shadow: 0 12px 36px #00000012;
-  --glass-backdrop: color-mix(in srgb, var(--raven-scrim) 62%, transparent);
-  --glass-ambient: color-mix(in srgb, var(--accent) 9%, transparent);
-  --glass-nav: color-mix(in srgb, var(--surface) 54%, transparent);
-  --glass-track: color-mix(in srgb, var(--canvas) 66%, transparent);
-  --glass-haze:
-    radial-gradient(ellipse at 9% 2%, #c4b1df 0%, transparent 42%),
-    radial-gradient(ellipse at 94% 8%, #bccfdc, transparent 40%),
-    radial-gradient(ellipse at 30% 105%, #e6c6ad, transparent 52%);
-  --muted: var(--raven-text-secondary);
-  --pane-gap: clamp(5px, 0.7vw, 12px);
-}
-:root[data-palette='raven'][data-theme='dark'] {
-  --glass-fill: color-mix(in srgb, var(--surface) 85%, transparent);
-  --glass-field: color-mix(in srgb, var(--canvas) 65%, transparent);
-  --glass-edge: color-mix(in srgb, var(--ink) 13%, transparent);
-  --glass-shadow: 0 16px 42px #00000024;
-  --glass-ambient: color-mix(in srgb, var(--accent) 7%, transparent);
-  --glass-haze:
-    radial-gradient(ellipse at 6% 1%, #594968, transparent 42%),
-    radial-gradient(ellipse at 91% 0%, #364e60, transparent 42%),
-    radial-gradient(ellipse at 32% 105%, #4e4039, transparent 48%);
-}
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  :root[data-palette='raven'][data-theme] {
-    --glass-blur: none;
-    --glass-fill: var(--surface);
-    --glass-nav: var(--sidebar);
-    --glass-track: var(--canvas);
-    --glass-field: var(--raven-inset);
-    --glass-haze: none;
-    --glass-ambient: transparent;
-    --glass-shadow: none;
-    --glass-backdrop: var(--raven-scrim);
-  }
 }

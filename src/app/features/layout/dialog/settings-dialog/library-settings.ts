@@ -1,10 +1,15 @@
 import { Component, computed, inject, input, output, signal } from '@angular/core';
+import { RvButton, RvTextField } from '@askath/raven';
 import { ELECTRON_API } from '../../../../electron-api';
 import { translate } from '../../../../language';
 import type { LibraryChoice, LibraryConnectionInfo } from '../../../../notes.types';
 import { NoteSession } from '../../../notes/note-session';
 
-@Component({ selector: 'app-library-settings', templateUrl: './library-settings.html' })
+@Component({
+  selector: 'app-library-settings',
+  imports: [RvButton, RvTextField],
+  templateUrl: './library-settings.html',
+})
 export class LibrarySettings {
   readonly disabled = input(false);
   readonly changed = output<LibraryChoice | undefined>();

@@ -68,11 +68,12 @@
         <label class="mb-4 flex flex-wrap items-center justify-between gap-2"
           >{{ t('Interface language') }}
           <select
+            rv-select
             #displayLanguage
             [value]="uiLanguage()"
             (change)="chooseLanguage(displayLanguage.value)"
             [disabled]="saving()"
-            class="rounded border border-line p-2"
+            class="w-auto"
           >
             <option value="system">{{ t('System') }}</option>
             <option value="de">Deutsch</option>
@@ -413,6 +414,7 @@
         <h3 id="settings-page-title" class="font-semibold">{{ t('Keyboard shortcuts') }}</h3>
         <label class="my-3 flex items-center gap-2">
           <input
+            rv-checkbox
             #vimMode
             type="checkbox"
             [checked]="vim()"

@@ -18,10 +18,13 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/images/feder-dark.png">
-  <img src=".github/images/feder-light.png" alt="Feder showing a salt marsh field note with Markdown on the left and a rendered schedule and packing list on the right.">
+  <img src=".github/images/feder-light.png" alt="Feder showing a Markdown note and its live preview side by side.">
 </picture>
 
 ## Raven themes
+
+Raven groups folders and notes in a frosted sidebar. The toolbar floats above the writing area,
+while the editor and preview share a solid background.
 
 Open **Settings → Theme**, choose **Raven Light** or **Raven Dark**, then select **Save**.
 Use the toolbar’s sun or moon to switch modes without leaving Raven. Your selection applies
@@ -29,8 +32,10 @@ across projects. [Compare the four built-in themes](docs/site/settings.md#change
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/screenshots/raven-dark.png">
-  <img src=".github/screenshots/raven-light.png" alt="Feder in Raven with a field journal, Markdown source and live preview side by side.">
+  <img src=".github/screenshots/raven-light.png" alt="Feder in Raven with the library and note list open beside the editor and preview.">
 </picture>
+
+[View Raven Light](.github/screenshots/raven-light.png) · [View Raven Dark](.github/screenshots/raven-dark.png)
 
 ## Make Feder your own
 

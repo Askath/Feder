@@ -2,6 +2,7 @@ import { expect, test } from '../fixtures';
 import { expectNoAccessibilityViolations } from '../utils/accessibility';
 
 test('user heading styles override the theme and survive reload', async ({
+  app,
   window,
   editorPage,
 }) => {
@@ -17,6 +18,10 @@ test('user heading styles override the theme and survive reload', async ({
   await expect(heading).toHaveCSS('color', 'rgb(255, 0, 0)');
   await window.getByRole('button', { name: 'Dark mode' }).click();
   await expect(heading).toHaveCSS('color', 'rgb(255, 0, 0)');
+  // Confirm discarding the isolated draft before testing persisted CSS.
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBoxSync = () => 1;
+  });
   await window.reload();
   await editorPage.editor.fill('# Alpine');
   await expect(heading).toHaveCSS('letter-spacing', '6px');

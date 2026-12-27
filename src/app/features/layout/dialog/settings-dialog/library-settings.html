@@ -25,6 +25,7 @@
       <label
         >{{ t('Server URL') }}
         <input
+          rv-text-field
           #address
           type="url"
           required
@@ -32,7 +33,7 @@
           placeholder="https://feder.example.com"
           autocomplete="off"
           spellcheck="false"
-          class="mt-1 w-full rounded border border-line p-2"
+          class="mt-1"
           [value]="url()"
           (input)="update(true, address.value, '')"
         />
@@ -40,13 +41,14 @@
       <label
         >{{ t('Access token') }}
         <input
+          rv-text-field
           #secret
           type="password"
           maxlength="8192"
           autocomplete="off"
           [required]="!reusable()"
           [placeholder]="reusable() ? t('Leave blank to reuse the current token') : ''"
-          class="mt-1 w-full rounded border border-line p-2"
+          class="mt-1"
           [value]="token()"
           (input)="update(true, url(), secret.value)"
         />
@@ -80,22 +82,25 @@
     <fieldset class="mt-4 grid gap-3" [disabled]="disabled() || session.dirty()">
       <legend class="sr-only">{{ t('Library actions') }}</legend>
       <button
+        rv-button
         type="button"
-        class="rounded border border-line p-2"
+        class="rv-outline whitespace-normal"
         (click)="maintain.emit('export')"
       >
         {{ t('Export library…') }}
       </button>
       <button
+        rv-button
         type="button"
-        class="rounded border border-line p-2"
+        class="rv-outline whitespace-normal"
         (click)="maintain.emit('restore')"
       >
         {{ t('Restore library…') }}
       </button>
       <button
+        rv-button
         type="button"
-        class="rounded border border-line p-2"
+        class="rv-outline whitespace-normal"
         (click)="maintain.emit('remove')"
       >
         {{ t('Remove default notes and templates…') }}

@@ -96,11 +96,13 @@ test('switches application themes and retains the draft', async ({
       raven ? 'raven' : 'notebooks',
     );
     if (raven) {
+      await expect(window.locator('app-root')).toHaveClass(/\brv-workspace\b/);
       await expect(window.locator('html')).toHaveCSS(
         '--canvas',
         id === 'dark' ? /^#17181a$/i : /^#f5f0e8$/i,
       );
     } else {
+      await expect(window.locator('app-root')).not.toHaveClass(/\brv-workspace\b/);
       await expect(window.locator('#sidebar')).toHaveCSS('backdrop-filter', 'none');
     }
     await expect(editorPage.editor).toContainText('Reading');
@@ -116,7 +118,7 @@ test('Raven glass follows the toolbar mode and reduced transparency preference',
 }, info) => {
   test.slow();
   await app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows()[0].setSize(1360, 860);
+    BrowserWindow.getAllWindows()[0].setSize(1440, 950);
   });
   const cdp = await window.context().newCDPSession(window);
   const setTransparency = (value: 'reduce' | 'no-preference') =>
@@ -124,7 +126,32 @@ test('Raven glass follows the toolbar mode and reduced transparency preference',
       features: [{ name: 'prefers-reduced-transparency', value }],
     });
 
-  await editorPage.editor.fill('# Field notes\n\nKeep this draft when switching modes.');
+  const title = window.getByRole('textbox', { name: 'Note title' });
+  await title.fill('Ravens at first light');
+  await title.press('Enter');
+  await editorPage.editor.fill(
+    [
+      '---',
+      'tags: [Birds, Coast]',
+      '---',
+      '',
+      '## Above the cove',
+      '',
+      'Two ravens lifted from the cliff just as the sun reached the water. For a minute they flew into the morning haze.',
+      '',
+      '## In the field',
+      '',
+      '- A low call from the ridge',
+      '- Wedge-shaped tails in silhouette',
+      '- A flash of violet on the wings',
+      '',
+      '> The wind did most of the work.',
+      '',
+      '## Next visit',
+      '',
+      'Bring the long lens before the tide turns.',
+    ].join('\n'),
+  );
   const picker = await openSettings(window);
   await picker.dialog.getByRole('button', { name: 'Theme', exact: true }).click();
   await picker.dialog.getByRole('radio', { name: /Raven Light/ }).check();
@@ -144,19 +171,24 @@ test('Raven glass follows the toolbar mode and reduced transparency preference',
     if (mode === 'Dark') await toggle.click();
     await expect(root).toHaveAttribute('data-palette', 'raven');
     await expect(root).toHaveAttribute('data-theme', mode.toLowerCase());
-    await expect(editorPage.editor).toContainText('Keep this draft');
+    await expect(editorPage.editor).toContainText('Two ravens lifted');
+    await expect(title).toHaveValue('Ravens at first light');
+    const solid = mode === 'Light' ? 'rgb(255, 252, 248)' : 'rgb(33, 34, 37)';
     for (const panel of panels) {
       await expect(panel).toBeVisible();
-      await expect(panel).toHaveCSS('backdrop-filter', /blur\([1-9]/);
+      const blur = panel === panels[2] ? /blur\(24px\)/ : /blur\(12px\)/;
+      await expect(panel).toHaveCSS('backdrop-filter', blur);
     }
     const preview = window.getByRole('region', { name: 'Markdown preview' });
-    await expect(preview.getByRole('heading', { name: 'Field notes' })).toHaveCSS(
+    await expect(preview.getByRole('heading', { name: 'Above the cove' })).toHaveCSS(
       'font-family',
       /Cormorant Garamond/,
     );
     await expect(editorPage.editor).toHaveCSS('filter', 'none');
     const divider = window.getByRole('separator', { name: 'Resize preview' });
     const sheet = window.locator('app-editor');
+    await expect(sheet).toHaveCSS('background-color', solid);
+    await expect(sheet).toHaveCSS('backdrop-filter', 'none');
     await expect(sheet).toHaveCSS('border-top-left-radius', /[1-9]\d*px/);
     await expect(sheet.locator('.source')).toHaveCSS('border-top-right-radius', '0px');
     await expect(preview).toHaveCSS('border-top-left-radius', '0px');
@@ -174,9 +206,14 @@ test('Raven glass follows the toolbar mode and reduced transparency preference',
     await expect(folders).toHaveCSS('border-top-right-radius', '0px');
     await expect(notes).toHaveCSS('border-top-left-radius', '0px');
     const resize = window.getByRole('separator', { name: 'Resize folders' });
-    const originalWidth = (await folders.boundingBox())!.width;
+    const folderWidth = async () => {
+      const bounds = await folders.boundingBox();
+      if (!bounds) throw new Error('Folders must be visible while resizing');
+      return bounds.width;
+    };
+    const originalWidth = await folderWidth();
     await resize.press('ArrowLeft');
-    await expect.poll(async () => (await folders.boundingBox())!.width).toBeLessThan(originalWidth);
+    await expect.poll(folderWidth).toBeLessThan(originalWidth);
     await expect.poll(seam).toBeLessThan(1);
     await resize.press('ArrowRight');
     await explorer.click();
@@ -197,7 +234,12 @@ test('Raven glass follows the toolbar mode and reduced transparency preference',
     await window.screenshot({ path: info.outputPath('raven-' + mode + '.png') });
 
     const { dialog, settings } = await openSettings(window);
-    await expect(dialog).toHaveCSS('backdrop-filter', /blur\([1-9]/);
+    await expect(dialog).toHaveCSS('backdrop-filter', /blur\(24px\)/);
+    await expect(dialog.getByLabel('Interface language')).toHaveClass(/\brv-input\b/);
+    await expect(dialog.getByRole('group', { name: 'Settings pages' })).toHaveCSS(
+      'backdrop-filter',
+      'none',
+    );
     await expectNoAccessibilityViolations(window);
     await dialog.getByRole('button', { name: 'Theme', exact: true }).click();
     await expect(dialog.getByRole('radio', { name: new RegExp('Raven ' + mode) })).toBeChecked();
@@ -207,6 +249,7 @@ test('Raven glass follows the toolbar mode and reduced transparency preference',
     await setTransparency('reduce');
     for (const panel of [...panels, dialog]) {
       await expect(panel).toHaveCSS('backdrop-filter', 'none');
+      await expect(panel).toHaveCSS('background-color', solid);
     }
     await window.keyboard.press('Escape');
     await expect(settings).toBeFocused();
@@ -269,4 +312,30 @@ test('imports a GitHub theme into the draft and saves an offline copy', async ({
   await window.reload();
   await expect(window.locator('.sidebar')).toHaveCSS('letter-spacing', '2px');
   expect(requests).toBe(2);
+});
+
+test('Raven library controls follow the current accent and leave storage unchanged on cancel', async ({
+  window,
+  editorPage,
+}) => {
+  const { dialog } = await openSettings(window);
+  const tab = (name: string) => dialog.getByRole('button', { name, exact: true }).click();
+  await tab('Theme');
+  await dialog.getByRole('radio', { name: /Raven Light/ }).check();
+  await tab('Save');
+  await expect(dialog).toBeHidden();
+  for (const accent of ['rgb(103, 81, 127)', 'rgb(187, 169, 211)']) {
+    await editorPage.settings.click();
+    await tab('Library');
+    const local = dialog.getByRole('radio', { name: /Local/ });
+    await expect(local).toBeChecked();
+    await expect(local).toHaveCSS('accent-color', accent);
+    await dialog.getByRole('radio', { name: /Cloud/ }).check();
+    await expect(dialog.getByLabel('Server URL')).toHaveClass(/\brv-input\b/);
+    await expect(dialog.getByLabel('Access token')).toHaveClass(/\brv-input\b/);
+    await expectNoAccessibilityViolations(window);
+    await tab('Cancel');
+    await expect(dialog).toBeHidden();
+    await window.getByRole('button', { name: 'Dark mode', exact: true }).click();
+  }
 });
