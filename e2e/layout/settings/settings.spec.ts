@@ -76,6 +76,8 @@ test('switches application themes and retains the draft', async ({
 }, testInfo) => {
   await editorPage.editor.fill('# Reading\n\nSome **Markdown** and `code`.');
   for (const [label, id] of [
+    ['Raven Light', 'light'],
+    ['Raven Dark', 'dark'],
     ['Notebooks Light', 'light'],
     ['Notebooks Dark', 'dark'],
   ]) {
@@ -84,9 +86,15 @@ test('switches application themes and retains the draft', async ({
     await dialog.getByRole('radio', { name: new RegExp(label) }).check();
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(window.locator('html')).toHaveAttribute('data-theme', id);
+    if (label.startsWith('Raven')) {
+      await expect(window.locator('body')).toHaveCSS(
+        'background-color',
+        id === 'dark' ? 'rgb(23, 24, 26)' : 'rgb(245, 240, 232)',
+      );
+    }
     await expect(editorPage.editor).toContainText('Reading');
     await expectNoAccessibilityViolations(window);
-    await window.screenshot({ path: testInfo.outputPath(id + '.png') });
+    await window.screenshot({ path: testInfo.outputPath(label + '.png') });
   }
 });
 

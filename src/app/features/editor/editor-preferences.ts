@@ -1,6 +1,6 @@
 import { computed, inject, Service, signal } from '@angular/core';
 import { ELECTRON_API } from '../../electron-api';
-import { resolveTheme } from '../../themes/themes';
+import { resolveTheme, themes } from '../../themes/themes';
 import type { EditorPreferences } from '../../notes.types';
 
 export function fontName(id: EditorPreferences['fontFamily']): string {
@@ -41,8 +41,12 @@ export class EditorSettings {
 
   async toggleTheme(): Promise<void> {
     await this.ready;
-    if (!this.saving())
-      await this.save({ ...this.current(), theme: this.dark() ? 'light' : 'dark' });
+    if (this.saving()) return;
+    const current = resolveTheme(this.current().theme);
+    const next = themes.find(
+      (theme) => theme.palette === current.palette && theme.dark !== current.dark,
+    );
+    if (next) await this.save({ ...this.current(), theme: next.id });
   }
 
   async save(preferences: EditorPreferences): Promise<void> {

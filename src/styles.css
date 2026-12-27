@@ -1,10 +1,14 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/dm-sans';
+@import '@fontsource-variable/cormorant-garamond';
+@import '@askath/raven/theme.css';
 @import '@fontsource/open-sans/latin-400.css';
 @import '@fontsource/open-sans/latin-700.css';
 
 @import './app/themes/monokai-pro.css';
 @import './app/themes/paper-light.css';
 @import './notebooks.css';
+@import './app/themes/raven.css';
 
 @theme inline {
   --color-canvas: var(--canvas);
@@ -24,9 +28,9 @@ body {
   color: var(--ink);
 }
 dialog,
-input,
-select,
-textarea {
+input:not(.rv-input, .rv-checkbox),
+select:not(.rv-input),
+textarea:not(.rv-input) {
   background-color: var(--surface);
   color: var(--ink);
 }

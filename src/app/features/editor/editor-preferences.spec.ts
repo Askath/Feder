@@ -23,3 +23,16 @@ it('supports local theme changes without Electron', async () => {
   await settings.toggleTheme();
   expect(settings.dark()).toBe(false);
 });
+
+it('keeps Raven active when toggling modes and preserves editor preferences', async () => {
+  const settings = TestBed.inject(EditorSettings);
+  const preferences = { fontFamily: 'menlo', fontSize: 17, theme: 'raven-dark' } as const;
+  await settings.ready;
+  await settings.save(preferences);
+  await settings.toggleTheme();
+  expect(settings.current()).toEqual({ ...preferences, theme: 'raven-light' });
+  expect(settings.dark()).toBe(false);
+  await settings.toggleTheme();
+  expect(settings.current()).toEqual(preferences);
+  expect(settings.dark()).toBe(true);
+});

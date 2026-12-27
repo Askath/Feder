@@ -107,7 +107,9 @@ export class App implements AfterViewInit {
   protected readonly settings = inject(EditorSettings);
   private readonly appearanceEffect = effect(() => {
     const theme = resolveTheme(this.settings.current().theme);
-    document.documentElement.dataset['theme'] = theme.id;
+    const root = document.documentElement;
+    root.dataset['theme'] = theme.dark ? 'dark' : 'light';
+    root.dataset['palette'] = theme.palette;
   });
   private readonly native = inject(NativeRequests);
   private readonly lifetime = inject(DestroyRef);

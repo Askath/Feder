@@ -1,0 +1,9 @@
+<app-dialog labelledBy="unsaved-title" (canceled)="canceled.emit()">
+  <h2 id="unsaved-title" class="text-lg font-semibold">Unsaved changes</h2>
+  <p class="mt-2">Save changes before leaving this note?</p>
+  <div class="mt-4 flex gap-3">
+    <button rv-button type="button" (click)="choose('save')">Save</button>
+    <button rv-button type="button" (click)="choose('discard')" class="rv-outline">Discard</button>
+    <button rv-button type="button" (click)="choose('cancel')" class="rv-outline">Cancel</button>
+  </div>
+</app-dialog>
