@@ -18,6 +18,10 @@ test('interface language persists independently of the note', async ({ dataDir }
     await expectNoAccessibilityViolations(page);
     await page.locator('.cm-content').first().press('ControlOrMeta+z');
   } finally {
+    // This test leaves a dirty draft in an isolated profile.
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBoxSync = () => 1;
+    });
     await app.close();
   }
   const restart = await launchElectron(dataDir);
@@ -29,4 +33,28 @@ test('interface language persists independently of the note', async ({ dataDir }
   } finally {
     await restart.close();
   }
+});
+
+test('Keep editing protects an unsaved new note when the window closes', async ({
+  app,
+  editorPage,
+}) => {
+  await editorPage.editor.fill('Never saved');
+  const message = await app.evaluate(
+    ({ BrowserWindow, dialog }) =>
+      new Promise<string>((resolve) => {
+        dialog.showMessageBoxSync = (...args: unknown[]) => {
+          const options = args.length === 2 ? args[1] : args[0];
+          resolve(
+            options && typeof options === 'object' && 'message' in options
+              ? String(options.message)
+              : '',
+          );
+          return 0;
+        };
+        BrowserWindow.getAllWindows()[0].close();
+      }),
+  );
+  expect(message).toBe('Discard unsaved edits?');
+  await expect(editorPage.editor).toHaveText('Never saved');
 });
