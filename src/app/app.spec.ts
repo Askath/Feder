@@ -267,7 +267,7 @@ it('protects unsaved new notes on close', () => {
 it.each(['projects', 'explorer'])(
   'opens a CLI file before startup %s load and keeps it when the last note arrives',
   async (blocked) => {
-    const gate = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<undefined>();
     const old = {
       id: 'old',
       title: 'Last note',
@@ -318,12 +318,14 @@ it.each(['projects', 'explorer'])(
       dialog.open = false;
     };
     try {
-      await vi.waitFor(() => expect(dialog.open).toBe(true));
+      await vi.waitFor(() => {
+        expect(dialog.open).toBe(true);
+      });
       dialog.querySelector<HTMLButtonElement>('button[type=button]')?.click();
-      await vi.waitFor(() =>
-        expect(host.querySelector('.cm-content')?.textContent).toContain('Local body'),
-      );
-      gate.resolve();
+      await vi.waitFor(() => {
+        expect(host.querySelector('.cm-content')?.textContent).toContain('Local body');
+      });
+      gate.resolve(undefined);
       await vi.waitFor(() => {
         fixture.detectChanges();
         expect(host.querySelector('#project-explorer')?.textContent).toContain('Last note');
@@ -332,7 +334,7 @@ it.each(['projects', 'explorer'])(
       expect(host.querySelector('.cm-content')?.textContent).toContain('Local body');
     } finally {
       fixture.destroy();
-      gate.resolve();
+      gate.resolve(undefined);
     }
   },
 );
