@@ -1,4 +1,5 @@
 import { NoteSession } from '../../../notes/note-session';
+import { translate, applyLanguage, interfaceLanguage } from '../../../../language';
 import { AISettings } from '../../../ai/ai-settings';
 import { cssExample, compileStyles, fetchGitHubCSS, UserStyles } from '../../user-styles';
 import { ELECTRON_API } from '../../../../electron-api';
@@ -18,6 +19,11 @@ import {
   templateUrl: './settings-dialog.html',
 })
 export class SettingsDialog {
+  protected readonly t = translate;
+  protected readonly uiLanguage = signal(interfaceLanguage());
+  protected chooseLanguage(value: string) {
+    if (value === 'system' || value === 'de' || value === 'en') this.uiLanguage.set(value);
+  }
   readonly saved = output<EditorPreferences>();
   readonly dismissed = output();
 
@@ -193,6 +199,7 @@ export class SettingsDialog {
   show(preferences: EditorPreferences): void {
     this.draft.set(this.styles.text());
     this.enabled.set(this.styles.enabled());
+    this.uiLanguage.set(interfaceLanguage());
     this.page.set('font');
     this.loadedAI = false;
     this.key.set('');
@@ -293,6 +300,7 @@ export class SettingsDialog {
         }
       }
       await this.settings.save(preferences);
+      await applyLanguage(this.uiLanguage());
       if (this.draft() !== this.styles.text() || this.enabled() !== this.styles.enabled())
         this.styles.save(this.draft(), this.enabled());
       this.dialog().close();

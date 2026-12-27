@@ -61,6 +61,7 @@ const api = {
   maintainLibrary: (action) => invoke('maintain-library', action),
   exportUserCSS: (css) => invoke('export-user-css', css),
   onDisableUserStyles: (callback) => subscribe('disable-user-css', () => callback()),
+  setLanguage: (language) => invoke('set-language', language),
   getEditorPreferences: () => invoke('get-editor-preferences'),
   saveEditorPreferences: (preferences) => invoke('save-editor-preferences', preferences),
   getProjects: () => invoke('get-projects'),

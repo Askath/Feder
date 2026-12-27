@@ -140,6 +140,7 @@ export interface DesktopAPI extends NoteLibrary {
   maintainLibrary?: (action: 'export' | 'restore' | 'remove') => Promise<boolean>;
   exportUserCSS?: (css: string) => Promise<void>;
   onDisableUserStyles?: (callback: () => void) => () => void;
+  setLanguage?: (language: 'en' | 'de') => Promise<void>;
   getEditorPreferences: () => Promise<EditorPreferences>;
   saveEditorPreferences: (preferences: EditorPreferences) => Promise<void>;
   takeProjectMenu: () => Promise<ProjectCommand | null>;

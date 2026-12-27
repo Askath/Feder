@@ -10,6 +10,7 @@ interface Calls {
   'ai-run': API['runAI'];
   'maintain-library': API['maintainLibrary'];
   'export-user-css': API['exportUserCSS'];
+  'set-language': API['setLanguage'];
   'get-editor-preferences': API['getEditorPreferences'];
   'save-editor-preferences': API['saveEditorPreferences'];
   'get-projects': API['getProjects'];

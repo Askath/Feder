@@ -1,3 +1,4 @@
+import { translate } from '../../../../language';
 import { Component, ElementRef, output, signal, viewChild } from '@angular/core';
 import type { Project } from '../../../../notes.types';
 import { Dialog } from '../dialog';
@@ -8,6 +9,7 @@ import { Dialog } from '../dialog';
   templateUrl: './import-dialog.html',
 })
 export class ImportDialog {
+  protected readonly t = translate;
   private readonly dialog = viewChild.required(Dialog);
   private readonly projectSelect = viewChild.required<ElementRef<HTMLSelectElement>>('project');
   protected readonly filename = signal('');

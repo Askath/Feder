@@ -1,3 +1,4 @@
+import { translate } from '../../../../language';
 import {
   CdkVirtualScrollViewport,
   CdkFixedSizeVirtualScroll,
@@ -31,6 +32,7 @@ import { rankNotes } from '../../../notes/note-search';
   templateUrl: './open-note-dialog.html',
 })
 export class OpenNoteDialog {
+  protected readonly t = translate;
   readonly commandSelected = output<string>();
   readonly hasNote = input(false);
   readonly templateSelected = output<string>();
@@ -139,11 +141,13 @@ export class OpenNoteDialog {
     }
     if (!this.commanding()) return rankNotes(this.notes(), this.hits(), this.query());
     const words = this.query().trimStart().slice(1).trim().toLowerCase().split(/\s+/);
-    return this.commands.filter(
-      (c) =>
-        (this.hasNote() || !['move', 'favorite', 'pin'].includes(c.id)) &&
-        words.every((w) => c.title.toLowerCase().includes(w)),
-    );
+    return this.commands
+      .map((c) => ({ ...c, title: translate(c.title) }))
+      .filter(
+        (c) =>
+          (this.hasNote() || !['move', 'favorite', 'pin'].includes(c.id)) &&
+          words.every((w) => c.title.toLowerCase().includes(w)),
+      );
   });
 
   get open(): boolean {

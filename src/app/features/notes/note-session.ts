@@ -1,3 +1,4 @@
+import { translate } from '../../language';
 import { computed, inject, Service, signal } from '@angular/core';
 import { NOTE_LIBRARY } from '../../electron-api';
 import type { NoteSummary, ProjectAction } from '../../notes.types';
@@ -41,7 +42,9 @@ export class NoteSession {
   readonly id = computed(() => this.active()?.id);
   readonly tags = computed(() => this.active()?.tags ?? []);
   readonly title = computed(
-    () => this.active()?.title ?? (this.temporary() || this.draftTitle().trim() || 'Untitled'),
+    () =>
+      this.active()?.title ??
+      (this.temporary() || this.draftTitle().trim() || translate('Untitled')),
   );
 
   edit(): void {

@@ -1,3 +1,4 @@
+import { locale, translate } from '../../language';
 import { NoteSession } from '../notes/note-session';
 import { NOTE_LIBRARY } from '../../electron-api';
 import { PreviewZoom } from './preview-zoom';
@@ -10,13 +11,14 @@ import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
   host: {
     class: 'block min-h-0 min-w-0 flex-1 overflow-auto',
     role: 'region',
-    'aria-label': 'Markdown preview',
+    '[attr.aria-label]': "t('Markdown preview')",
     '(wheel)': 'onWheel($event)',
   },
   templateUrl: './preview.html',
   styleUrl: './preview.css',
 })
 export class Preview {
+  protected readonly t = translate;
   private readonly sanitizer = inject(DomSanitizer);
   readonly zoom = inject(PreviewZoom);
 
@@ -46,6 +48,7 @@ export class Preview {
       });
     });
     effect((onCleanup) => {
+      locale(); // Rebuild generated labels even when the source has not changed.
       const md = this.markdown();
       const theme = this.theme();
       let cancelled = false;

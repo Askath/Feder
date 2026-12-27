@@ -1,4 +1,5 @@
 // @ts-check
+const { translate: t } = require('./language');
 const { registerHandlers, notify } = require('./ipc-router');
 const { createAI } = require('./ai');
 const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
@@ -73,10 +74,11 @@ function registerNoteHandlers() {
         if (action === 'remove') {
           const { response } = await dialog.showMessageBox(window, {
             type: 'warning',
-            message: 'Remove default notes and templates?',
-            detail:
+            message: t('Remove default notes and templates?'),
+            detail: t(
               'Only unchanged starter notes and templates in the project root will be removed. Feder will reload.',
-            buttons: ['Cancel', 'Remove'],
+            ),
+            buttons: [t('Cancel'), t('Remove')],
             defaultId: 0,
             cancelId: 0,
           });
@@ -86,24 +88,25 @@ function registerNoteHandlers() {
         }
         const exporting = action === 'export';
         const { canceled, filePaths } = await dialog.showOpenDialog(window, {
-          title: exporting ? 'Choose backup destination' : 'Select a Feder backup folder',
+          title: exporting ? t('Choose backup destination') : t('Select a Feder backup folder'),
           properties: ['openDirectory', 'createDirectory'],
         });
         if (canceled || !filePaths[0]) return false;
         if (exporting) {
           const folder = await library.exportLibrary(filePaths[0]);
           await dialog.showMessageBox(window, {
-            message: 'Library exported',
+            message: t('Library exported'),
             detail: path.basename(folder),
           });
           return false;
         }
         const { response } = await dialog.showMessageBox(window, {
           type: 'warning',
-          message: 'Replace all projects from this backup?',
-          detail:
+          message: t('Replace all projects from this backup?'),
+          detail: t(
             'Only restore trusted Feder backups. A safety copy of your current library will be saved in the database folder. Feder will reload.',
-          buttons: ['Cancel', 'Restore'],
+          ),
+          buttons: [t('Cancel'), t('Restore')],
           defaultId: 0,
           cancelId: 0,
         });
@@ -116,7 +119,7 @@ function registerNoteHandlers() {
       },
       'export-user-css': async ({ window: parent }, css) => {
         const { canceled, filePath } = await dialog.showSaveDialog(parent, {
-          title: 'Save custom CSS',
+          title: t('Save custom CSS'),
           defaultPath: 'user.css',
           filters: [{ name: 'CSS stylesheet', extensions: ['css'] }],
         });
@@ -135,7 +138,7 @@ function registerNoteHandlers() {
         const menu = Menu.buildFromTemplate([
           {
             id: 'context-move-note',
-            label: 'Move Note…',
+            label: t('Move Note…'),
             click: () => {
               if (!window.isDestroyed()) notify(window.webContents, 'move-note-requested', noteId);
             },
@@ -146,6 +149,7 @@ function registerNoteHandlers() {
 
       'create-project': (_, name) => getLibrary().createProject(name),
       'open-project': (_, projectId) => getLibrary().openProject(projectId),
+      'set-language': (_, language) => require('./language').setLanguage(language),
       'get-editor-preferences': () => getLibrary().getEditorPreferences(),
       'save-editor-preferences': (_, preferences) =>
         getLibrary().saveEditorPreferences(preferences),
@@ -171,7 +175,7 @@ function registerNoteHandlers() {
         const library = getLibrary();
         library.readNote(projectId, noteId);
         const { canceled, filePaths } = await dialog.showOpenDialog(window, {
-          title: 'Place Image',
+          title: t('Place Image'),
           properties: ['openFile'],
           filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }],
         });
@@ -193,7 +197,7 @@ function registerNoteHandlers() {
         if (Buffer.byteLength(markdown) > 5 * 1024 * 1024)
           throw new Error('Markdown file too large');
         const result = await dialog.showSaveDialog(window, {
-          title: 'Save Markdown to disk',
+          title: t('Save Markdown to disk'),
           defaultPath: 'Untitled.md',
           filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }],
         });

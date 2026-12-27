@@ -67,7 +67,9 @@ test('isolates the editor and blocks inline scripts, remote connections and navi
   const prevented = await app.evaluate(({ BrowserWindow }) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents;
     return new Promise<boolean>((resolve) => {
-      contents.once('will-navigate', (event) => resolve(event.defaultPrevented));
+      contents.once('will-navigate', (event) => {
+        resolve(event.defaultPrevented);
+      });
       void contents.executeJavaScript("location.assign('file:///forbidden.html')");
     });
   });

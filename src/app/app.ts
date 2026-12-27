@@ -1,3 +1,4 @@
+import { translate } from './language';
 import { AISettings } from './features/ai/ai-settings';
 import { AiDialog } from './features/ai/ai-dialog';
 import { PaneHandle } from './features/layout/pane-handle';
@@ -20,7 +21,7 @@ import { Sidebar } from './features/layout/sidebar/sidebar';
 import { Footer } from './features/layout/footer/footer';
 import { Toolbar } from './features/layout/toolbar/toolbar';
 import type { ViewMode } from './features/layout/view-switcher/view-switcher';
-import { DatePipe } from '@angular/common';
+import { locale } from './language';
 import { Dialog } from './features/layout/dialog/dialog';
 import { ConflictDialog } from './features/layout/dialog/conflict-dialog/conflict-dialog';
 import { SaveDialog } from './features/layout/dialog/save-dialog/save-dialog';
@@ -56,7 +57,7 @@ import {
     Toolbar,
     Editor,
     Dialog,
-    DatePipe,
+
     ConflictDialog,
     SaveDialog,
     UnsavedDialog,
@@ -71,6 +72,10 @@ import {
   templateUrl: './app.html',
 })
 export class App implements AfterViewInit {
+  protected readonly t = translate;
+  protected readonly historyDate = computed(
+    () => new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'medium' }),
+  );
   protected readonly editor = viewChild(Editor);
   protected readonly conflict = signal<object | null>(null);
   private readonly saveDialog = viewChild.required(SaveDialog);
@@ -161,12 +166,14 @@ export class App implements AfterViewInit {
   );
   protected readonly scopeTitle = computed(() => {
     const tag = this.activeTag();
-    if (this.section() === 'templates') return 'Templates';
+    if (this.section() === 'templates') return translate('Templates');
     if (tag) return '#' + tag;
     const key = this.section();
-    if (key === 'recent') return 'Recent';
-    if (key === 'favorites') return 'Favorites';
-    return this.library.explorer().folders.find((f) => f.id === key)?.name ?? 'All notes';
+    if (key === 'recent') return translate('Recent');
+    if (key === 'favorites') return translate('Favorites');
+    return (
+      this.library.explorer().folders.find((f) => f.id === key)?.name ?? translate('All notes')
+    );
   });
   private loadIds(key: string): Set<string> {
     try {

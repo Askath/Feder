@@ -1,3 +1,4 @@
+import { translate } from '../../../language';
 import { PreviewZoom } from '../../preview/preview-zoom';
 import { Component, inject, input, model, output } from '@angular/core';
 import { ViewSwitcher, type ViewMode } from '../view-switcher/view-switcher';
@@ -8,6 +9,7 @@ import { ViewSwitcher, type ViewMode } from '../view-switcher/view-switcher';
   templateUrl: './toolbar.html',
 })
 export class Toolbar {
+  protected readonly t = translate;
   protected readonly zoom = inject(PreviewZoom);
   readonly sidebar = model(false);
   readonly explorer = model(false);
