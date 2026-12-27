@@ -8,6 +8,7 @@
 
 # Node
 /node_modules
+/backend/node_modules
 npm-debug.log
 yarn-error.log
 
@@ -57,3 +58,6 @@ Thumbs.db
 /site/
 /spec-site/
 /guide-site/
+
+# Pinned standalone MCP integration fixture
+/.mcp-tests/

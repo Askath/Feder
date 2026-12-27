@@ -5,7 +5,7 @@
   [class.mac]="isMac()"
   class="sidebar"
 >
-  <button class="project-name" title="Open project" (click)="projects.emit()">
+  <button class="project-name" [title]="t('Open project')" (click)="projects.emit()">
     <span class="nb-logo"
       ><svg class="nb"><use href="#nb-layers" /></svg></span
     ><span class="truncate" [title]="projectName()">{{ projectName() || 'Feder' }}</span
@@ -13,8 +13,8 @@
   </button>
   <div class="nb-scroll sidebar-content" [hidden]="!expanded()">
     <button (click)="searchRequested.emit()">
-      <svg class="nb"><use href="#nb-search" /></svg>Search
-      <kbd aria-hidden="true">{{ isMac() ? '⌘' : 'Ctrl' }} O</kbd>
+      <svg class="nb"><use href="#nb-search" /></svg>{{ t('Search') }}
+      <kbd aria-hidden="true">{{ isMac() ? '⌘' : t('Ctrl') }} O</kbd>
     </button>
     <button
       (click)="sectionSelected.emit('all')"
@@ -24,28 +24,35 @@
       (drop)="dropped.emit({ event: $event, id: null })"
       [class.drop]="targeted() === null"
     >
-      <svg class="nb"><use href="#nb-files" /></svg>All notes <small>{{ noteCount() }}</small>
+      <svg class="nb"><use href="#nb-files" /></svg>{{ t('All notes') }}
+      <small>{{ noteCount() }}</small>
     </button>
     <button
       [attr.aria-pressed]="section() === 'templates'"
       (click)="sectionSelected.emit('templates')"
     >
-      <svg class="nb"><use href="#nb-file-text" /></svg>Templates
+      <svg class="nb"><use href="#nb-file-text" /></svg>{{ t('Templates') }}
     </button>
     <button
       (click)="sectionSelected.emit('recent')"
       [attr.aria-pressed]="!activeTag() && section() === 'recent'"
     >
-      <svg class="nb"><use href="#nb-clock-3" /></svg>Recent
+      <svg class="nb"><use href="#nb-clock-3" /></svg>{{ t('Recent') }}
     </button>
     <button
       (click)="sectionSelected.emit('favorites')"
       [attr.aria-pressed]="!activeTag() && section() === 'favorites'"
     >
-      <svg class="nb"><use href="#nb-star" /></svg>Favorites <small>{{ favoriteCount() }}</small>
+      <svg class="nb"><use href="#nb-star" /></svg>{{ t('Favorites') }}
+      <small>{{ favoriteCount() }}</small>
     </button>
     <div class="nb-heading">
-      Folders<button aria-label="Create folder" title="Create folder" (click)="addFolder.emit()">
+      {{ t('Folders')
+      }}<button
+        [attr.aria-label]="t('Create folder')"
+        [title]="t('Create folder')"
+        (click)="addFolder.emit()"
+      >
         <svg class="nb"><use href="#nb-plus" /></svg>
       </button>
     </div>
@@ -65,12 +72,12 @@
       </button>
     } @empty {
       <button (click)="addFolder.emit()">
-        <svg class="nb"><use href="#nb-folder" /></svg>New folder
+        <svg class="nb"><use href="#nb-folder" /></svg>{{ t('New folder') }}
       </button>
     }
     <section aria-labelledby="common-tags-heading">
       @if (commonTags().length) {
-        <div id="common-tags-heading" class="nb-heading">Tags</div>
+        <div id="common-tags-heading" class="nb-heading">{{ t('Tags') }}</div>
       }
       @for (tag of commonTags(); track tag.key) {
         <button
@@ -85,7 +92,7 @@
     </section>
   </div>
   <button class="nb-settings" (click)="settingsRequested.emit()">
-    <svg class="nb"><use href="#nb-settings" /></svg>Settings
-    <kbd aria-hidden="true">{{ isMac() ? '⌘' : 'Ctrl' }} ,</kbd>
+    <svg class="nb"><use href="#nb-settings" /></svg>{{ t('Settings') }}
+    <kbd aria-hidden="true">{{ isMac() ? '⌘' : t('Ctrl') }} ,</kbd>
   </button>
 </div>

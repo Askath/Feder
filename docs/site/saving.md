@@ -29,3 +29,7 @@ After saving a copy, press **⌘O** and search for the original title to find bo
 ## If saving fails
 
 Keep the draft open. Dismiss the error and try **⌘S** again. If the error persists, copy the Markdown into a separate local file before closing the app or discarding changes.
+
+## Automatic saving
+
+Once a note is in the library, Feder saves edits after 800 milliseconds of inactivity. Press **⌘S** to save immediately. Wait for **Saved locally** before closing. If you see a save error or conflict, keep the note open and resolve it before leaving. New drafts and temporary Markdown files require an explicit save.

@@ -94,3 +94,44 @@ it('renames without saving dirty Markdown and uses the new revision on save', as
   });
   expect(session.dirty()).toBe(false);
 });
+
+it('treats a cancelled temporary open like a cancelled import', () => {
+  const request = { kind: 'temporary' } as const;
+  expect(decideSwitch(request, true, 'request').kind).toBe('prompt');
+  expect(decideSwitch(request, true, 'cancel').kind).toBe('cancel-import');
+});
+
+it('retains a failed rename on its original revision and retries before saving Markdown', async () => {
+  const saveNote = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValueOnce({ ...note, title: 'Changed', revision: 3 })
+    .mockResolvedValueOnce({ ...note, title: 'Changed', revision: 4, markdown: 'body' });
+  TestBed.overrideProvider(NOTE_LIBRARY, { useValue: { saveNote } });
+  const session = TestBed.inject(NoteSession);
+  session.load(note);
+  session.editTitle('Changed');
+  expect(session.dirty()).toBe(true);
+  await expect(session.save('work', 'body')).rejects.toThrow('Offline');
+  expect(session.titleInput()).toBe('Changed');
+  expect(session.current()).toEqual(note);
+  session.edit();
+  await session.save('work', 'body');
+  expect(saveNote).toHaveBeenNthCalledWith(2, {
+    projectId: 'work',
+    noteId: 'one',
+    expectedRevision: 2,
+    title: 'Changed',
+  });
+  expect(saveNote).toHaveBeenNthCalledWith(3, {
+    projectId: 'work',
+    noteId: 'one',
+    expectedRevision: 3,
+    markdown: 'body',
+  });
+  expect(session.dirty()).toBe(false);
+  session.editTitle('Another title');
+  session.load(undefined);
+  expect(session.titleInput()).toBe('');
+  expect(session.dirty()).toBe(false);
+});
