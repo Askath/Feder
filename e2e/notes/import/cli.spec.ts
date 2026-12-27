@@ -1,7 +1,6 @@
-import { _electron as electron } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test } from '../../fixtures';
+import { expect, launchElectron, test } from '../../fixtures';
 import { EditorPage } from '../../pages/editor-page';
 
 test('shell files open in order and a bad second path keeps the editor intact', async ({
@@ -9,7 +8,7 @@ test('shell files open in order and a bad second path keeps the editor intact', 
 }) => {
   const path = join(dataDir, 'Trip notes.md');
   await writeFile(path, 'Bring maps');
-  const app = await electron.launch({ args: ['.', '--user-data-dir=' + dataDir, path] });
+  const app = await launchElectron(dataDir, [path]);
   try {
     const page = await app.firstWindow();
     const editor = new EditorPage(page);

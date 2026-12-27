@@ -43,42 +43,45 @@ function languageInstruction(language, mode) {
   return 'Answer in the language of the current question. ';
 }
 
-async function projectNotes(library, projectId, question, { completion, local = false } = {}) {
-  if (projectId !== (await library.getProjects()).lastProjectId)
-    throw new Error('Project changed.');
-  const notes = await library.listNotes(projectId);
-  if (!notes.length && !completion) throw new Error('Save a note in this project first.');
+// Apple project search must not disclose the query, completion context or even
+// which notes matched. Rank only the summaries already visible in the explorer.
+function summaryLibrary(notes) {
+  const summaries = new Map(notes.map(({ id, excerpt }) => [id, excerpt ?? '']));
+  return {
+    listNotes: () => notes,
+    searchNoteBodies: ({ query }) => {
+      const hits = [];
+      for (const [noteId, text] of summaries)
+        if (text.toLowerCase().includes(query)) hits.push({ noteId });
+      return hits;
+    },
+    readNote: (_, id) => ({ markdown: summaries.get(id) }),
+  };
+}
+
+async function projectNotes(
+  library,
+  projectId,
+  question,
+  { completion, local = false, signal } = {},
+) {
+  signal?.throwIfAborted();
   const words = question.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const terms = [...new Set(completion ? words.reverse() : words)].slice(0, completion ? 5 : 12);
-  const scores = new Map(notes.map(({ id }) => [id, 0]));
-  for (const term of terms) {
-    for (const { noteId } of await library.searchNoteBodies({ projectId, query: term })) {
-      scores.set(noteId, (scores.get(noteId) ?? 0) + 1);
+  if (library.projectExcerpts) {
+    if (!local) {
+      const options = { local, completion: completion ? { noteId: completion.noteId } : undefined };
+      return library.projectExcerpts(projectId, terms, options, signal);
     }
-    for (const { id, title } of notes) {
-      if (title.toLowerCase().includes(term)) scores.set(id, scores.get(id) + 3);
-    }
+    library = summaryLibrary(await library.projectSummaries(projectId, signal));
+  } else if (projectId !== (await library.getProjects()).lastProjectId) {
+    throw new Error('Project changed.');
   }
-  notes.sort((a, b) => scores.get(b.id) - scores.get(a.id));
-  const excerpts = [];
-  let remaining = completion ? 1600 : local ? 4000 : 48000;
-  const candidates = completion
-    ? notes.filter(({ id }) => id !== completion.noteId && scores.get(id) > 0).slice(0, 3)
-    : notes.slice(0, local ? 5 : 32);
-  for (const { id, title } of candidates) {
-    if (remaining <= 0) break;
-    const { markdown } = await library.readNote(projectId, id);
-    const size = Math.min(completion ? 800 : local ? 1200 : 12000, remaining);
-    const lower = markdown.toLowerCase();
-    const hit = terms.toSorted((a, b) => b.length - a.length).find((term) => lower.includes(term));
-    const start = hit
-      ? Math.max(0, Math.min(lower.indexOf(hit) - Math.floor(size / 3), markdown.length - size))
-      : 0;
-    const text = markdown.slice(start, start + size);
-    excerpts.push({ title: title.slice(0, local ? 80 : 256), text });
-    remaining -= text.length;
-  }
-  return excerpts;
+  return require('./project-excerpts.cjs').excerpts(library, projectId, terms, {
+    completion,
+    local,
+    signal,
+  });
 }
 
 async function messagesFor(
@@ -86,6 +89,7 @@ async function messagesFor(
   { mode, projectId, text, prompt, history = [] },
   local = false,
   language = 'auto',
+  signal,
 ) {
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000)
     throw new Error('Invalid prompt.');
@@ -111,7 +115,7 @@ async function messagesFor(
       ...recent.toReversed().map((turn) => turn.question.slice(0, 2000)),
       recent.at(-1)?.answer.slice(0, 500),
     ].join(' ');
-    const notes = await projectNotes(library, projectId, search, { local });
+    const notes = await projectNotes(library, projectId, search, { local, signal });
     return [
       {
         role: 'system',
@@ -143,7 +147,7 @@ function completionInstructions(language) {
   );
 }
 
-async function suggest(library, request, settings, local, remote, preview) {
+async function suggest(library, request, settings, local, remote, preview, signal) {
   if (settings.enabled === false || !['apple', 'api'].includes(settings.engine)) return '';
   const { prefix, suffix, projectId } = request;
   if (
@@ -154,11 +158,15 @@ async function suggest(library, request, settings, local, remote, preview) {
     !prefix.trim()
   )
     return '';
+  const localModel = settings.engine === 'apple';
   const notes =
     settings.scope === 'project'
-      ? await projectNotes(library, projectId, prefix.slice(-180), { completion: request })
+      ? await projectNotes(library, projectId, prefix.slice(-180), {
+          completion: request,
+          local: localModel,
+          signal,
+        })
       : [];
-  const localModel = settings.engine === 'apple';
   const messages = [
     {
       role: 'system',
@@ -185,6 +193,7 @@ async function suggest(library, request, settings, local, remote, preview) {
       last = fill;
     }
   }
+  signal?.throwIfAborted();
   const output = await (localModel ? local : remote)(messages, snapshot);
   return inlineFill(output, prefix, suffix, notes);
 }
@@ -397,6 +406,7 @@ function createAI(
         (text) => {
           if (!signal.aborted) preview?.(text);
         },
+        signal,
       );
     } catch {
       if (signal.aborted) return '';
@@ -418,7 +428,9 @@ function createAI(
         request,
         local,
         config.language,
+        signal,
       );
+      signal.throwIfAborted();
       if (local) {
         try {
           return await apple.generate(app, messages, signal, request.mode, update);

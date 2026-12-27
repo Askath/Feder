@@ -4,6 +4,7 @@ const { translate: t } = require('./language');
 const { notify } = require('./ipc-router');
 const { openLibraryFolder, restoreLibraryFolder } = require('./library-folder');
 const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
+restoreLibraryFolder(app);
 const { enqueueImport, pickMarkdown } = require('./markdown-import');
 const {
   registerNoteHandlers,
@@ -18,7 +19,6 @@ process.on('uncaughtException', () => {
   recordSecurityEvent('operation-failed');
 });
 
-restoreLibraryFolder(app);
 const { markdownArguments } = require('./cli');
 const files = markdownArguments(process.argv, process.cwd());
 if (!app.requestSingleInstanceLock({ files })) {

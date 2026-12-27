@@ -150,7 +150,7 @@ describe('OpenNoteDialog', () => {
     fixture.detectChanges();
     finish('Chosen body');
     await fixture.whenStable();
-    expect(inserted).toHaveBeenCalledWith('Chosen body');
+    expect(inserted).toHaveBeenCalledWith({ id: 'plan', body: 'Chosen body' });
     expect(listTemplates).toHaveBeenCalledOnce();
   });
 

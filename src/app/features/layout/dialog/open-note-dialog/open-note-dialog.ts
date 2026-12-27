@@ -35,7 +35,7 @@ export class OpenNoteDialog {
   protected readonly t = translate;
   readonly commandSelected = output<string>();
   readonly hasNote = input(false);
-  readonly templateSelected = output<string>();
+  readonly templateSelected = output<{ id: string; body: string }>();
   protected readonly templates = signal<TemplateSummary[] | null>(null);
   protected readonly commanding = computed(
     () => !this.templates() && this.query().trimStart().startsWith('>'),
@@ -245,7 +245,7 @@ export class OpenNoteDialog {
         (body) => {
           this.dialog().close();
           this.templates.set(null);
-          this.templateSelected.emit(body);
+          this.templateSelected.emit({ id, body });
         },
       );
       if (generation === this.generation) this.readingTemplate = false;

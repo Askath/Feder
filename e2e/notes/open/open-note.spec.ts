@@ -271,6 +271,7 @@ test('renames from the heading and restores the title in Recent and search', asy
     await expect(input).toHaveValue('Before rename');
     await expectNoAccessibilityViolations(window);
     await window.screenshot({ path: test.info().outputPath('rename.png') });
+    const originalBody = await page.editor.innerText();
     await input.fill('   ');
     await input.press('Enter');
     await expect(input).toHaveValue('Before rename');
@@ -287,6 +288,8 @@ test('renames from the heading and restores the title in Recent and search', asy
     await renamed.press('Enter');
     const explorer = window.getByRole('complementary', { name: 'Project explorer' });
     await expect(explorer.getByRole('button', { name: 'Revised title' })).toBeVisible();
+    expect(await page.editor.innerText()).toBe(originalBody);
+    await expect(window.getByText('Saved locally')).toBeVisible();
     await app.close();
 
     app = await launchElectron(dataDir);

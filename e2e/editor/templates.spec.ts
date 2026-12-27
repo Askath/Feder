@@ -150,16 +150,33 @@ test('browses global templates separately and opens the source in its own projec
   await expect(explorer.getByText('Weekly report')).toBeVisible();
 });
 
-test('offers all four starter templates on first launch', async ({ editorPage, window }) => {
+test('offers all four starter templates on first launch', async ({ editorPage, window }, info) => {
   await expect(window.getByRole('button', { name: /Welcome to Feder/ }).first()).toBeVisible();
   await editorPage.editor.press('ControlOrMeta+t');
   const picker = window.getByRole('dialog', { name: 'Add template' });
   await expect(picker.getByRole('option')).toHaveCount(4);
   await picker.getByRole('option', { name: /Implementation plan/ }).click();
   const preview = window.getByRole('region', { name: 'Markdown preview' });
-  await expect(preview).toContainText('State: draft');
+  await expect(preview).toContainText('status:draft');
   await expect(preview).toContainText('Follow-up');
   await editorPage.editor.press('ControlOrMeta+Home');
   await expect(editorPage.editor).toContainText('## Requirements');
   await expect(editorPage.editor).not.toContainText('template: yes');
+  await expect(editorPage.editor).toContainText('tags: ["status:draft"]');
+  await editorPage.editor.press('ControlOrMeta+s');
+  await editorPage.saveDialog.getByLabel('Note title').fill('Release plan');
+  await editorPage.saveDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editorPage.saveDialog).toBeHidden();
+  await expect
+    .poll(() =>
+      window.evaluate(
+        async () =>
+          (await globalThis.window.electronAPI?.getExplorer('default'))?.notes.find(
+            (n) => n.title === 'Release plan',
+          )?.tags,
+      ),
+    )
+    .toEqual(['status:draft']);
+  await editorPage.editor.press('ControlOrMeta+Home');
+  await window.screenshot({ path: info.outputPath('plan-status.png') });
 });
