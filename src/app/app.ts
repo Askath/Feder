@@ -312,6 +312,7 @@ export class App implements AfterViewInit {
     }
     if (key === 't' && event.target instanceof Element && event.target.closest('.cm-content')) {
       event.preventDefault();
+      event.stopPropagation();
       if (!event.repeat) this.showTemplates();
       return;
     }

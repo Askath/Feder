@@ -35,3 +35,21 @@ test('Vim can be enabled and disabled without replacing editor contents', async 
   await editor.press('i');
   await expect(editor).toHaveText('Reviewi');
 });
+
+test('template picker keeps the selection and ignores view shortcuts in the search field', async ({
+  window,
+  editorPage,
+}) => {
+  const { editor } = editorPage;
+  await editor.fill('Keep this');
+  await editor.press('ControlOrMeta+a');
+  await editor.press('ControlOrMeta+t');
+  const dialog = window.getByRole('dialog', { name: 'Add template' });
+  const search = dialog.getByRole('combobox');
+  await expect(search).toBeFocused();
+  await search.press('ControlOrMeta+e');
+  await expect(search).toBeFocused();
+  await search.press('Escape');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveText('Keep this');
+});
