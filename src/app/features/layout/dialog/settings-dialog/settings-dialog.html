@@ -239,17 +239,22 @@
                 <select
                   #choice
                   class="mt-1 w-full rounded border border-line px-2 py-1.5"
-                  [value]="provider()"
                   (change)="chooseProvider(choice.value)"
                 >
-                  <option value="off">{{ t('Off') }}</option>
+                  <option value="off" [selected]="provider() === 'off'">{{ t('Off') }}</option>
                   @if (isMac || ai.current().apple || provider() === 'apple') {
-                    <option value="apple" [disabled]="!ai.current().apple">
+                    <option
+                      value="apple"
+                      [selected]="provider() === 'apple'"
+                      [disabled]="!ai.current().apple"
+                    >
                       {{ t('Apple · On device') }}
                     </option>
                   }
-                  <option value="openrouter">OpenRouter</option>
-                  <option value="openai">OpenAI</option>
+                  <option value="openrouter" [selected]="provider() === 'openrouter'">
+                    OpenRouter
+                  </option>
+                  <option value="openai" [selected]="provider() === 'openai'">OpenAI</option>
                 </select>
               </label>
               @if (usesKey()) {
@@ -327,13 +332,18 @@
                 <select
                   #model
                   class="mt-1 w-full rounded border border-line p-2"
-                  [value]="engine()"
                   (change)="engine.set(model.value)"
                 >
-                  <option value="off">{{ t('Off') }}</option>
-                  <option value="api" [disabled]="!usesKey()">{{ t('API provider') }}</option>
+                  <option value="off" [selected]="engine() === 'off'">{{ t('Off') }}</option>
+                  <option value="api" [selected]="engine() === 'api'" [disabled]="!usesKey()">
+                    {{ t('API provider') }}
+                  </option>
                   @if (isMac || ai.current().apple || engine() === 'apple') {
-                    <option value="apple" [disabled]="!ai.current().apple">
+                    <option
+                      value="apple"
+                      [selected]="engine() === 'apple'"
+                      [disabled]="!ai.current().apple"
+                    >
                       {{ t('Apple · On device') }}
                     </option>
                   }

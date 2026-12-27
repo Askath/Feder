@@ -1,3 +1,4 @@
+import type { Args } from '../../../shared/ipc';
 import { expect, test } from '../../fixtures';
 import { expectNoAccessibilityViolations } from '../../utils/accessibility';
 
@@ -16,7 +17,7 @@ test('AI settings, project questions and selection tools', async ({
       apple: false,
     }));
     ipcMain.removeHandler('ai-run');
-    ipcMain.handle('ai-run', async (event, request) => {
+    ipcMain.handle('ai-run', async (event, request: Args<'ai-run'>[0]) => {
       event.senderFrame?.send(
         'ai-preview',
         request.streamId,
@@ -35,7 +36,12 @@ test('AI settings, project questions and selection tools', async ({
         request.history[0].answer.includes('Maya')
       )
         return 'Maya sends the announcement after QA signs off. (Launch plan)';
-      if (request.mode === 'ask' && request.projectId && !request.text && !request.history.length)
+      if (
+        request.mode === 'ask' &&
+        request.projectId &&
+        !('text' in request) &&
+        !request.history.length
+      )
         return 'The launch is set for Tuesday, May 12. Maya will send the announcement after the final QA check on Monday.\n\nSources: Launch plan · Team sync, May 6';
       if (request.mode === 'write' && request.text === 'Original draft') return 'Edited draft';
       throw new Error('Unexpected request');
@@ -158,7 +164,10 @@ test('AI menu and formatter preserve selections and response language', async ({
       ({ Menu, BrowserWindow }, { id, click }) => {
         const item = Menu.getApplicationMenu()?.getMenuItemById(id);
         if (!item) throw new Error('Missing AI menu item');
-        if (click) item.click(item, BrowserWindow.getAllWindows()[0], {});
+        if (click) {
+          const invoke = item.click as NonNullable<Electron.MenuItemConstructorOptions['click']>;
+          invoke.call(item, item, BrowserWindow.getAllWindows()[0], {});
+        }
         return item.enabled;
       },
       { id, click },
@@ -202,9 +211,44 @@ test('AI menu and formatter preserve selections and response language', async ({
   await window.keyboard.press('Escape');
   await app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler('ai-run');
-    ipcMain.handle('ai-run', (_, request) => request.text);
+    ipcMain.handle('ai-run', (_, request: Args<'ai-run'>[0]) =>
+      request.mode === 'write' ? request.text : '',
+    );
   });
   await menu('ai-write', true);
   await writing.getByRole('button', { name: 'Proofread' }).click();
   await expect(writing.getByRole('region', { name: 'Suggested Markdown' })).toHaveText('Schritt');
+});
+
+test('explains how Apple Intelligence handles Cloud project context', async ({
+  app,
+  window,
+  editorPage,
+}, info) => {
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('ai-provider');
+    ipcMain.handle('ai-provider', () => ({
+      provider: 'apple',
+      enabled: true,
+      engine: 'apple',
+      scope: 'project',
+      apple: true,
+    }));
+  });
+  await window.reload();
+  await expect(editorPage.project).toHaveText('Default project');
+  await editorPage.settings.click();
+  const dialog = window.getByRole('dialog', { name: 'Settings' });
+  await dialog.getByRole('button', { name: 'AI', exact: true }).click();
+  await expect(
+    dialog.getByText(/With Cloud, Apple Intelligence searches note titles/),
+  ).toBeVisible();
+  await expectNoAccessibilityViolations(window);
+  await expect(dialog.getByLabel('AI provider')).toHaveValue('apple');
+  await expect(dialog.getByRole('combobox', { name: 'Inline completion' })).toHaveValue('apple');
+  await window.screenshot({ path: info.outputPath('apple-context.png') });
+  await dialog.getByLabel('AI provider').selectOption('off');
+  await expect(
+    dialog.getByText(/With Cloud, Apple Intelligence searches note titles/),
+  ).toBeVisible();
 });
