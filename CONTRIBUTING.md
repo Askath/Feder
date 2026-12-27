@@ -71,3 +71,7 @@ Use the docmd CLI (0.10.3) from the repository root. Each serve command builds i
 | Internal specs | `docs/spec/` | `pnpm build-specs` | `pnpm serve-specs` | `spec-site/`  |
 
 Publish only `guide-site/`. The legacy `site/` directory may contain old internal pages.
+
+## Security
+
+Read [security reporting](SECURITY.md) and [desktop security](docs/spec/security.md) before sharing diagnostics.

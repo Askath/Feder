@@ -1,5 +1,13 @@
 // @ts-check
 
+const { recordSecurityEvent } = require('./security-events');
+
+/** @param {string} message */
+function rejectRequest(message) {
+  recordSecurityEvent('ipc-rejected');
+  return new Error(message);
+}
+
 const schemas = require('./ipc-schemas');
 
 /** @import { Channel, Handlers, CommandHandlers, Notifications, Requests, Responses } from '../../shared/ipc' */
@@ -53,14 +61,19 @@ function registerHandlers(ipc, findWindow, handlers, commands) {
   function register(channel) {
     ipc.handle(channel, async (event, ...raw) => {
       const sender = context(event);
-      if (!sender) throw new Error('Window not found');
+      if (!sender) throw rejectRequest('Window not found');
       const request = requests[channel].safeParse(raw);
       // Never include user content or credentials in validation errors.
-      if (!request.success) throw new Error('Invalid request for ' + channel);
+      if (!request.success) throw rejectRequest('Invalid request for ' + channel);
       let result;
       try {
         result = await handlers[channel](sender, ...request.data);
       } catch (error) {
+        recordSecurityEvent(
+          channel === 'finish-import' || channel === 'place-image'
+            ? 'import-rejected'
+            : 'operation-failed',
+        );
         if (error instanceof Error && publicErrors.has(error.message))
           throw new Error(error.message);
         if (channel === 'finish-import')
@@ -70,7 +83,10 @@ function registerHandlers(ipc, findWindow, handlers, commands) {
         throw new Error('Could not complete the request.');
       }
       const response = responses[channel].safeParse(result);
-      if (!response.success) throw new Error('Invalid response for ' + channel);
+      if (!response.success) {
+        recordSecurityEvent('integrity-failure');
+        throw new Error('Invalid response for ' + channel);
+      }
       return response.data;
     });
   }
@@ -79,6 +95,7 @@ function registerHandlers(ipc, findWindow, handlers, commands) {
   ipc.on('ai-cancel', (event, ...args) => {
     const sender = context(event);
     if (sender && args.length === 0) commands['ai-cancel'](sender);
+    else recordSecurityEvent('ipc-rejected');
   });
 }
 

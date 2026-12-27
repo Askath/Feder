@@ -1,3 +1,4 @@
+const { recordSecurityEvent } = require('./security-events');
 const { app, BrowserWindow, screen, shell } = require('electron');
 const path = require('node:path');
 
@@ -44,8 +45,8 @@ function createWindow() {
       return;
     }
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      void shell.openExternal(parsed.href).catch((error) => {
-        console.error('Could not open external link:', error);
+      void shell.openExternal(parsed.href).catch(() => {
+        recordSecurityEvent('operation-failed');
       });
     }
   };

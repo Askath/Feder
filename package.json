@@ -17,6 +17,7 @@
     "test": "ng test",
     "benchmark:startup": "node scripts/benchmark-startup.mjs",
     "benchmark:search": "node scripts/benchmark-search.mjs",
+    "test:security": "pnpm test:main && pnpm test:storage && pnpm test:unit --include src/app/features/layout/user-styles.spec.ts --include src/app/features/preview/preview.spec.ts && pnpm test:e2e e2e/security e2e/notes/import e2e/notes/preview e2e/notes/links e2e/editor/images.spec.ts e2e/layout/settings/settings.spec.ts",
     "test:unit": "ng test --watch=false",
     "test:e2e": "tsc -p e2e && pnpm build && playwright test",
     "test:mcp": "tsc -p mcp && node --test mcp/server.test.mjs",

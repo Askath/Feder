@@ -1,3 +1,4 @@
+const { recordSecurityEvent } = require('./security-events');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -41,8 +42,8 @@ function saveBounds(directory, bounds) {
   try {
     fs.writeFileSync(file + '.tmp', JSON.stringify(bounds), { mode: 0o600 });
     fs.renameSync(file + '.tmp', file);
-  } catch (error) {
-    console.warn('Could not save window bounds', error);
+  } catch {
+    recordSecurityEvent('operation-failed');
   }
 }
 

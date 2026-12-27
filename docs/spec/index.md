@@ -10,6 +10,7 @@
 
 ## Engineering
 
+- [Desktop security](security.md)
 - [Production build](build.md)
 - [Application themes](themes.md)
 - [CodeMirror plan](codemirror-plan.md)

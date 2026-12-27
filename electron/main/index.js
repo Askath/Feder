@@ -1,4 +1,5 @@
 // @ts-check
+const { recordSecurityEvent } = require('./security-events');
 const { notify } = require('./ipc-router');
 const { openLibraryFolder, restoreLibraryFolder } = require('./library-folder');
 const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
@@ -12,8 +13,8 @@ const {
 } = require('./notes-ipc');
 const { createWindow } = require('./window');
 
-process.on('uncaughtException', (error) => {
-  console.error('Unexpected error: ', error);
+process.on('uncaughtException', () => {
+  recordSecurityEvent('operation-failed');
 });
 
 restoreLibraryFolder(app);
@@ -46,8 +47,8 @@ function confirmLibraryReset() {
   if (answer !== 1) return;
   try {
     resetLibrary();
-  } catch (error) {
-    console.error('Library reset failed', error);
+  } catch {
+    recordSecurityEvent('operation-failed');
     dialog.showErrorBox('Library reset failed', 'Could not reset the note library.');
     return;
   }
