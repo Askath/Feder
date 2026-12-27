@@ -6,7 +6,8 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "test": "pnpm build && playwright test"
+    "test": "pnpm build && playwright test && pnpm test:dev",
+    "test:dev": "playwright test --config playwright.dev.config.ts"
   },
   "dependencies": {
     "@askath/raven": "file:../vendor/askath-raven-0.3.0.tgz",
