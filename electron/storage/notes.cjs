@@ -1,7 +1,13 @@
 const { isMarkdown, decodeMarkdown } = require('./bounded-file.cjs');
 const backup = require('./backup.cjs');
 const { identities, withIdentity } = require('./identity.cjs');
-const { bodyMatchExpression, searchBodies, startSearchWorker } = require('./body-search.cjs');
+const {
+  bodyMatchExpression,
+  rankedHits,
+  rankingParams,
+  searchBodies,
+  startSearchWorker,
+} = require('./body-search.cjs');
 const { randomUUID } = require('node:crypto');
 const { mkdir, readFile, unlink, writeFile } = require('node:fs/promises');
 const { constants, rmSync, readdirSync, readFileSync } = require('node:fs');
@@ -704,10 +710,9 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     *publicNotes(projectId, query = '', tag = '', { limit = -1, offset = 0 } = {}) {
       requireProject(projectId);
       const match = bodyMatchExpression(query);
+      const params = match ? rankingParams(db, projectId, query, match) : [];
       const hits = match
-        ? `SELECT note_id, notes_fts.rowid AS hitRowId, rank AS relevance
-           FROM notes_fts JOIN notes ON notes.id=note_id
-           WHERE notes_fts.markdown MATCH ? AND notes.project_id=?`
+        ? rankedHits
         : `SELECT NULL AS note_id, NULL AS hitRowId, NULL AS relevance WHERE 0`;
       const rows = db
         .prepare(
@@ -722,20 +727,14 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
         LIMIT ? OFFSET ?
       `,
         )
-        .iterate(
-          ...(match ? [match, projectId] : []),
-          fold(query),
-          projectId,
-          fold(tag),
-          fold(tag),
-          limit,
-          offset,
-        );
+        .iterate(...params, fold(query), projectId, fold(tag), fold(tag), limit, offset);
       const owner = ids.project(projectId);
       const readBody = db.prepare('SELECT markdown FROM notes WHERE id=?');
+      // node:sqlite binds Numbers as REAL. FTS5 prefix scans can ignore a
+      // non-integer rowid constraint, so verify the note identity too.
       const readSnippet = db.prepare(
         `SELECT snippet(notes_fts, 2, '', '', '…', 24) AS matched
-         FROM notes_fts WHERE notes_fts.markdown MATCH ? AND rowid=?`,
+         FROM notes_fts WHERE notes_fts.markdown MATCH ? AND rowid=CAST(? AS INTEGER) AND note_id=?`,
       );
       for (const row of rows) {
         const { id, hitRowId, titleRank, ...note } = decodeTags(row);
@@ -743,7 +742,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
         const body =
           hitRowId === null
             ? markdownBody(readBody.get(id).markdown)
-            : readSnippet.get(match, hitRowId).matched;
+            : readSnippet.get(match, hitRowId, id).matched;
         const excerpt = body.slice(0, 200) + (body.length > 200 ? '…' : '');
         yield { ...note, projectId: owner, excerpt };
       }

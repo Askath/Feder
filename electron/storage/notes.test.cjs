@@ -981,6 +981,25 @@ test('repairs wrong front matter even when the expected public IDs appear in bod
   assert.match(repaired.markdown, /Reference/);
 });
 
+test('read-only public search uses local project frequencies and keeps snippets', (t) => {
+  const root = directory(t);
+  const library = openLibrary(root);
+  const project = library.createProject('Project');
+  const save = (body) => library.createNote(project.id, 'Sample', body);
+  const concise = save('Word');
+  const repeated = save('word word ' + 'filler '.repeat(8));
+  library.createNote('default', 'Unrelated', 'noise '.repeat(1000));
+  library.close();
+  const reader = openLibrary(root, { readOnly: true });
+  t.after(() => reader.close());
+  const results = [...reader.publicNotes(project.id, 'WOR')];
+  assert.deepEqual(
+    results.map((n) => n.noteId),
+    [reader.publicNoteId(concise.id), reader.publicNoteId(repeated.id)],
+  );
+  assert.equal(results[0].excerpt, 'Word');
+});
+
 test('uses FTS match context, ranks title matches first and filters Unicode tags', (t) => {
   const lib = openLibrary(directory(t));
   t.after(() => lib.close());
