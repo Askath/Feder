@@ -1,3 +1,4 @@
+const { CreationChanged } = require('./creation-changed.cjs');
 const { pendingWrites } = require('./pending-writes.cjs');
 function creates(method, args) {
   return (
@@ -48,7 +49,11 @@ function httpLibrary(url, token, directory = undefined) {
         : AbortSignal.timeout(30000),
       body: JSON.stringify({ method, args, operationId }),
     });
-    if (response.status === 409) throw Error('REVISION_CONFLICT: Note revision conflict');
+    if (response.status === 409) {
+      const conflict = await response.json().catch(() => null);
+      if (operationId && conflict?.createdId) throw new CreationChanged(conflict.createdId);
+      throw Error('REVISION_CONFLICT: Note revision conflict');
+    }
     if (!response.ok)
       throw Object.assign(Error('Request rejected'), { definitive: response.status === 400 });
     const { result } = await response.json();

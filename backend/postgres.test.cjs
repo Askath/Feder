@@ -314,3 +314,59 @@ test('retries after lost replies keep one note and one set of copied images', as
   const messages = await messagesFor(a, { mode: 'ask', prompt: 'Meeting', projectId: 'default' });
   assert.match(messages.at(-1).content, /meeting/);
 });
+
+test('retains the receipt when PostgreSQL commits but its acknowledgement is lost', async (t) => {
+  const pool = await database(t);
+  const token = randomUUID();
+  let drop = false;
+  const unreliable = {
+    connect: async () => {
+      const client = await pool.connect();
+      return {
+        release: (error) => client.release(error),
+        async query(...args) {
+          const result = await client.query(...args);
+          if (drop && args[0] === 'COMMIT') {
+            drop = false;
+            throw Error('Connection lost after COMMIT');
+          }
+          return result;
+        },
+      };
+    },
+  };
+  const server = await createBackend(unreliable, token);
+  t.after(() => server.close());
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const remote = httpLibrary('http://127.0.0.1:' + server.address().port, token);
+  const create = { projectId: 'default', title: 'Meeting', markdown: 'Wednesday' };
+  drop = true;
+  await assert.rejects(remote.saveNote(create));
+  const saved = await remote.saveNote(create);
+  assert.deepEqual((await pool.query('SELECT id FROM notes')).rows, [{ id: saved.id }]);
+});
+
+test('retry identifies a committed draft edited elsewhere and retires its receipt', async (t) => {
+  const remote = await setup(t);
+  const create = { projectId: 'default', title: 'Meeting', markdown: 'Wednesday' };
+  const request = global.fetch;
+  const stub = t.mock.method(global, 'fetch', async (...args) => {
+    const reply = await request(...args);
+    await reply.text();
+    throw Error('Reply lost');
+  });
+  await assert.rejects(remote.saveNote(create), /Reply lost/);
+  stub.mock.restore();
+  const [first] = (await remote.getExplorer('default')).notes;
+  await remote.restricted.saveNote({
+    projectId: 'default',
+    noteId: first.id,
+    expectedRevision: first.revision,
+    markdown: 'Thursday',
+  });
+  await assert.rejects(remote.saveNote(create), { message: 'CREATION_CHANGED: ' + first.id });
+  assert.equal((await remote.getExplorer('default')).notes.length, 1);
+  assert.match((await remote.openNote('default', first.id)).markdown, /Thursday/);
+  assert.notEqual((await remote.saveNote(create)).id, first.id);
+});

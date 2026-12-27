@@ -27,7 +27,7 @@ Back up PostgreSQL and stop older server processes first. Start the new server w
 
 Upgrade the server before connecting the new desktop. Project and note selection now belong to each desktop profile. Each project tracks its own changes. Search requires every prefix within the same note, including matches spread across chunks. Project AI uses one cancellable context request to retrieve bounded excerpts.
 
-If a reply is lost during creation, retry with the same profile, server, token and unchanged input. The desktop reuses the pending operation ID. PostgreSQL commits the receipt with the created record. Only the fingerprint and resource ID are retained with the operation ID. A successful response clears the pending ID so a later intentional copy produces a new record. A different payload starts a different operation. Confirm what was saved before modifying a failed request.
+If a reply is lost during creation, retry with the same profile, server, token and unchanged input. The desktop reuses the pending operation ID. PostgreSQL commits the receipt with the created record. Only the fingerprint and resource ID are retained with the operation ID. A successful response clears the pending ID so a later intentional copy produces a new record. A different payload starts a different operation. Confirm what was saved before modifying a failed request. If another client edited the new note before you retried, choose Reopen saved version to load those changes or Save a copy to keep your draft. Retrying a file import opens the latest saved note and leaves the original file alone.
 
 ## Connect a desktop
 

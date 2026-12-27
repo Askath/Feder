@@ -1,4 +1,5 @@
 const { createHash } = require('node:crypto');
+const { CreationChanged } = require('../electron/main/creation-changed.cjs');
 const { perform } = require('./storage.cjs');
 
 // Claim and complete the operation in the same transaction as the mutation.
@@ -38,7 +39,9 @@ async function createOnce(db, operationId, method, params, grant) {
     return { id, name: params[1].trim().normalize('NFC'), parentId: params[2] };
   const projectId = method === 'copyNote' ? params[0] : params[0].projectId;
   const note = await perform(db, 'openNote', [projectId, id], allowed);
-  if (note.revision !== 1) throw Error('Conflict');
+  // Import opens the latest saved note. A save or copy still owns an editor
+  // draft which must not be silently replaced by the other client's changes.
+  if (note.revision !== 1 && method !== 'importNote') throw new CreationChanged(id);
   return note;
 }
 module.exports = { createOnce };
