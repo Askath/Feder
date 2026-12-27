@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@askath/raven':
-        specifier: file:../vendor/askath-raven-0.2.0.tgz
-        version: file:../vendor/askath-raven-0.2.0.tgz(tailwindcss@4.3.5)
+        specifier: file:../vendor/askath-raven-0.3.0.tgz
+        version: file:../vendor/askath-raven-0.3.0.tgz(tailwindcss@4.3.5)
       '@fontsource-variable/cormorant-garamond':
         specifier: ^6.0.0
         version: 6.0.0
@@ -57,9 +57,9 @@ importers:
 
 packages:
 
-  '@askath/raven@file:../vendor/askath-raven-0.2.0.tgz':
-    resolution: {integrity: sha512-hJ4QZtynAI4KQM+Aew3BjbefgGB8iNg/RRabqkhxFtEGh+sG2+V3nPj+HoOiH+bTjw1V7EKI67GhXq7FC7DblQ==, tarball: file:../vendor/askath-raven-0.2.0.tgz}
-    version: 0.2.0
+  '@askath/raven@file:../vendor/askath-raven-0.3.0.tgz':
+    resolution: {integrity: sha512-FoXjJ5FB16niR0aToK+bDrs8elrEWxOsc9DCV7I3KCRnULI9cBkYZvrXtCUX+oXgSa7ZID0NVOW1NwiqytBSMw==, tarball: file:../vendor/askath-raven-0.3.0.tgz}
+    version: 0.3.0
     peerDependencies:
       '@angular/common': ^22.0.0
       '@angular/core': ^22.0.0
@@ -2078,7 +2078,7 @@ packages:
 
 snapshots:
 
-  '@askath/raven@file:../vendor/askath-raven-0.2.0.tgz(tailwindcss@4.3.5)':
+  '@askath/raven@file:../vendor/askath-raven-0.3.0.tgz(tailwindcss@4.3.5)':
     dependencies:
       tailwindcss: 4.3.5
       tslib: 2.9.1

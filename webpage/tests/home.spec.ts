@@ -18,7 +18,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         0,
       );
       expect(await preview.evaluate((img: HTMLImageElement) => img.currentSrc)).toContain(
-        'raven-' + colorScheme,
+        'feder-' + colorScheme,
       );
 
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('A quieter place to think.');
@@ -51,3 +51,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
     });
   }
 }
+
+test('Raven navigation uses a solid surface when transparency is reduced', async ({ page }) => {
+  await page.goto('/');
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  await expect(nav).toHaveCSS('backdrop-filter', /blur\(24px\)/);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
+  });
+  await expect(nav).toHaveCSS('backdrop-filter', 'none');
+  await expect(nav).toHaveCSS('background-color', /^rgb\(/);
+});

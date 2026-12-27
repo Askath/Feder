@@ -2,7 +2,7 @@ allowBuilds:
   esbuild: true
   sharp: true
 autoInstallPeers: false
-# The site imports only Raven's CSS tokens.
+# The site imports Raven's CSS theme without Angular.
 peerDependencyRules:
   ignoreMissing:
     - '@angular/*'
