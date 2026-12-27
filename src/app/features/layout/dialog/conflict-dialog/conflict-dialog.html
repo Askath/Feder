@@ -1,12 +1,21 @@
 <app-dialog labelledBy="conflict-title" (canceled)="choose('cancel')">
-  <h2 id="conflict-title" class="text-lg font-semibold">Save conflict</h2>
+  <h2 id="conflict-title" class="text-lg font-semibold">{{ t('Save conflict') }}</h2>
   <p class="mt-2">
-    This note changed since you opened it. Save a copy to keep both versions. Reopening the saved
-    version discards your local edits.
+    {{
+      t(
+        'This note changed since you opened it. Save a copy to keep both versions. Reopening the saved version discards your local edits.'
+      )
+    }}
   </p>
   <div class="mt-4 flex flex-wrap gap-2 text-sm">
-    <button rv-button (click)="choose('copy')">Save a copy</button>
-    <button rv-button class="rv-outline" (click)="choose('reload')">Reopen saved version</button>
-    <button rv-button class="rv-outline" (click)="choose('cancel')">Cancel</button>
+    <button rv-button (click)="choose('copy')">
+      {{ t('Save a copy') }}
+    </button>
+    <button rv-button class="rv-outline" (click)="choose('reload')">
+      {{ t('Reopen saved version') }}
+    </button>
+    <button rv-button class="rv-outline" (click)="choose('cancel')">
+      {{ t('Cancel') }}
+    </button>
   </div>
 </app-dialog>

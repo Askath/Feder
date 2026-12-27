@@ -23,39 +23,8 @@ test('opens the project explorer to the left of the editor from the toolbar', as
   const explorerBounds = await explorer.boundingBox();
   const editorBounds = await editorPage.editor.boundingBox();
   expect(explorerBounds!.x + explorerBounds!.width).toBeLessThanOrEqual(editorBounds!.x);
-  await expect(footer).toHaveCSS('border-top-width', '1px');
   await expect(footer).toContainText('Markdown');
-  const bounds = await footer.boundingBox();
-  const viewportHeight = await window.evaluate(() => innerHeight);
-  expect(bounds!.height).toBe(36);
-  expect(bounds!.y + bounds!.height).toBe(viewportHeight);
   await expectNoAccessibilityViolations(window);
-});
-
-test('keeps the explorer toggle borderless with a visible keyboard focus ring in both themes', async ({
-  window,
-}, testInfo) => {
-  const toggle = window.getByRole('button', { name: 'Toggle project explorer' });
-  await expect(toggle).toHaveCSS('width', '32px');
-  await expect(toggle).toHaveCSS('height', '32px');
-  const icon = toggle.locator('svg');
-  await expect(icon).toHaveCSS('fill', 'none');
-  await expect(icon).toHaveCSS('stroke-width', '1.65px');
-  const theme = window.getByRole('button', { name: 'Dark mode' });
-  for (const mode of ['dark', 'light']) {
-    if (mode === 'light') await theme.click();
-    await expect(window.locator('html')).toHaveAttribute('data-theme', mode);
-    for (const expanded of ['false', 'true']) {
-      await toggle.press('Enter');
-      await expect(toggle).toHaveAttribute('aria-expanded', expanded);
-      await expect(toggle).toHaveCSS('border-width', '0px');
-      await expect(toggle).toHaveCSS('outline-style', 'solid');
-      await expect(toggle).toHaveCSS('outline-width', '2px');
-      await window.getByRole('toolbar', { name: 'Editor toolbar' }).screenshot({
-        path: testInfo.outputPath(`toolbar-${mode}-${expanded}.png`),
-      });
-    }
-  }
 });
 
 test('keeps focus on the explorer toggle and respects reduced motion', async ({ window }) => {

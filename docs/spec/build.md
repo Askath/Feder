@@ -15,3 +15,30 @@ optimize. The production build allows these specific dependencies in `angular.js
 
 Recheck the exceptions when upgrading Mermaid or Unified. Remove entries when upstream imports
 switch to ES modules. Other CommonJS dependencies still trigger warnings.
+
+## Release trust
+
+Local directory builds are for development only. Release maintainers must protect
+the `macos-release` environment with independent reviewers and release ref restrictions,
+review the tagged source (including package hooks and the workflow) before approval,
+and keep signing credentials exclusively in this environment. Protect release tags and
+require Desktop checks on merges, including Dependabot PRs.
+
+Use an Apple Developer Program account with a Developer ID Application certificate.
+Set environment secrets `MAC_CERTIFICATE` (base64 PKCS#12 including private key),
+`MAC_CERTIFICATE_PASSWORD`, `APPLE_ID` and `APPLE_APP_SPECIFIC_PASSWORD`.
+Set environment variables `APPLE_TEAM_ID` and `APPLE_DEVELOPER_NAME` to the team ID and
+certificate holder name without the Developer ID prefix or team suffix.
+Never attach certificate material, passwords or raw keychain output to reports.
+
+Dispatch Release Feder on a reviewed ref with an existing reviewed tag and leave
+**rehearsal** checked. The notarization service receives the real DMG. The resulting
+stapled disk image must pass read-only mount, signature, identity, runtime, Gatekeeper,
+architecture and version checks. Review the redacted success summary and attach it to
+the PR. Rehearsals skip release publication. The release job depends on the entire
+matrix and cannot publish on a failed check.
+
+Maintainers review weekly pnpm and action updates, current Electron support dates and
+audit failures. A registry outage is an unknown result. Retry after service recovery.
+For a temporary exception record the advisory, reachability analysis, named owner,
+mitigation and expiry in a reviewed change. Do not waive missing advisory data.

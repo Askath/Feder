@@ -1,4 +1,5 @@
 import { RvButton, RvTextField } from '@askath/raven';
+import { translate } from '../../../../language';
 import {
   CdkVirtualScrollViewport,
   CdkFixedSizeVirtualScroll,
@@ -39,9 +40,10 @@ import { rankNotes } from '../../../notes/note-search';
   templateUrl: './open-note-dialog.html',
 })
 export class OpenNoteDialog {
+  protected readonly t = translate;
   readonly commandSelected = output<string>();
   readonly hasNote = input(false);
-  readonly templateSelected = output<string>();
+  readonly templateSelected = output<{ id: string; body: string }>();
   protected readonly templates = signal<TemplateSummary[] | null>(null);
   protected readonly commanding = computed(
     () => !this.templates() && this.query().trimStart().startsWith('>'),
@@ -147,11 +149,13 @@ export class OpenNoteDialog {
     }
     if (!this.commanding()) return rankNotes(this.notes(), this.hits(), this.query());
     const words = this.query().trimStart().slice(1).trim().toLowerCase().split(/\s+/);
-    return this.commands.filter(
-      (c) =>
-        (this.hasNote() || !['move', 'favorite', 'pin'].includes(c.id)) &&
-        words.every((w) => c.title.toLowerCase().includes(w)),
-    );
+    return this.commands
+      .map((c) => ({ ...c, title: translate(c.title) }))
+      .filter(
+        (c) =>
+          (this.hasNote() || !['move', 'favorite', 'pin'].includes(c.id)) &&
+          words.every((w) => c.title.toLowerCase().includes(w)),
+      );
   });
 
   get open(): boolean {
@@ -249,7 +253,7 @@ export class OpenNoteDialog {
         (body) => {
           this.dialog().close();
           this.templates.set(null);
-          this.templateSelected.emit(body);
+          this.templateSelected.emit({ id, body });
         },
       );
       if (generation === this.generation) this.readingTemplate = false;

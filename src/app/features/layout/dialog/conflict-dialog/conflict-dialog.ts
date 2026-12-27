@@ -1,4 +1,5 @@
 import { RvButton } from '@askath/raven';
+import { translate } from '../../../../language';
 import { effect, input, Component, output, viewChild } from '@angular/core';
 import { Dialog } from '../dialog';
 
@@ -10,6 +11,7 @@ type Choice = 'copy' | 'reload' | 'cancel';
   templateUrl: './conflict-dialog.html',
 })
 export class ConflictDialog {
+  protected readonly t = translate;
   private readonly dialog = viewChild.required(Dialog);
   readonly resolved = output<Choice>();
 

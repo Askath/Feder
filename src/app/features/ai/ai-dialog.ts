@@ -1,4 +1,5 @@
 import { RvButton } from '@askath/raven';
+import { translate } from '../../language';
 import { AISettings } from './ai-settings';
 import {
   afterNextRender,
@@ -27,6 +28,7 @@ interface SelectionEdit {
   templateUrl: './ai-dialog.html',
 })
 export class AiDialog {
+  protected readonly t = translate;
   protected readonly ai = inject(AISettings);
   private readonly api = inject(ELECTRON_API);
   private readonly dialog = viewChild.required(Dialog);

@@ -1,18 +1,32 @@
 <app-dialog labelledBy="import-title" (canceled)="canceled.emit()">
   <form (submit)="confirm($event, project.value)">
-    <h2 id="import-title" class="text-lg font-semibold">Import Markdown</h2>
+    <h2 id="import-title" class="text-lg font-semibold">{{ t('Import Markdown') }}</h2>
     <p class="mt-2 max-w-80 wrap-break-word">{{ filename() }}</p>
-    <label for="import-project" class="mt-4 block">Project</label>
-    <select rv-select #project id="import-project" required>
+    <label for="import-project" class="mt-4 block">{{ t('Project') }}</label>
+    <select rv-select [disabled]="!projects().length" #project id="import-project" required>
       @for (entry of projects(); track entry.id) {
         <option [value]="entry.id" [attr.selected]="entry.id === defaultProjectId() ? '' : null">
           {{ entry.name }}
         </option>
       }
     </select>
-    <div class="mt-4 flex gap-3">
-      <button rv-button type="submit">Import</button>
-      <button rv-button type="button" class="rv-outline" (click)="cancel()">Cancel</button>
+    @if (loading()) {
+      <p role="status">{{ t('Loading…') }}</p>
+    } @else if (!projects().length) {
+      <p class="mt-2 max-w-80" role="status">
+        {{ t('Library unavailable. You can still open this file temporarily.') }}
+      </p>
+    }
+    <div class="mt-4 flex flex-wrap gap-3">
+      <button rv-button type="button" class="rv-outline" (click)="openTemporary()">
+        {{ t('Open temporarily') }}
+      </button>
+      <button rv-button [disabled]="!projects().length" type="submit">
+        {{ t('Import') }}
+      </button>
+      <button rv-button type="button" class="rv-outline" (click)="cancel()">
+        {{ t('Cancel') }}
+      </button>
     </div>
   </form>
 </app-dialog>

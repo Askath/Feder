@@ -1,3 +1,4 @@
+import { locale, translate } from '../../language';
 import { dispatchWithIdentity, savedIdentity } from './identity-history';
 import { inlineCompletion } from './inline-completion';
 import { AISettings } from '../ai/ai-settings';
@@ -37,9 +38,11 @@ import { defaultEditorPreferences, fontName } from './editor-preferences';
   host: { class: 'flex min-h-0 min-w-0 flex-1', '[class.ai-enabled]': 'ai.current().enabled' },
 })
 export class Editor implements AfterViewInit, OnDestroy {
+  protected readonly t = translate;
   readonly preferences = input(defaultEditorPreferences);
   readonly viewMode = model<ViewMode>('split');
   readonly edited = output();
+  readonly saveRequested = output();
   readonly projectId = input<string>();
   readonly noteId = input<string>();
   readonly completionError = output<string>();
@@ -88,6 +91,31 @@ export class Editor implements AfterViewInit, OnDestroy {
   private readonly previewHost = viewChild<Preview, ElementRef<HTMLElement>>('previewHost', {
     read: ElementRef,
   });
+  private readonly keyBindings = new Compartment();
+  private readonly vimEnabled = computed(() => !!this.preferences().vim);
+  private vimExtension?: ReturnType<typeof import('./vim-mode').vimMode>;
+  private readonly syncBindings = effect((cleanup) => {
+    let current = true;
+    cleanup(() => {
+      current = false;
+    });
+    if (!this.vimEnabled()) {
+      this.vimExtension = undefined;
+      this.editor?.dispatch({ effects: this.keyBindings.reconfigure([]) });
+      return;
+    }
+    void import('./vim-mode')
+      .then(({ vimMode }) => {
+        if (!current) return;
+        this.vimExtension = vimMode(() => {
+          this.saveRequested.emit();
+        });
+        this.editor?.dispatch({ effects: this.keyBindings.reconfigure(this.vimExtension) });
+      })
+      .catch(() => {
+        if (current) this.completionError.emit(translate('Could not load Vim mode.'));
+      });
+  });
   private readonly themeCompartment = new Compartment();
   private readonly appearanceEffect = effect(() => {
     const theme = resolveTheme(this.preferences().theme);
@@ -107,7 +135,60 @@ export class Editor implements AfterViewInit, OnDestroy {
   private lastScrollSource: 'editor' | 'preview' = 'editor';
   protected readonly previewMarkdown = signal('');
   readonly words = computed(() => this.previewMarkdown().match(/\S+/g)?.length ?? 0);
-  readonly position = signal('Ln 1, Col 1');
+  private readonly cursor = signal({ line: 1, column: 1 });
+  private readonly numbers = computed(() => new Intl.NumberFormat(locale()));
+  readonly position = computed(() => {
+    const { line, column } = this.cursor();
+    return (
+      translate('Ln') +
+      ' ' +
+      this.numbers().format(line) +
+      ', ' +
+      translate('Col') +
+      ' ' +
+      this.numbers().format(column)
+    );
+  });
+  private readonly language = new Compartment();
+  private readonly localizedEditor = computed(() => [
+    EditorView.contentAttributes.of({ 'aria-label': translate('Markdown editor') }),
+    EditorState.phrases.of(
+      Object.fromEntries(
+        [
+          'Find',
+          'Replace',
+          'next',
+          'previous',
+          'all',
+          'match case',
+          'regexp',
+          'by word',
+          'replace',
+          'replace all',
+          'close',
+          'Go to line',
+          'go',
+          'current match',
+          'on line',
+          'replaced $ matches',
+          'replaced match on line $',
+          'Completions',
+          'folded code',
+          'unfold',
+          'Control character',
+          'Selection deleted',
+          'to',
+          'Fold line',
+          'Unfold line',
+        ].map((key) => [key, translate(key)]),
+      ),
+    ),
+  ]);
+  private readonly syncLanguage = effect(() => {
+    const extensions = this.localizedEditor();
+    this.editor?.scrollDOM.setAttribute('aria-label', translate('Editor scroll area'));
+    this.editor?.dispatch({ effects: this.language.reconfigure(extensions) });
+  });
 
   private readonly previewScrollEffect = effect((onCleanup) => {
     const preview = this.previewHost()?.nativeElement;
@@ -140,7 +221,7 @@ export class Editor implements AfterViewInit, OnDestroy {
     });
     this.editor.scrollDOM.tabIndex = 0;
     this.editor.scrollDOM.setAttribute('role', 'region');
-    this.editor.scrollDOM.setAttribute('aria-label', 'Editor scroll area');
+    this.editor.scrollDOM.setAttribute('aria-label', translate('Editor scroll area'));
     this.editor.scrollDOM.addEventListener('scroll', this.onEditorScroll, { passive: true });
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => {
@@ -225,7 +306,7 @@ export class Editor implements AfterViewInit, OnDestroy {
     this.editor.setState(this.createEditorState(markdownText));
     clearTimeout(this.previewTimer);
     this.previewTimer = undefined;
-    this.position.set('Ln 1, Col 1');
+    this.cursor.set({ line: 1, column: 1 });
     this.previewMarkdown.set(markdownText);
     this.editor.scrollDOM.scrollTop = 0;
     const preview = this.previewHost()?.nativeElement;
@@ -362,6 +443,7 @@ export class Editor implements AfterViewInit, OnDestroy {
           this.writingRequested.emit();
         }),
         selectionTools,
+        this.keyBindings.of(this.vimExtension ?? []),
         basicSetup,
         savedIdentity,
         markdown(),
@@ -371,14 +453,12 @@ export class Editor implements AfterViewInit, OnDestroy {
         this.themeCompartment.of(resolveTheme(this.preferences().theme).editor),
         this.editable.of(EditorView.editable.of(true)),
         EditorView.lineWrapping,
-        EditorView.contentAttributes.of({ 'aria-label': 'Markdown editor' }),
+        this.language.of(this.localizedEditor()),
         EditorView.updateListener.of((update) => {
           if (update.selectionSet || update.docChanged) {
             const pos = update.state.selection.main.head;
             const line = update.state.doc.lineAt(pos);
-            this.position.set(
-              'Ln ' + line.number.toString() + ', Col ' + (pos - line.from + 1).toString(),
-            );
+            this.cursor.set({ line: line.number, column: pos - line.from + 1 });
           }
           if (update.docChanged) {
             if (update.transactions.some((t) => t.docChanged && !t.isUserEvent('saved')))

@@ -1,4 +1,5 @@
 import { RvButton } from '@askath/raven';
+import { translate } from '../../../../language';
 import { Component, output, viewChild } from '@angular/core';
 import { Dialog } from '../dialog';
 
@@ -8,6 +9,7 @@ import { Dialog } from '../dialog';
   templateUrl: './unsaved-dialog.html',
 })
 export class UnsavedDialog {
+  protected readonly t = translate;
   private readonly dialog = viewChild.required(Dialog);
   readonly saved = output();
   readonly discarded = output();

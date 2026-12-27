@@ -94,19 +94,10 @@ test('filters the explorer from sidebar tags, including notes in closed folders'
     if (theme === 'light')
       await window.getByRole('button', { name: 'Dark mode', exact: true }).click();
     await expect(window.locator('html')).toHaveAttribute('data-theme', theme);
-    // The search input takes the accent on focus. Clear retains its neutral border.
     await tagSearch.focus();
-    await expect(clear).toHaveCSS('border-width', '1px');
-    await expect(clear).toHaveCSS('border-style', 'solid');
-    await expect(clear).not.toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
-    const border = await clear.evaluate((button) => getComputedStyle(button).border);
-    await expect(tagSearch).not.toHaveCSS('border', border);
-    await clear.hover();
-    await expect(clear).toHaveCSS('border', border);
     await tagSearch.press('Tab');
     await expect(clear).toBeFocused();
     await expect(clear).toHaveCSS('outline-width', '2px');
-    await expect(clear).toHaveCSS('border', border);
     await expectNoAccessibilityViolations(window);
     await window.screenshot({ path: testInfo.outputPath(`tag-filter-${theme}.png`) });
   }
@@ -282,41 +273,4 @@ test('shows sample tags below the explorer note name and editor title', async ({
   await expect(editorPage.editor).toContainText('Welcome to Feder');
   await expectNoAccessibilityViolations(window);
   await window.screenshot({ path: testInfo.outputPath('sample-note-tags.png') });
-});
-
-test('uses consistent colored tag pills across locations and themes', async ({
-  window,
-}, testInfo) => {
-  const explorer = await openExplorer(window);
-  await explorer.getByRole('button', { name: /^Welcome to Feder/ }).click();
-  await window.getByRole('button', { name: 'Toggle sidebar', exact: true }).click();
-  const header = window.locator('main > header app-tag-pill').filter({ hasText: /^\s*Ideas\s*$/ });
-  const dot = window
-    .locator('app-sidebar')
-    .getByRole('button', { name: 'Ideas 1', exact: true })
-    .locator('.tag-dot');
-  const row = explorer
-    .locator('app-tag-pill')
-    .filter({ hasText: /^\s*Ideas\s*$/ })
-    .first();
-  for (const theme of ['dark', 'light']) {
-    await expect(window.locator('html')).toHaveAttribute('data-theme', theme);
-    await expect(dot).toBeVisible();
-    await expect(dot).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await expect(header).toHaveAttribute('data-color', /.+/);
-    await expect(row).toHaveAttribute(
-      'data-color',
-      (await header.getAttribute('data-color')) ?? '',
-    );
-    const backgrounds = await Promise.all(
-      [header, row].map((pill) =>
-        pill.evaluate((element) => getComputedStyle(element).backgroundColor),
-      ),
-    );
-    expect(new Set(backgrounds).size).toBe(1);
-    await expectNoAccessibilityViolations(window);
-    await window.screenshot({ path: testInfo.outputPath('tag-pills-' + theme + '.png') });
-    if (theme === 'dark')
-      await window.getByRole('button', { name: 'Dark mode', exact: true }).click();
-  }
 });

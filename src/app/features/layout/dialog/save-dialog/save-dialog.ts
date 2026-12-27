@@ -1,4 +1,5 @@
 import { RvButton, RvTextField } from '@askath/raven';
+import { translate } from '../../../../language';
 import { Component, ElementRef, output, viewChild } from '@angular/core';
 import { Dialog } from '../dialog';
 
@@ -8,6 +9,7 @@ import { Dialog } from '../dialog';
   templateUrl: './save-dialog.html',
 })
 export class SaveDialog {
+  protected readonly t = translate;
   private readonly dialog = viewChild.required(Dialog);
   private readonly titleInput = viewChild.required<ElementRef<HTMLInputElement>>('title');
   readonly submitted = output<string>();

@@ -1,5 +1,14 @@
 // @ts-check
 
+const { CreationChanged } = require('./creation-changed.cjs');
+const { recordSecurityEvent } = require('./security-events');
+
+/** @param {string} message */
+function rejectRequest(message) {
+  recordSecurityEvent('ipc-rejected');
+  return new Error(message);
+}
+
 const schemas = require('./ipc-schemas');
 
 /** @import { Channel, Handlers, CommandHandlers, Notifications, Requests, Responses } from '../../shared/ipc' */
@@ -8,6 +17,19 @@ const schemas = require('./ipc-schemas');
 
 /** @type {Requests} */
 const requests = schemas.requests;
+const publicErrors = new Set([
+  'REVISION_CONFLICT: Note revision conflict',
+  'Note revision or folder conflict',
+  'Project not found',
+  'Note not found',
+  'Folder not found',
+  'Template not found',
+  'A project with that name already exists',
+  'A folder with that name already exists',
+  'Project name is required',
+  'Folder name is required',
+  'Choose a CSS file',
+]);
 /** @type {Responses} */
 const responses = schemas.responses;
 
@@ -40,13 +62,37 @@ function registerHandlers(ipc, findWindow, handlers, commands) {
   function register(channel) {
     ipc.handle(channel, async (event, ...raw) => {
       const sender = context(event);
-      if (!sender) throw new Error('Window not found');
+      if (!sender) throw rejectRequest('Window not found');
       const request = requests[channel].safeParse(raw);
       // Never include user content or credentials in validation errors.
-      if (!request.success) throw new Error('Invalid request for ' + channel);
-      const result = await handlers[channel](sender, ...request.data);
+      if (!request.success) throw rejectRequest('Invalid request for ' + channel);
+      let result;
+      try {
+        result = await handlers[channel](sender, ...request.data);
+      } catch (error) {
+        recordSecurityEvent(
+          channel === 'finish-import' || channel === 'place-image'
+            ? 'import-rejected'
+            : 'operation-failed',
+        );
+        if (
+          error instanceof CreationChanged &&
+          (channel === 'save-note' || channel === 'copy-note')
+        )
+          throw new Error(error.message);
+        if (error instanceof Error && publicErrors.has(error.message))
+          throw new Error(error.message);
+        if (channel === 'finish-import')
+          throw new Error('Choose a readable UTF-8 Markdown file up to 5 MiB.');
+        if (channel === 'place-image')
+          throw new Error('Choose a PNG or JPEG up to 20 MiB and 16 megapixels.');
+        throw new Error('Could not complete the request.');
+      }
       const response = responses[channel].safeParse(result);
-      if (!response.success) throw new Error('Invalid response for ' + channel);
+      if (!response.success) {
+        recordSecurityEvent('integrity-failure');
+        throw new Error('Invalid response for ' + channel);
+      }
       return response.data;
     });
   }
@@ -55,6 +101,7 @@ function registerHandlers(ipc, findWindow, handlers, commands) {
   ipc.on('ai-cancel', (event, ...args) => {
     const sender = context(event);
     if (sender && args.length === 0) commands['ai-cancel'](sender);
+    else recordSecurityEvent('ipc-rejected');
   });
 }
 

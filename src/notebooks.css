@@ -248,16 +248,6 @@ app-root .notes {
   margin-top: 7px;
   font-size: 11px;
 }
-.note-entry .text-xs:before {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  margin-right: 7px;
-  vertical-align: 1px;
-}
 main {
   container-type: inline-size;
 }
@@ -728,4 +718,8 @@ app-root app-ai-dialog dialog .ai-prompt input:not([type='radio']) {
 }
 app-root app-ai-dialog .ai-prompt:has(input:focus-visible) {
   border-color: var(--accent);
+}
+
+:lang(de) app-editor .reading:before {
+  content: '◉   Vorschau';
 }

@@ -1,15 +1,17 @@
+import { libraryKey } from '../../../library-key';
+import { translate, locale } from '../../../language';
 import { ELECTRON_API } from '../../../electron-api';
 import { ProjectLibrary } from '../../projects/project-library';
 import { groupFolders, groupNotes, folderPaths } from '../../projects/explorer-tree';
-import { Icon } from '../icon/icon';
 import { TagPill } from '../../tags/tag-pill';
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { NgTemplateOutlet } from '@angular/common';
 import {
   type ResourceStatus,
   afterNextRender,
   Component,
   computed,
   ElementRef,
+  effect,
   inject,
   Injector,
   input,
@@ -18,14 +20,6 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import {
-  faArrowDownWideShort,
-  faChevronRight,
-  faFileLines,
-  faFolder,
-  faFolderOpen,
-  faFolderPlus,
-} from '@fortawesome/free-solid-svg-icons';
 import type { Explorer, ExplorerSort, NoteSummary } from '../../../notes.types';
 import { Dialog } from '../dialog/dialog';
 import { parseTagQuery } from '../../tags/tag-query';
@@ -37,7 +31,7 @@ const noteDragType = 'application/x-feder-note';
 
 @Component({
   selector: 'app-project-explorer',
-  imports: [Icon, DatePipe, Dialog, NgTemplateOutlet, TagPill],
+  imports: [Dialog, NgTemplateOutlet, TagPill],
   templateUrl: './project-explorer.html',
   host: {
     class:
@@ -46,6 +40,19 @@ const noteDragType = 'application/x-feder-note';
   },
 })
 export class ProjectExplorer {
+  protected readonly t = translate;
+  private readonly dateFormat = computed(
+    () =>
+      new Intl.DateTimeFormat(locale(), {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      }),
+  );
+  protected formatDate(value: number) {
+    return this.dateFormat().format(value);
+  }
   readonly pinned = input<ReadonlySet<string>>(new Set());
   readonly flat = input(false);
   readonly scope = input('all');
@@ -63,6 +70,42 @@ export class ProjectExplorer {
   readonly projectId = input<string>();
   readonly explorer = input<Explorer>({ notes: [], folders: [], sort: 'recent' });
   readonly activeNoteId = input<string>();
+  readonly displayedNote = input<NoteSummary>();
+  private readonly readRevisions = signal(this.loadReadRevisions());
+  private readonly recordRead = effect(() => {
+    const note = this.displayedNote();
+    if (!note || !this.unread(note)) return;
+    const updated = new Map(this.readRevisions());
+    updated.set(note.id, this.version(note));
+    this.readRevisions.set(updated);
+    try {
+      localStorage.setItem(libraryKey('feder.read-revisions'), JSON.stringify([...updated]));
+    } catch {
+      // Continue showing read state in memory when storage is disabled or full.
+    }
+  });
+
+  private loadReadRevisions(): Map<string, string> {
+    try {
+      return new Map(
+        JSON.parse(localStorage.getItem(libraryKey('feder.read-revisions')) ?? '[]') as [
+          string,
+          string,
+        ][],
+      );
+    } catch {
+      return new Map();
+    }
+  }
+
+  private version(note: NoteSummary): string {
+    return JSON.stringify([note.projectId, note.revision, note.updatedAt]);
+  }
+
+  protected unread(note: NoteSummary): boolean {
+    return this.readRevisions().get(note.id) !== this.version(note);
+  }
+
   readonly tagFilter = input<string>();
   readonly tagFilterCleared = output();
   readonly tagFilterChanged = output<string>();
@@ -81,14 +124,6 @@ export class ProjectExplorer {
     viewChild.required<ElementRef<HTMLButtonElement>>('newFolderButton');
   private readonly draggedNote = signal<NoteSummary | undefined>(undefined);
 
-  protected readonly icons = {
-    create: faFolderPlus,
-    sort: faArrowDownWideShort,
-    folder: faFolder,
-    openFolder: faFolderOpen,
-    chevron: faChevronRight,
-    note: faFileLines,
-  };
   protected readonly sortOpen = signal(false);
   readonly selectedFolder = linkedSignal({
     source: this.projectId,

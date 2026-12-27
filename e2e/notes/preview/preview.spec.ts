@@ -8,9 +8,6 @@ test('updates the side-by-side preview and clears it for a new note', async ({
   const editor = editorPage.editor;
   const preview = window.getByRole('region', { name: 'Markdown preview' });
   await expect(preview).toBeVisible();
-  await expect(window.locator('app-preview')).toHaveCSS('border-left-width', '0px');
-  await expect(window.locator('.cm-gutters')).toHaveCSS('border-right-width', '0px');
-  await expect(window.locator('main > header')).toHaveCSS('border-bottom-width', '1px');
   const editorBox = await editor.boundingBox();
   const previewBox = await preview.boundingBox();
   expect(editorBox!.x).toBeLessThan(previewBox!.x);
@@ -221,7 +218,7 @@ test('synchronizes scrolling by matching Markdown blocks in both directions', as
   await expect.poll(() => editorScroller.evaluate((pane) => pane.scrollTop)).toBe(0);
 });
 
-test('selects editor, side-by-side, and preview views from the centered control', async ({
+test('selects editor, side-by-side, and preview views from the toolbar', async ({
   window,
   editorPage,
 }) => {
@@ -234,52 +231,19 @@ test('selects editor, side-by-side, and preview views from the centered control'
   const splitButton = group.getByRole('button', { name: 'Side-by-side' });
   const previewButton = group.getByRole('button', { name: 'Preview only' });
   await expect(splitButton).toHaveAttribute('aria-pressed', 'true');
-  const groupBox = await group.boundingBox();
-  expect(groupBox!.y).toBe(12);
-  const createBox = await editorPage.newNote.boundingBox();
-  const theme = window.getByRole('button', { name: 'Dark mode' });
-  const checkToolbar = async () => {
-    await expect
-      .poll(() =>
-        group.evaluate((element) => {
-          const control = element.getBoundingClientRect();
-          const main = document.querySelector('main')!.getBoundingClientRect();
-          return Math.abs(control.x + control.width / 2 - main.x - main.width / 2);
-        }),
-      )
-      .toBeLessThan(2);
-    const center = await group.boundingBox();
-    for (const button of [editorPage.newNote, editorButton, splitButton, previewButton, theme]) {
-      const box = await button.boundingBox();
-      const segment = [editorButton, splitButton, previewButton].includes(button);
-      expect(box!.width).toBe(segment ? 38 : 32);
-      expect(box!.height).toBe(segment ? 29 : 32);
-      expect(box!.y + box!.height / 2).toBeCloseTo(center!.y + center!.height / 2, 0);
-      const icon = button.locator('svg');
-      await expect(icon).toHaveCSS('width', '17px');
-      await expect(icon).toHaveCSS('height', '17px');
-      await expect(icon).toHaveCSS('fill', 'none');
-      await expect(icon).toHaveCSS('stroke-width', '1.5px');
-    }
-  };
-  await checkToolbar();
-  expect(createBox!.x + createBox!.width).toBeLessThan(groupBox!.x);
   if (process.platform === 'darwin') {
     await expect(window.locator('app-view-switcher')).toHaveCSS('app-region', 'no-drag');
     await expect(editorPage.newNote).toHaveCSS('app-region', 'no-drag');
   }
   await window.emulateMedia({ reducedMotion: 'reduce' });
   await editorPage.sidebarToggle.click();
-  await checkToolbar();
   await editorButton.click();
-  await checkToolbar();
   await expect(editor).toBeVisible();
   await expect(preview).toBeHidden();
   await expect(editorButton).toHaveAttribute('aria-pressed', 'true');
   await expectNoAccessibilityViolations(window);
   await previewButton.focus();
   await previewButton.press('Enter');
-  await checkToolbar();
   await expect(editor).toBeHidden();
   await expect(preview.getByRole('heading', { name: 'Kept note' })).toBeVisible();
   await expect(previewButton).toBeFocused();

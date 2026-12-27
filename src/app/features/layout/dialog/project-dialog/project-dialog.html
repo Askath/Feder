@@ -1,17 +1,17 @@
 <app-dialog labelledBy="project-dialog-title" (canceled)="clear()">
   @if (mode(); as command) {
     <h2 id="project-dialog-title" class="text-lg font-semibold">
-      {{ command === 'new' ? 'New project' : 'Open project' }}
+      {{ command === 'new' ? t('New project') : t('Open project') }}
     </h2>
     @if (command === 'new') {
       <form (submit)="submit($event, projectField.value)">
-        <label for="project-name" class="mt-4 block">Project name</label>
+        <label for="project-name" class="mt-4 block">{{ t('Project name') }}</label>
         <input rv-text-field id="project-name" #projectField required />
-        <ng-container *ngTemplateOutlet="buttons; context: { $implicit: 'Create project' }" />
+        <ng-container *ngTemplateOutlet="buttons; context: { $implicit: t('Create project') }" />
       </form>
     } @else {
       <form (submit)="submit($event, projectField.value)">
-        <label for="existing-project" class="mt-4 block">Project</label>
+        <label for="existing-project" class="mt-4 block">{{ t('Project') }}</label>
         <select rv-select id="existing-project" #projectField required>
           @for (project of projects(); track project.id) {
             <option [value]="project.id" [selected]="project.id === currentProjectId()">
@@ -19,7 +19,7 @@
             </option>
           }
         </select>
-        <ng-container *ngTemplateOutlet="buttons; context: { $implicit: 'Open' }" />
+        <ng-container *ngTemplateOutlet="buttons; context: { $implicit: t('Open') }" />
       </form>
     }
   }
@@ -27,12 +27,14 @@
 
 <ng-template #buttons let-submitLabel>
   @if (error()) {
-    <p role="alert" class="mt-2 text-sm text-danger">{{ error() }}</p>
+    <p role="alert" class="mt-2 text-sm text-danger">{{ t(error()) }}</p>
   }
   <div class="mt-4 flex gap-3">
     <button rv-button type="submit">
       {{ submitLabel }}
     </button>
-    <button rv-button type="button" class="rv-outline" (click)="cancel()">Cancel</button>
+    <button rv-button type="button" class="rv-outline" (click)="cancel()">
+      {{ t('Cancel') }}
+    </button>
   </div>
 </ng-template>

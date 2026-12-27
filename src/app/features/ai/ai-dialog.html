@@ -1,11 +1,13 @@
 <app-dialog labelledBy="ai-title" (canceled)="close()">
   <form (submit)="$event.preventDefault(); submit(field.value)" class="-m-2 text-sm">
-    <h2 id="ai-title" class="sr-only">{{ writing() ? 'Writing tools' : 'Ask this project' }}</h2>
+    <h2 id="ai-title" class="sr-only">
+      {{ writing() ? t('Writing tools') : t('Ask this project') }}
+    </h2>
     @if (turns().length) {
       <div
         #transcript
         role="region"
-        aria-label="Answer"
+        [attr.aria-label]="t('Answer')"
         [attr.aria-busy]="waiting()"
         aria-live="polite"
         tabindex="0"
@@ -40,18 +42,18 @@
         class="min-w-0 flex-1 py-1 text-base placeholder:text-muted"
         [readOnly]="waiting()"
         (input)="result.set('')"
-        [attr.aria-label]="writing() ? 'Instruction' : 'Question'"
+        [attr.aria-label]="writing() ? t('Instruction') : t('Question')"
         [placeholder]="
           writing()
-            ? 'Describe a change…'
+            ? t('Describe a change…')
             : history().length
-              ? 'Ask a follow-up…'
-              : 'Ask this project…'
+              ? t('Ask a follow-up…')
+              : t('Ask this project…')
         "
       />
       <button
         type="submit"
-        [attr.aria-label]="writing() ? 'Preview' : 'Ask'"
+        [attr.aria-label]="writing() ? t('Preview') : t('Ask')"
         [disabled]="waiting()"
         class="grid size-7 place-items-center rounded-full! bg-accent"
       >
@@ -72,7 +74,7 @@
       <button
         type="button"
         class="grid size-7 place-items-center text-muted"
-        aria-label="Close"
+        [attr.aria-label]="t('Close')"
         (click)="close()"
       >
         <svg
@@ -109,41 +111,43 @@
             >
               <path [attr.d]="preset.path" />
             </svg>
-            {{ preset.label }}
+            {{ t(preset.label) }}
           </button>
         }
       </div>
     }
     <div aria-live="polite" class="flow-root leading-relaxed">
       @if (waiting() && !result() && turns().length === history().length) {
-        <p role="status">Thinking…</p>
+        <p role="status">{{ t('Thinking…') }}</p>
       }
       @if (error()) {
-        <p role="alert" class="text-sm text-danger">{{ error() }}</p>
+        <p role="alert" class="text-sm text-danger">{{ t(error()) }}</p>
       }
       @if (writing() && result()) {
         <div
           tabindex="0"
           role="region"
-          aria-label="Suggested Markdown"
+          [attr.aria-label]="t('Suggested Markdown')"
           [attr.aria-busy]="waiting()"
           class="max-h-[40vh] overflow-auto whitespace-pre-wrap wrap-anywhere pt-3"
         >
           {{ result() }}
         </div>
         @if (!waiting()) {
-          <button rv-button type="button" class="mt-3 float-right" (click)="apply()">Apply</button>
+          <button rv-button type="button" class="mt-3 float-right" (click)="apply()">
+            {{ t('Apply') }}
+          </button>
         }
       }
     </div>
     <p class="mt-2 text-xs text-muted">
       @if (ai.current().provider === 'apple') {
-        {{ writing() ? 'Processed on this Mac.' : 'Read only · Processed on this Mac.' }}
+        {{ writing() ? t('Processed on this Mac.') : t('Read only · Processed on this Mac.') }}
       } @else {
         {{
           writing()
-            ? 'Only your selection and prompt go to the provider.'
-            : 'Read only · Your provider receives recent chat and saved note excerpts.'
+            ? t('Only your selection and prompt go to the provider.')
+            : t('Read only · Your provider receives recent chat and saved note excerpts.')
         }}
       }
     </p>

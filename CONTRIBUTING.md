@@ -85,3 +85,16 @@ Use the docmd CLI (0.10.3) from the repository root. Each serve command builds i
 | Internal specs | `docs/spec/` | `pnpm build-specs` | `pnpm serve-specs` | `spec-site/`  |
 
 Publish only `guide-site/`. The legacy `site/` directory may contain old internal pages.
+
+## Security
+
+Read [security reporting](SECURITY.md) and [desktop security](docs/spec/security.md) before sharing diagnostics.
+
+## MCP integration
+
+The [standalone MCP repository](https://github.com/Askath/Feder-MCP) owns the server,
+contract tests, skills and examples. Run `pnpm test:mcp` to type-check and run that
+suite against this checkout's note service. The first run downloads a pinned test
+fixture into `.mcp-tests/` via Git. The same fixture supports Playwright's note
+concurrency and draft recovery tests. To upgrade it, review the server changes,
+update the commit in `scripts/mcp-fixture.mjs`, and run both suites before merging.
