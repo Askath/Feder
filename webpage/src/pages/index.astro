@@ -1,0 +1,149 @@
+---
+import '../site.css';
+import icon from '../../../assets/feder.svg?url';
+import light from '../../../.github/screenshots/raven-light.png';
+import dark from '../../../.github/screenshots/raven-dark.png';
+
+const repository = 'https://github.com/Askath/Feder';
+const releases = repository + '/releases';
+const guides = 'https://askath.github.io/Feder/';
+const links = [
+  ['Overview', '#overview'],
+  ['Features', '#features'],
+  ['Guides', guides],
+  ['GitHub', repository],
+];
+const features = [
+  [
+    'Write',
+    'Keep the preview in sight',
+    'See headings, lists and tables take shape as you type. Press ⌘P to open split view.',
+  ],
+  [
+    'Organize',
+    'Give each project a home',
+    'Keep field notes and work notes in separate projects. Group notes in folders and tag them by subject.',
+  ],
+  [
+    'Search',
+    'Find the line you remember',
+    'Press ⌘O to search your project by title, tag or a phrase from the note.',
+  ],
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Write Markdown on your Mac with a live preview. Organize local notes into projects, folders and tags with Feder."
+    />
+    <link rel="icon" href={icon} />
+    <title>Feder — Markdown notes for macOS</title>
+  </head>
+  <body id="overview">
+    <header class="relative mx-auto">
+      <nav class="glass flex items-center justify-between rounded-full" aria-label="Main">
+        <a href="#overview" class="brand flex items-center gap-2">
+          <img src={icon} width="25" height="25" alt="" />
+          Feder
+        </a>
+        <button
+          id="menu"
+          class="order-last size-11 cursor-pointer md:hidden"
+          aria-controls="links"
+          aria-expanded="false"
+          aria-label="Menu"
+        >
+          <svg
+            width="24"
+            height="24"
+            class="mx-auto"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path d="M3 8h18M3 16h18" />
+          </svg>
+        </button>
+        <div
+          id="links"
+          class="absolute flex max-md:flex-col md:left-1/2 md:-translate-x-1/2 md:gap-9"
+        >
+          {links.map(([label, href]) => (
+            <a class="py-3" href={href}>
+              {label}
+            </a>
+          ))}
+        </div>
+        <a data-ripple-light="true" href={releases} class="pill max-md:ml-auto">
+          Download
+        </a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero text-center" aria-labelledby="headline">
+        <p class="label">Markdown for macOS</p>
+        <h1 id="headline">A quieter place to think.</h1>
+        <p class="intro mx-auto text-balance">
+          Write in Markdown, organize your field notes and see every change as you type.
+          <br /> Your notes stay on your Mac.
+        </p>
+        <a data-ripple-light="true" href={releases} class="pill">
+          Get Feder
+        </a>
+        <picture class="preview block mx-auto overflow-hidden">
+          <source media="(prefers-color-scheme: dark)" srcset={dark.src} />
+          <img
+            src={light.src}
+            width={light.width}
+            height={light.height}
+            fetchpriority="high"
+            alt="Feder field journal with folders and tags, Markdown for Ravens at first light and its live preview side by side."
+          />
+        </picture>
+      </section>
+      <section id="features" class="mx-auto grid gap-10 md:grid-cols-3" aria-label="Features">
+        {features.map(([label, title, description]) => (
+          <article>
+            <p class="label">{label}</p>
+            <h2>{title}</h2>
+            <p>{description}</p>
+          </article>
+        ))}
+      </section>
+    </main>
+    <footer class="mx-auto flex flex-wrap items-center justify-between gap-5 py-10">
+      <a href={guides}>Read the user guide ↗</a>
+      <a data-ripple-light="true" href={releases} class="pill">
+        Download for Apple silicon
+      </a>
+    </footer>
+    <script>
+      if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+        import('@material-tailwind/html/scripts/ripple.js');
+      }
+      const button = document.querySelector<HTMLButtonElement>('#menu')!;
+
+      const closeMenu = () => {
+        button.ariaExpanded = 'false';
+      };
+      button.addEventListener('click', () => {
+        button.ariaExpanded = String(button.ariaExpanded !== 'true');
+      });
+      document.addEventListener('click', (event) => {
+        if (event.target instanceof Node && !button.contains(event.target)) closeMenu();
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && button.ariaExpanded === 'true') {
+          closeMenu();
+          button.focus();
+        }
+      });
+    </script>
+  </body>
+</html>
