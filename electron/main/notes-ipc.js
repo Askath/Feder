@@ -12,6 +12,7 @@ const { peekImport, takeImport, pickMarkdown } = require('./markdown-import');
 const { DialogRuns } = require('./dialog-runs');
 const { LibraryConnection } = require('./library-connection.cjs');
 const { LibrarySession } = require('./library-session');
+const { syncWindowBackground } = require('./window-background');
 
 const dialogs = new DialogRuns();
 /** @type {WeakMap<Electron.BrowserWindow, import('../../shared/desktop-api').ProjectCommand>} */
@@ -180,9 +181,15 @@ function registerNoteHandlers() {
       'create-project': (_, name) => getLibrary().createProject(name),
       'open-project': (_, projectId) => getLibrary().openProject(projectId),
       'set-language': (_, language) => require('./language').setLanguage(language),
-      'get-editor-preferences': () => localLibrary().getEditorPreferences(),
-      'save-editor-preferences': (_, preferences) =>
-        localLibrary().saveEditorPreferences(preferences),
+      'get-editor-preferences': ({ window }) => {
+        const preferences = localLibrary().getEditorPreferences();
+        syncWindowBackground(window, preferences.theme);
+        return preferences;
+      },
+      'save-editor-preferences': ({ window }, preferences) => {
+        localLibrary().saveEditorPreferences(preferences);
+        syncWindowBackground(window, preferences.theme);
+      },
       'get-projects': async () => ({
         ...(await getLibrary().getProjects()),
         remote: connection.remote,

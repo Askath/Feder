@@ -4,6 +4,7 @@ const { app, BrowserWindow, screen, shell } = require('electron');
 const path = require('node:path');
 
 const { minimum, readBounds, saveBounds } = require('./window-bounds');
+const { windowBackground } = require('./window-background');
 
 const productionPreferences = Object.freeze({
   preload: path.join(__dirname, '../preload/index.js'),
@@ -30,6 +31,7 @@ function createWindow() {
   );
   const win = new BrowserWindow({
     name: 'Feder',
+    ...windowBackground(),
     ...(bounds ?? { width: 1360, height: 860 }),
     ...minimum,
     // Preserve native display modes and migrate existing profiles on their first launch.
