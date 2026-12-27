@@ -1,3 +1,4 @@
+import { RvButton, RvTextField, RvSelect } from '@askath/raven';
 import { translate } from '../../../../language';
 import { NgTemplateOutlet } from '@angular/common';
 import {
@@ -16,7 +17,7 @@ import { Dialog } from '../dialog';
 
 @Component({
   selector: 'app-project-dialog',
-  imports: [Dialog, NgTemplateOutlet],
+  imports: [RvButton, RvTextField, RvSelect, Dialog, NgTemplateOutlet],
   templateUrl: './project-dialog.html',
 })
 export class ProjectDialog {

@@ -1,10 +1,11 @@
+import { RvButton } from '@askath/raven';
 import { translate } from '../../../../language';
 import { Component, output, viewChild } from '@angular/core';
 import { Dialog } from '../dialog';
 
 @Component({
   selector: 'app-unsaved-dialog',
-  imports: [Dialog],
+  imports: [Dialog, RvButton],
   templateUrl: './unsaved-dialog.html',
 })
 export class UnsavedDialog {

@@ -1,10 +1,11 @@
+import { RvButton, RvTextField } from '@askath/raven';
 import { translate } from '../../../../language';
 import { Component, ElementRef, output, viewChild } from '@angular/core';
 import { Dialog } from '../dialog';
 
 @Component({
   selector: 'app-save-dialog',
-  imports: [Dialog],
+  imports: [RvButton, RvTextField, Dialog],
   templateUrl: './save-dialog.html',
 })
 export class SaveDialog {

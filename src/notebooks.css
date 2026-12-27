@@ -35,7 +35,7 @@ app-root textarea:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-app-root button:enabled:hover {
+app-root button:where(:not(.rv-button)):enabled:hover {
   background-color: var(--hover);
 }
 svg.nb,
@@ -448,12 +448,12 @@ app-root dialog::backdrop {
 app-root dialog h2 {
   letter-spacing: -0.03em;
 }
-app-root dialog :is(input:not([type='radio']), select, textarea) {
+app-root dialog :is(input:not([type='radio']), select, textarea):not(.rv-input, .rv-checkbox) {
   background: var(--canvas);
   border: var(--edge);
   border-radius: 8px;
 }
-app-root dialog :is(button, .theme-card) {
+app-root dialog :is(button:not(.rv-button), .theme-card) {
   border-radius: 8px;
 }
 app-root dialog button.bg-accent {

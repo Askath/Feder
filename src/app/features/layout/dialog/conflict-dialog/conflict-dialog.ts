@@ -1,3 +1,4 @@
+import { RvButton } from '@askath/raven';
 import { translate } from '../../../../language';
 import { effect, input, Component, output, viewChild } from '@angular/core';
 import { Dialog } from '../dialog';
@@ -6,7 +7,7 @@ type Choice = 'copy' | 'reload' | 'cancel';
 
 @Component({
   selector: 'app-conflict-dialog',
-  imports: [Dialog],
+  imports: [RvButton, Dialog],
   templateUrl: './conflict-dialog.html',
 })
 export class ConflictDialog {

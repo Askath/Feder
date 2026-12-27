@@ -1,3 +1,4 @@
+import { RvButton, RvTextField } from '@askath/raven';
 import { translate } from '../../../../language';
 import {
   CdkVirtualScrollViewport,
@@ -28,7 +29,14 @@ import { rankNotes } from '../../../notes/note-search';
 
 @Component({
   selector: 'app-open-note-dialog',
-  imports: [Dialog, CdkVirtualScrollViewport, CdkFixedSizeVirtualScroll, CdkVirtualForOf],
+  imports: [
+    RvButton,
+    RvTextField,
+    Dialog,
+    CdkVirtualScrollViewport,
+    CdkFixedSizeVirtualScroll,
+    CdkVirtualForOf,
+  ],
   templateUrl: './open-note-dialog.html',
 })
 export class OpenNoteDialog {

@@ -8,13 +8,13 @@
     }}
   </p>
   <div class="mt-4 flex flex-wrap gap-2 text-sm">
-    <button class="rounded bg-accent px-3 py-2 text-on-accent" (click)="choose('copy')">
+    <button rv-button (click)="choose('copy')">
       {{ t('Save a copy') }}
     </button>
-    <button class="rounded border border-line px-3 py-2" (click)="choose('reload')">
+    <button rv-button class="rv-outline" (click)="choose('reload')">
       {{ t('Reopen saved version') }}
     </button>
-    <button class="rounded border border-line px-3 py-2" (click)="choose('cancel')">
+    <button rv-button class="rv-outline" (click)="choose('cancel')">
       {{ t('Cancel') }}
     </button>
   </div>

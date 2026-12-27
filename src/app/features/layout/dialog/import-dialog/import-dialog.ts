@@ -1,3 +1,4 @@
+import { RvButton, RvSelect } from '@askath/raven';
 import { translate } from '../../../../language';
 import { Component, ElementRef, output, signal, viewChild } from '@angular/core';
 import type { Project } from '../../../../notes.types';
@@ -5,7 +6,7 @@ import { Dialog } from '../dialog';
 
 @Component({
   selector: 'app-import-dialog',
-  imports: [Dialog],
+  imports: [RvButton, RvSelect, Dialog],
   templateUrl: './import-dialog.html',
 })
 export class ImportDialog {

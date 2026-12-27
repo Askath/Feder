@@ -1,0 +1,82 @@
+:root[data-palette='raven'] {
+  & app-editor {
+    --pane-label-height: 36px;
+    overflow: hidden;
+    border: 1px solid var(--glass-edge);
+    border-radius: var(--glass-radius);
+    background-color: var(--glass-fill);
+  }
+
+  & app-editor :is(.source, .reading) {
+    background-color: transparent;
+  }
+
+  & app-editor .reading:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  /* Keep the native CodeMirror text layer and its anchored popups unfiltered. */
+  & app-editor .source :is(.cm-editor, .cm-gutters) {
+    background-color: transparent;
+  }
+
+  & app-editor .source {
+    padding-top: var(--pane-label-height);
+  }
+
+  & app-editor :is(.source, .reading)::before {
+    height: var(--pane-label-height);
+    padding-inline-start: 22px;
+    font: 600 12px/var(--pane-label-height) var(--font-sans);
+    color: var(--body-text);
+    letter-spacing: 0.02em;
+  }
+
+  & app-editor [role='separator'] {
+    width: max(8px, var(--pane-gap));
+    align-items: center;
+    background: linear-gradient(var(--glass-edge) 0 0) center / 1px 100% no-repeat;
+  }
+
+  & app-editor [role='separator'] > span {
+    width: 3px;
+    height: 32px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--muted) 45%, transparent);
+  }
+
+  & app-editor [role='separator']:is(:hover, :focus-visible) > span {
+    background: var(--accent);
+  }
+
+  & app-editor .reading .preview {
+    font-family: var(--font-sans);
+  }
+
+  & app-editor .reading .preview :is(h1, h2, h3) {
+    font-family: 'Cormorant Garamond Variable', Georgia, serif;
+    font-weight: 650;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+
+  & app-editor .reading .preview h1 {
+    font-size: 2.25em;
+  }
+
+  & app-editor .reading .preview h2 {
+    font-size: 1.75em;
+  }
+
+  & app-editor .reading .preview h3 {
+    font-size: 1.4em;
+  }
+
+  & app-footer footer {
+    border-top: 0;
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    color: var(--body-text);
+  }
+}

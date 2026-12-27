@@ -55,6 +55,20 @@ describe('SettingsDialog', () => {
     vi.unstubAllGlobals();
   });
 
+  it('renders Raven controls and saves the selected palette', async () => {
+    const { host, click, fixture, save } = setup();
+    expect(host.querySelector('select.rv-input')).toBeTruthy();
+    expect(host.querySelector('input.rv-input')).toBeTruthy();
+    expect(host.querySelector('button.rv-button[type=submit]')).toBeTruthy();
+    click('Theme');
+    const radio = host.querySelector<HTMLInputElement>('input[value="raven-light"]');
+    expect(radio).toBeTruthy();
+    radio?.click();
+    click('Save');
+    await fixture.whenStable();
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ theme: 'raven-light' }));
+  });
+
   it('lists each installed family once and restores a legacy choice', async () => {
     vi.stubGlobal('queryLocalFonts', () =>
       Promise.resolve([{ family: 'Menlo' }, { family: 'Arial' }, { family: 'Menlo' }]),

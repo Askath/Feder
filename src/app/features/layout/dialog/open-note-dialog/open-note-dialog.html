@@ -7,6 +7,7 @@
       templates() ? t('Search templates') : t('Search notes and content')
     }}</label>
     <input
+      rv-text-field
       #search
       [placeholder]="
         templates()
@@ -95,18 +96,15 @@
       <span class="text-xs text-muted flex-1">{{ t('↑ ↓ Navigate · Enter Select') }}</span>
       @if (!templates()) {
         <button
+          rv-button
           type="button"
-          class="px-2 py-1 text-sm text-accent"
+          class="rv-quiet"
           (click)="updateQuery(commanding() ? '' : '> '); search.focus()"
         >
           {{ commanding() ? t('Notes') : t('> Commands') }}
         </button>
       }
-      <button
-        type="button"
-        class="rounded border border-line px-3 py-1.5 text-sm focus-visible:outline-2"
-        (click)="cancel()"
-      >
+      <button rv-button type="button" class="rv-outline" (click)="cancel()">
         {{ t('Cancel') }}
       </button>
     </div>

@@ -1,3 +1,4 @@
+import { RvButton, RvSelect, RvTextField, RvCheckbox } from '@askath/raven';
 import { LibrarySettings } from './library-settings';
 import type { LibraryChoice } from '../../../../notes.types';
 import { NoteSession } from '../../../notes/note-session';
@@ -19,7 +20,7 @@ type SettingsPage = 'font' | 'theme' | 'css' | 'library' | 'keys' | 'ai';
 
 @Component({
   selector: 'app-settings-dialog',
-  imports: [Dialog, LibrarySettings],
+  imports: [RvButton, RvSelect, RvTextField, RvCheckbox, Dialog, LibrarySettings],
   templateUrl: './settings-dialog.html',
 })
 export class SettingsDialog {

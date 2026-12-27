@@ -1,3 +1,4 @@
+import { RvButton } from '@askath/raven';
 import { translate } from '../../language';
 import { AISettings } from './ai-settings';
 import {
@@ -23,7 +24,7 @@ interface SelectionEdit {
 
 @Component({
   selector: 'app-ai-dialog',
-  imports: [Dialog],
+  imports: [RvButton, Dialog],
   templateUrl: './ai-dialog.html',
 })
 export class AiDialog {

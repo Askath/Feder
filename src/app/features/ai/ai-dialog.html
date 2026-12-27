@@ -134,11 +134,7 @@
           {{ result() }}
         </div>
         @if (!waiting()) {
-          <button
-            type="button"
-            class="mt-3 float-right rounded-lg bg-accent px-3 py-1.5 text-on-accent"
-            (click)="apply()"
-          >
+          <button rv-button type="button" class="mt-3 float-right" (click)="apply()">
             {{ t('Apply') }}
           </button>
         }
