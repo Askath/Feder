@@ -91,11 +91,15 @@ if (isMacOS()) {
 
 ## Status
 
-State: draft
+> Keep exactly one status tag in the note’s YAML, for example `tags: [design, "status:draft"]`.
+> Start with `status:draft`. Replace only that tag as work moves to `status:active`,
+> `status:paused`, `status:abandoned` or `status:completed`. A tag never grants approval.
+> Record approval, checks, blockers and next steps here.
 
 - Approval and agreed scope
 - [ ] **Phase 1** — Record changes and check results.
 - [ ] **Phase 2** — Record changes and check results.
+- Last successful check
 - Blockers and next action
 
 ## Follow-up

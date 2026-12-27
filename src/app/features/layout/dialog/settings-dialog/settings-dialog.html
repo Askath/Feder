@@ -1,68 +1,90 @@
 <app-dialog labelledBy="settings-title" [cancelable]="!saving()" (canceled)="cancel()">
   <form (submit)="save($event)">
-    <h2 id="settings-title" class="text-lg font-semibold">Settings</h2>
+    <h2 id="settings-title" class="text-lg font-semibold">{{ t('Settings') }}</h2>
     <div
       role="group"
-      aria-label="Settings pages"
+      [attr.aria-label]="t('Settings pages')"
       class="mt-3 flex flex-wrap gap-1 border-b border-line pb-2"
     >
       <button
         #fontPage
         type="button"
+        [disabled]="switching()"
         [attr.aria-pressed]="page() === 'font'"
         class="cursor-pointer rounded px-3 py-1.5 aria-pressed:bg-accent aria-pressed:text-on-accent hover:bg-ink/15 aria-pressed:hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-        (click)="page.set('font')"
+        (click)="selectPage('font')"
       >
-        Font
+        {{ t('Font') }}
       </button>
       <button
         type="button"
+        [disabled]="switching()"
         [attr.aria-pressed]="page() === 'theme'"
         class="cursor-pointer rounded px-3 py-1.5 aria-pressed:bg-accent aria-pressed:text-on-accent hover:bg-ink/15 aria-pressed:hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-        (click)="page.set('theme')"
+        (click)="selectPage('theme')"
       >
-        Theme
+        {{ t('Theme') }}
       </button>
       <button
         type="button"
         class="rounded px-3 py-1.5"
+        [disabled]="switching()"
         [attr.aria-pressed]="page() === 'css'"
-        (click)="page.set('css')"
+        (click)="selectPage('css')"
       >
-        Custom CSS
+        {{ t('Custom CSS') }}
       </button>
       <button
         type="button"
         class="rounded px-3 py-1.5"
+        [disabled]="switching()"
         [attr.aria-pressed]="page() === 'keys'"
-        (click)="page.set('keys')"
+        (click)="selectPage('keys')"
       >
-        Shortcuts
+        {{ t('Shortcuts') }}
       </button>
       <button
         type="button"
         class="rounded px-3 py-1.5 aria-pressed:bg-accent aria-pressed:text-on-accent"
+        [disabled]="switching()"
         [attr.aria-pressed]="page() === 'ai'"
         (click)="showAI()"
       >
-        AI
+        {{ t('AI') }}
       </button>
       <button
         type="button"
         class="rounded px-3 py-1.5 aria-pressed:bg-accent aria-pressed:text-on-accent"
+        [disabled]="switching()"
         [attr.aria-pressed]="page() === 'library'"
-        (click)="page.set('library')"
+        (click)="selectPage('library')"
       >
-        Library
+        {{ t('Library') }}
       </button>
     </div>
 
     <section aria-labelledby="settings-page-title" class="mt-4 min-h-44">
       @if (page() === 'font') {
-        <h3 id="settings-page-title" class="mb-3 font-semibold">Editor font</h3>
+        <label class="mb-4 flex flex-wrap items-center justify-between gap-2"
+          >{{ t('Interface language') }}
+          <select
+            #displayLanguage
+            [value]="uiLanguage()"
+            (change)="chooseLanguage(displayLanguage.value)"
+            [disabled]="saving()"
+            class="rounded border border-line p-2"
+          >
+            <option value="system">{{ t('System') }}</option>
+            <option value="de">Deutsch</option>
+            <option value="en">English</option>
+          </select></label
+        >
+        <h3 id="settings-page-title" class="mb-3 font-semibold">{{ t('Editor font') }}</h3>
         <div class="grid gap-3">
           <div>
-            <label for="editor-font-family" class="mb-1 block text-sm">Font family</label>
+            <label for="editor-font-family" class="mb-1 block text-sm">{{
+              t('Font family')
+            }}</label>
             <select
               #fontSelect
               id="editor-font-family"
@@ -70,10 +92,10 @@
               (change)="fontFamily.set(fontSelect.value)"
               class="w-full rounded border border-line px-2 py-1.5"
             >
-              <option value="" [selected]="!fontFamily()">Default</option>
+              <option value="" [selected]="!fontFamily()">{{ t('Default') }}</option>
               @if (fontFamily() && !fonts().includes(fontFamily())) {
                 <option [value]="fontFamily()" selected disabled>
-                  {{ fontFamily() }} (unavailable)
+                  {{ fontFamily() }} {{ t('(unavailable)') }}
                 </option>
               }
               @for (font of fonts(); track font) {
@@ -81,11 +103,13 @@
               }
             </select>
             @if (fontError()) {
-              <p role="status" class="mt-1 text-sm text-muted">Could not list installed fonts.</p>
+              <p role="status" class="mt-1 text-sm text-muted">
+                {{ t('Could not list installed fonts.') }}
+              </p>
             }
           </div>
           <div>
-            <label for="editor-font-size" class="mb-1 block text-sm">Font size</label>
+            <label for="editor-font-size" class="mb-1 block text-sm">{{ t('Font size') }}</label>
             <div class="flex items-center gap-2">
               <input
                 #size
@@ -107,11 +131,11 @@
           </div>
         </div>
       } @else if (page() === 'css') {
-        <h3 id="settings-page-title" class="font-semibold">Custom CSS</h3>
+        <h3 id="settings-page-title" class="font-semibold">{{ t('Custom CSS') }}</h3>
         <p class="my-2 text-sm text-muted">
-          Only load styles you trust. Recover through View → Disable Custom CSS.
+          {{ t('Only load styles you trust. Recover through View → Disable Custom CSS.') }}
         </p>
-        <label for="github-css" class="block text-sm font-medium">GitHub Raw URL</label>
+        <label for="github-css" class="block text-sm font-medium">{{ t('GitHub Raw URL') }}</label>
         <div class="mt-1 mb-3 flex gap-2">
           <input
             #url
@@ -130,7 +154,7 @@
             [disabled]="!!importing() || saving()"
             (click)="loadURL(url.value)"
           >
-            {{ importing() ? 'Loading…' : 'Load URL' }}
+            {{ importing() ? t('Loading…') : t('Load URL') }}
           </button>
         </div>
         <label class="flex gap-2 items-center"
@@ -140,12 +164,12 @@
             type="checkbox"
             [checked]="enabled()"
             (change)="enabled.set(active.checked)"
-          />Enable workspace styles</label
+          />{{ t('Enable workspace styles') }}</label
         >
         <textarea
           #css
           [readonly]="!!importing()"
-          aria-label="Workspace stylesheet"
+          [attr.aria-label]="t('Workspace stylesheet')"
           spellcheck="false"
           class="my-3 w-full p-3 font-mono text-sm"
           rows="7"
@@ -161,7 +185,7 @@
             [disabled]="!!importing()"
             (click)="file.click()"
           >
-            Load CSS
+            {{ t('Load CSS') }}
           </button>
           <button
             type="button"
@@ -169,7 +193,7 @@
             [disabled]="!draft()"
             (click)="exportCSS()"
           >
-            Save a copy
+            {{ t('Save a copy') }}
           </button>
           <button
             type="button"
@@ -177,7 +201,7 @@
             [disabled]="!!importing()"
             (click)="disable()"
           >
-            Disable
+            {{ t('Disable') }}
           </button>
         </div>
         <a
@@ -185,10 +209,10 @@
           href="https://askath.github.io/Feder/custom-css/"
           target="_blank"
           rel="noopener noreferrer"
-          >Custom CSS guide</a
+          >{{ t('Custom CSS guide') }}</a
         >
       } @else if (page() === 'ai') {
-        <h3 id="settings-page-title" class="mb-3 font-semibold">AI assistance</h3>
+        <h3 id="settings-page-title" class="mb-3 font-semibold">{{ t('AI assistance') }}</h3>
         <label class="mb-3 flex items-center gap-2 font-semibold text-sm">
           <input
             #master
@@ -197,37 +221,45 @@
             [checked]="aiEnabled()"
             [disabled]="saving() || loadingAI()"
             (change)="toggleAI(master.checked)"
-          />Enable AI
+          />{{ t('Enable AI') }}
         </label>
         @if (!aiEnabled()) {
           <p class="text-sm text-muted">
-            Project chat, writing tools and inline completion are off. Saved settings and your
-            encrypted key are kept.
+            {{
+              t(
+                'Project chat, writing tools and inline completion are off. Saved settings and your encrypted key are kept.'
+              )
+            }}
           </p>
         } @else {
           <fieldset class="grid gap-2 text-sm" [disabled]="saving() || loadingAI()">
             <div class="grid grid-cols-2 gap-3">
               <label
-                >AI provider
+                >{{ t('AI provider') }}
                 <select
                   #choice
                   class="mt-1 w-full rounded border border-line px-2 py-1.5"
-                  [value]="provider()"
                   (change)="chooseProvider(choice.value)"
                 >
-                  <option value="off">Off</option>
+                  <option value="off" [selected]="provider() === 'off'">{{ t('Off') }}</option>
                   @if (isMac || ai.current().apple || provider() === 'apple') {
-                    <option value="apple" [disabled]="!ai.current().apple">
-                      Apple · On device
+                    <option
+                      value="apple"
+                      [selected]="provider() === 'apple'"
+                      [disabled]="!ai.current().apple"
+                    >
+                      {{ t('Apple · On device') }}
                     </option>
                   }
-                  <option value="openrouter">OpenRouter</option>
-                  <option value="openai">OpenAI</option>
+                  <option value="openrouter" [selected]="provider() === 'openrouter'">
+                    OpenRouter
+                  </option>
+                  <option value="openai" [selected]="provider() === 'openai'">OpenAI</option>
                 </select>
               </label>
               @if (usesKey()) {
                 <label
-                  >API key
+                  >{{ t('API key') }}
                   <input
                     #secret
                     type="password"
@@ -235,40 +267,58 @@
                     class="mt-1 w-full rounded border border-line px-2 py-1.5"
                     [value]="key()"
                     (input)="key.set(secret.value)"
-                    [placeholder]="hasKey() ? 'Saved · enter to replace' : 'Enter your API key'"
+                    [placeholder]="
+                      hasKey() ? t('Saved · enter to replace') : t('Enter your API key')
+                    "
                   />
                 </label>
               }
             </div>
             @if (usesKey()) {
               <p>
-                Chat and writing tools send prompts and note text to GPT-4o mini. Charges may apply.
+                {{
+                  t(
+                    'Chat and writing tools send prompts and note text to GPT-4o mini. Charges may apply.'
+                  )
+                }}
               </p>
             }
             @if (provider() === 'apple') {
               <p>
-                Chat and writing tools run on this Mac with Apple Intelligence. No API key or cloud
-                fallback.
+                {{
+                  t(
+                    'Chat and writing tools run on this Mac with Apple Intelligence. No API key or cloud fallback.'
+                  )
+                }}
               </p>
               @if (ai.current().keyProvider) {
                 <p class="text-muted">
-                  Your encrypted API key stays saved and unused. Choose Off and save to remove it.
+                  {{
+                    t(
+                      'Your encrypted API key stays saved and unused. Choose Off and save to remove it.'
+                    )
+                  }}
                 </p>
               }
             } @else {
               <p class="text-muted">
-                Set the provider to Off to remove the encrypted key and disable chat and writing
-                tools.
+                {{
+                  t(
+                    'Set the provider to Off to remove the encrypted key and disable chat and writing tools.'
+                  )
+                }}
               </p>
             }
             <label class="flex items-center justify-between gap-2">
-              Response language
+              {{ t('Response language') }}
               <select
                 #languageSelect
                 class="w-1/2 rounded border border-line p-2"
                 (change)="language.set(languageSelect.value)"
               >
-                <option value="auto" [selected]="language() === 'auto'">Automatic</option>
+                <option value="auto" [selected]="language() === 'auto'">
+                  {{ t('Automatic') }}
+                </option>
                 @for (option of ai.current().languages; track option[0]) {
                   <option [value]="option[0]" [selected]="language() === option[0]">
                     {{ option[1] }}
@@ -278,24 +328,29 @@
             </label>
             <div class="grid grid-cols-2 gap-3 border-t border-line pt-3">
               <label
-                >Inline completion
+                >{{ t('Inline completion') }}
                 <select
                   #model
                   class="mt-1 w-full rounded border border-line p-2"
-                  [value]="engine()"
                   (change)="engine.set(model.value)"
                 >
-                  <option value="off">Off</option>
-                  <option value="api" [disabled]="!usesKey()">API provider</option>
+                  <option value="off" [selected]="engine() === 'off'">{{ t('Off') }}</option>
+                  <option value="api" [selected]="engine() === 'api'" [disabled]="!usesKey()">
+                    {{ t('API provider') }}
+                  </option>
                   @if (isMac || ai.current().apple || engine() === 'apple') {
-                    <option value="apple" [disabled]="!ai.current().apple">
-                      Apple · On device
+                    <option
+                      value="apple"
+                      [selected]="engine() === 'apple'"
+                      [disabled]="!ai.current().apple"
+                    >
+                      {{ t('Apple · On device') }}
                     </option>
                   }
                 </select>
               </label>
               <label
-                >Completion context
+                >{{ t('Completion context') }}
                 <select
                   #context
                   class="mt-1 w-full rounded border border-line p-2"
@@ -303,81 +358,83 @@
                   [value]="scope()"
                   (change)="scope.set(context.value)"
                 >
-                  <option value="note">Current note</option>
-                  <option value="project">Whole project</option>
+                  <option value="note">{{ t('Current note') }}</option>
+                  <option value="project">{{ t('Whole project') }}</option>
                 </select>
               </label>
             </div>
+            @if (provider() === 'apple' || (engine() === 'apple' && scope() === 'project')) {
+              <p class="text-muted">
+                {{
+                  t(
+                    'With Cloud, Apple Intelligence searches note titles and short previews on this Mac.'
+                  )
+                }}
+              </p>
+            }
             @if (isMac && !ai.current().apple) {
               <p class="text-muted">
-                On-device AI needs a compatible build, macOS 26+ and Apple Intelligence enabled with
-                the model ready.
+                {{
+                  t(
+                    'On-device AI needs a compatible build, macOS 26+ and Apple Intelligence enabled with the model ready.'
+                  )
+                }}
               </p>
             }
             @if (engine() !== 'off') {
               <p>
                 {{
                   engine() === 'apple'
-                    ? 'Processed on this Mac only.'
-                    : 'Sent to the provider as you type.'
+                    ? t('Processed on this Mac only.')
+                    : t('Sent to the provider as you type.')
                 }}
                 {{
                   scope() === 'project'
-                    ? 'Includes nearby draft text and matching saved notes.'
-                    : 'Includes only nearby draft text.'
+                    ? t('Includes nearby draft text and matching saved notes.')
+                    : t('Includes only nearby draft text.')
                 }}
-                Tab accepts · Esc dismisses.
+                {{ t('Tab accepts · Esc dismisses.') }}
               </p>
             }
           </fieldset>
         }
       } @else if (page() === 'library') {
-        <h3 id="settings-page-title" class="font-semibold">Library backups</h3>
-        <p class="mt-2 text-sm">
-          Keep the entire backup folder together. It contains your SQLite database, note history and
-          attachments in plain text or their original format.
-        </p>
-        @if (session.dirty()) {
-          <p role="status" class="mt-2">Save changes before managing the library.</p>
+        @defer (on immediate) {
+          <app-library-settings
+            [disabled]="saving() || !!importing()"
+            (changed)="choice.set($event)"
+            (maintain)="maintainLibrary($event)"
+          />
         }
-        <fieldset class="mt-4 grid gap-3" [disabled]="saving() || !!importing() || session.dirty()">
-          <legend class="sr-only">Library actions</legend>
-          <button
-            type="button"
-            class="rounded border border-line p-2"
-            (click)="maintainLibrary('export')"
-          >
-            Export library…
-          </button>
-          <button
-            type="button"
-            class="rounded border border-line p-2"
-            (click)="maintainLibrary('restore')"
-          >
-            Restore library…
-          </button>
-          <button
-            type="button"
-            class="rounded border border-line p-2"
-            (click)="maintainLibrary('remove')"
-          >
-            Remove default notes and templates…
-          </button>
-        </fieldset>
       } @else if (page() === 'keys') {
-        <h3 id="settings-page-title" class="font-semibold">Keyboard shortcuts</h3>
+        <h3 id="settings-page-title" class="font-semibold">{{ t('Keyboard shortcuts') }}</h3>
+        <label class="my-3 flex items-center gap-2">
+          <input
+            #vimMode
+            type="checkbox"
+            [checked]="vim()"
+            (change)="vim.set(vimMode.checked)"
+            [disabled]="saving()"
+          />
+          {{ t('Vim mode') }}
+        </label>
+        @if (vim()) {
+          <p class="text-sm">
+            {{ t('Press i to insert, Escape for normal mode and :w to save.') }}
+          </p>
+        }
         @for (item of shortcuts; track item[0]) {
           <p class="flex justify-between py-2 border-b border-line">
-            {{ item[1] }} <kbd>{{ modifier }} {{ item[0] }}</kbd>
+            {{ t(item[1]) }} <kbd>{{ t(modifier) }} {{ item[0] }}</kbd>
           </p>
         }
         <p class="flex justify-between py-2">
-          Format selection <kbd>{{ formatModifier }} 1–6</kbd>
+          {{ t('Format selection') }} <kbd>{{ formatModifier }} 1–6</kbd>
         </p>
       } @else {
-        <h3 id="settings-page-title" class="font-semibold">Theme</h3>
+        <h3 id="settings-page-title" class="font-semibold">{{ t('Theme') }}</h3>
         <fieldset class="mt-4 grid grid-cols-2 gap-3">
-          <legend class="sr-only">Application appearance</legend>
+          <legend class="sr-only">{{ t('Application appearance') }}</legend>
           @for (choice of themes; track choice.id) {
             <label class="theme-card rounded-lg border p-3" [attr.data-theme]="choice.id">
               <input
@@ -388,9 +445,9 @@
                 [disabled]="saving()"
                 (change)="theme.set(choice.id)"
               />
-              <span class="ml-2 font-semibold">{{ choice.label }}</span>
+              <span class="ml-2 font-semibold">{{ t(choice.label) }}</span>
               <span class="mt-4 block text-2xl">Aa</span>
-              <span class="mt-2 block text-sm">Markdown preview</span>
+              <span class="mt-2 block text-sm">{{ t('Markdown preview') }}</span>
             </label>
           }
         </fieldset>
@@ -398,7 +455,7 @@
     </section>
 
     @if (error()) {
-      <p role="alert" class="mt-3 text-sm text-danger">{{ error() }}</p>
+      <p role="alert" class="mt-3 text-sm text-danger">{{ t(error()) }}</p>
     }
     <div class="mt-4 flex justify-end gap-2">
       <button
@@ -407,14 +464,14 @@
         (click)="cancel()"
         class="rounded border border-line px-3 py-1.5 focus-visible:outline-2"
       >
-        Cancel
+        {{ t('Cancel') }}
       </button>
       <button
         type="submit"
         [disabled]="saving() || !!importing() || !validSize()"
         class="rounded bg-accent px-3 py-1.5 text-on-accent focus-visible:outline-2 disabled:bg-surface"
       >
-        Save
+        {{ switching() ? t('Connecting…') : t('Save') }}
       </button>
     </div>
   </form>

@@ -1,3 +1,4 @@
+import { translate } from '../../language';
 import { completionStatus } from '@codemirror/autocomplete';
 import { Prec, StateEffect } from '@codemirror/state';
 import {
@@ -166,7 +167,7 @@ export function inlineCompletion(
           if (current()) {
             show('');
             this.retryAfter = Date.now() + 30000;
-            warn('Inline completion unavailable. Check AI settings.');
+            warn(translate('Inline completion unavailable. Check AI settings.'));
           }
         }
       }
