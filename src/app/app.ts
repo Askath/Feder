@@ -46,6 +46,8 @@ import {
   type SwitchEvent,
 } from './features/notes/note-session';
 
+type Operation = 'idle' | 'placing' | 'saving' | 'switching';
+
 @Component({
   selector: 'app-root',
   host: { id: 'workspace' },
@@ -145,7 +147,13 @@ export class App implements AfterViewInit {
 
   protected editingTitle = false;
   protected originalTitle = '';
-  protected operation: 'idle' | 'placing' | 'saving' | 'switching' = 'idle';
+  private readonly activity = signal<Operation>('idle');
+  protected get operation(): Operation {
+    return this.activity();
+  }
+  private set operation(value: Operation) {
+    this.activity.set(value);
+  }
   private readonly notes = inject(NOTE_LIBRARY);
   private pendingAction?: EditorAction;
   protected readonly library = inject(ProjectLibrary);
@@ -468,16 +476,16 @@ export class App implements AfterViewInit {
 
   private async initializeLibrary(): Promise<void> {
     const isDestroyed = () => this.lifetime.destroyed;
+    // Local file requests must not wait on a remote project or explorer request.
+    this.listenForNativeRequests();
+    const pendingFile = this.offerFileRequest();
     let lastNoteId: string | null = null;
     try {
       lastNoteId = await this.library.initialize();
     } catch {
       this.error.set('Could not open the note library. Please restart the app to retry.');
     }
-    // The project name is already visible. Subscribe before loading the
-    // watcher chunk so a native Open Note command cannot be lost in between.
     if (isDestroyed()) return;
-    this.listenForNativeRequests();
     if (this.notes?.libraryVersion) {
       const { watchNote, reloadEditor } = await import('./features/notes/watch-note');
       if (isDestroyed()) return;
@@ -496,9 +504,17 @@ export class App implements AfterViewInit {
         ),
       );
     }
-    await this.library.refresh();
+    await Promise.all([this.library.refresh(), pendingFile]);
+    if (isDestroyed()) return;
     if (!this.library.explorer().notes.some(({ id }) => id === lastNoteId)) lastNoteId = null;
-    if (lastNoteId && !this.session.dirty() && !this.session.id() && !this.busy) {
+    if (
+      lastNoteId &&
+      !this.session.documentVersion() &&
+      !this.session.dirty() &&
+      !this.session.id() &&
+      !this.editingTitle &&
+      !this.busy
+    ) {
       await this.applyEditorAction({ kind: 'open', noteId: lastNoteId });
     } else {
       await this.offerFileRequest();
@@ -576,7 +592,7 @@ export class App implements AfterViewInit {
   }
 
   protected handleTitleKey(event: KeyboardEvent, input: HTMLInputElement): void {
-    if (event.isComposing) return;
+    if (event.isComposing || input.readOnly || this.operation !== 'idle') return;
     if (event.key === 'Escape') {
       input.value = this.session.id() ? this.session.title() : this.originalTitle;
       this.session.editTitle(input.value);
