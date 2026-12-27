@@ -1,5 +1,5 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { mcpTransport } from '../../utils/mcp';
 import { z } from 'zod';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -72,27 +72,34 @@ test('preserves edits when saving is canceled or fails', async ({
   await expect(editor).toContainText('Unsaved text');
 });
 
-test('keeps edits made during a save unsaved', async ({ app, window, editorPage }) => {
+test('autosaves edits made during the first save without another keystroke', async ({
+  app,
+  window,
+  editorPage,
+}) => {
   await app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler('save-note');
     ipcMain.handle(
       'save-note',
-      () =>
-        new Promise((resolve) =>
-          setTimeout(
-            () =>
-              resolve({
-                id: 'saved',
-                projectId: 'default',
-                notebookId: 'default',
-                title: 'Note',
-                revision: 1,
-                updatedAt: 0,
-                tags: [],
-              }),
-            500,
-          ),
-        ),
+      async (_event, request: { noteId?: string; expectedRevision?: number; markdown: string }) => {
+        if (!request.noteId) await new Promise((resolve) => setTimeout(resolve, 500));
+        const revision = (request.expectedRevision ?? 0) + 1;
+        if (
+          revision === 2 &&
+          (request.noteId !== 'saved' || request.markdown !== 'Changed during save')
+        )
+          throw Error('Incorrect update');
+        return {
+          id: 'saved',
+          projectId: 'default',
+          notebookId: 'default',
+          title: 'Note',
+          revision,
+          updatedAt: 0,
+          tags: [],
+          markdown: request.markdown,
+        };
+      },
     );
   });
   const editor = editorPage.editor;
@@ -106,6 +113,7 @@ test('keeps edits made during a save unsaved', async ({ app, window, editorPage 
   await expect(window.getByRole('heading', { name: 'Note', exact: true })).toBeVisible();
   await expect(window.getByRole('main').getByText('Unsaved changes')).toBeVisible();
   await expect(editor).toContainText('Changed during save');
+  await expect(window.getByText('Saved locally')).toBeVisible();
 });
 
 test('preserves Markdown through view and theme changes, save and reopen', async ({
@@ -169,9 +177,7 @@ test('refreshes clean notes and offers to recover dirty edits', async ({
   await saveDialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(window.getByRole('heading', { name: 'Agent plan' })).toBeVisible();
   const client = new Client({ name: 'desktop-test', version: '1' });
-  await client.connect(
-    new StdioClientTransport({ command: process.execPath, args: ['mcp/server.mts', dataDir] }),
-  );
+  await client.connect(mcpTransport(dataDir));
   try {
     const original = await editor.innerText();
     const ref = {
@@ -257,9 +263,7 @@ test('shows external projects, folders and notes without an active note or a rel
   await editorPage.newNote.click();
   await expect(editorPage.editor).toBeEmpty();
   const client = new Client({ name: 'desktop-test', version: '1' });
-  await client.connect(
-    new StdioClientTransport({ command: process.execPath, args: ['mcp/server.mts', dataDir] }),
-  );
+  await client.connect(mcpTransport(dataDir));
   try {
     const projects = await client.callTool({ name: 'list_projects', arguments: {} });
     const [{ text }] = z.array(z.object({ text: z.string() })).parse(projects.content);
@@ -320,4 +324,45 @@ test('autosaves an existing library note after typing pauses', async ({ editorPa
   });
   expect(saved.markdown).toContain('Last change');
   expect(saved.revision).toBe(2);
+});
+
+test('reopens the committed draft after a lost reply and a concurrent edit', async ({
+  app,
+  window,
+  editorPage,
+}) => {
+  await app.evaluate(({ ipcMain }) => {
+    const id = '9870e3c2-df99-4f66-887a-740f17a459e9';
+    ipcMain.removeHandler('save-note');
+    ipcMain.handle('save-note', () => {
+      throw Error('CREATION_CHANGED: ' + id);
+    });
+    ipcMain.removeHandler('open-note');
+    ipcMain.handle('open-note', (_event, projectId, noteId) => {
+      if (noteId !== id) throw Error('Wrong note');
+      return {
+        id,
+        projectId,
+        notebookId: projectId,
+        revision: 2,
+        title: 'Weekly plan',
+        updatedAt: 0,
+        tags: [],
+        markdown: 'Thursday',
+      };
+    });
+  });
+  const { editor, saveDialog } = editorPage;
+  await expect(editorPage.project).toHaveText('Default project');
+  await editor.fill('Wednesday');
+  await editor.press('ControlOrMeta+s');
+  await saveDialog.getByLabel('Note title').fill('Weekly plan');
+  await saveDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  const reopen = window.getByRole('button', { name: 'Reopen saved version' });
+  await expect(reopen).toBeVisible();
+  await expect(editor).toContainText('Wednesday');
+  await expectNoAccessibilityViolations(window);
+  await window.screenshot({ path: test.info().outputPath('reopen-draft.png') });
+  await reopen.click();
+  await expect(editor).toContainText('Thursday');
 });

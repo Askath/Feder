@@ -10,6 +10,7 @@ const { validateImage, MAX_IMAGE_BYTES } = require('../storage/image-validation.
 const { readSelectedFile, readMarkdownFile, isMarkdown } = require('../storage/bounded-file.cjs');
 const { peekImport, takeImport, pickMarkdown } = require('./markdown-import');
 const { DialogRuns } = require('./dialog-runs');
+const { LibraryConnection } = require('./library-connection.cjs');
 const { LibrarySession } = require('./library-session');
 
 const dialogs = new DialogRuns();
@@ -19,7 +20,16 @@ const session = new LibrarySession((directory) =>
   openLibrary(directory, { backgroundSearch: true }),
 );
 
+const connection = new LibraryConnection(
+  path.join(app.getPath('userData'), 'library-connection.json'),
+  require('electron').safeStorage,
+  process.env,
+);
 function getLibrary() {
+  return connection.current() ?? localLibrary();
+}
+
+function localLibrary() {
   return session.get(app.getPath('userData'));
 }
 
@@ -28,7 +38,8 @@ function closeLibrary() {
 }
 
 function resetLibrary() {
-  getLibrary().resetLibrary();
+  if (connection.remote) throw Error('Local libraries only');
+  localLibrary().resetLibrary();
 }
 
 /** @param {boolean} enabled */
@@ -55,6 +66,7 @@ function previewFor(event, streamId) {
 }
 
 function registerNoteHandlers() {
+  connection.announce();
   const ai = createAI(getLibrary);
   registerHandlers(
     ipcMain,
@@ -69,8 +81,15 @@ function registerNoteHandlers() {
           ai.run(request, previewFor(event, request.streamId), signal),
         ),
       'pick-markdown': () => pickMarkdown(),
+      'get-library-connection': () => connection.status(),
+      'switch-library': async ({ window }, choice) => {
+        if (!choice.remote) localLibrary().getProjects();
+        await connection.select(choice);
+        window.webContents.reload();
+      },
       'maintain-library': async ({ window }, action) => {
-        const library = getLibrary();
+        if (connection.remote) throw Error('Local libraries only');
+        const library = localLibrary();
         if (action === 'remove') {
           const { response } = await dialog.showMessageBox(window, {
             type: 'warning',
@@ -84,6 +103,7 @@ function registerNoteHandlers() {
           });
           if (response !== 1) return false;
           library.removeDefaults();
+          window.webContents.reload();
           return true;
         }
         const exporting = action === 'export';
@@ -111,11 +131,21 @@ function registerNoteHandlers() {
           cancelId: 0,
         });
         if (response !== 1) return false;
-        const version = library.libraryVersion();
-        await library.exportLibrary(app.getPath('userData'));
-        if (library.libraryVersion() !== version) throw Error('Library changed');
-        library.restoreLibrary(filePaths[0]);
-        return true;
+        const restored = await library.restoreLibrary(filePaths[0], async () => {
+          const answer = await dialog.showMessageBox(window, {
+            type: 'warning',
+            message: t('Restore with an incomplete safety copy?'),
+            detail: t(
+              'Some current attachments are missing. The safety copy contains the database, available attachments and missing-attachments.json. It cannot fully undo this restore.',
+            ),
+            buttons: [t('Cancel'), t('Restore anyway')],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          return answer.response === 1;
+        });
+        if (restored) window.webContents.reload();
+        return restored;
       },
       'export-user-css': async ({ window: parent }, css) => {
         const { canceled, filePath } = await dialog.showSaveDialog(parent, {
@@ -150,10 +180,13 @@ function registerNoteHandlers() {
       'create-project': (_, name) => getLibrary().createProject(name),
       'open-project': (_, projectId) => getLibrary().openProject(projectId),
       'set-language': (_, language) => require('./language').setLanguage(language),
-      'get-editor-preferences': () => getLibrary().getEditorPreferences(),
+      'get-editor-preferences': () => localLibrary().getEditorPreferences(),
       'save-editor-preferences': (_, preferences) =>
-        getLibrary().saveEditorPreferences(preferences),
-      'get-projects': () => getLibrary().getProjects(),
+        localLibrary().saveEditorPreferences(preferences),
+      'get-projects': async () => ({
+        ...(await getLibrary().getProjects()),
+        remote: connection.remote,
+      }),
       'get-explorer': (_, projectId) => getLibrary().getExplorer(projectId),
       'list-templates': () => getLibrary().listTemplates(),
       'read-template': (_, id) => getLibrary().readTemplate(id),
@@ -173,7 +206,7 @@ function registerNoteHandlers() {
       'open-note': (_, projectId, id) => getLibrary().openNote(projectId, id),
       'place-image': async ({ window }, projectId, noteId) => {
         const library = getLibrary();
-        library.readNote(projectId, noteId);
+        if (!(await library.readNote(projectId, noteId))) throw Error('Note not found');
         const { canceled, filePaths } = await dialog.showOpenDialog(window, {
           title: t('Place Image'),
           properties: ['openFile'],

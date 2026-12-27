@@ -89,11 +89,11 @@
           class="-mx-2 -my-1 block max-w-full field-sizing-content truncate px-2 py-1 not-focus:cursor-pointer not-focus:bg-transparent! focus:text-clip"
           [attr.aria-label]="t('Note title')"
           [placeholder]="t('Untitled')"
-          [value]="session.id() || session.temporary() ? session.title() : session.draftTitle()"
-          [readOnly]="!!session.temporary() || operation === 'saving'"
+          [value]="session.titleInput()"
+          [readOnly]="!!session.temporary() || operation !== 'idle'"
           (focus)="editingTitle = true; originalTitle = noteTitle.value"
-          (input)="!session.id() && session.draftTitle.set(noteTitle.value)"
-          (blur)="editingTitle = false; renameNote(noteTitle)"
+          (input)="session.editTitle(noteTitle.value)"
+          (blur)="editingTitle = false; renameNote()"
           (keydown)="handleTitleKey($event, noteTitle)"
         />
       </h2>
@@ -108,6 +108,7 @@
         <button
           type="button"
           class="rounded border border-line px-2 py-1 text-sm"
+          [disabled]="!library.projectId()"
           (click)="importTemporary()"
         >
           {{ t('Import into library') }}
@@ -205,6 +206,7 @@
   </div>
   <app-footer
     [dirty]="session.dirty()"
+    [remote]="library.remote() && !!session.id()"
     [saved]="!!session.id() || !!session.temporary()"
     [words]="editor()?.words() ?? 0"
     [position]="editor()?.position() ?? ''"
@@ -244,7 +246,13 @@
     (canceled)="offerFileRequest()"
   />
 }
-<app-settings-dialog (saved)="offerFileRequest()" (dismissed)="offerFileRequest()" />
+@defer (on immediate) {
+  <app-settings-dialog
+    #preferencesDialog
+    (saved)="offerFileRequest()"
+    (dismissed)="offerFileRequest()"
+  />
+}
 @defer (on immediate) {
   <app-ai-dialog #aiDialog (dismissed)="offerFileRequest()" />
 }

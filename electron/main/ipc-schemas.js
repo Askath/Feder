@@ -97,6 +97,17 @@ const requests = {
       .max(100000)
       .refine((css) => Buffer.byteLength(css) <= 100000),
   ]),
+  'get-library-connection': noArgs,
+  'switch-library': z.tuple([
+    z.discriminatedUnion('remote', [
+      z.strictObject({ remote: z.literal(false) }),
+      z.strictObject({
+        remote: z.literal(true),
+        url: z.string().min(1).max(2048),
+        token: z.string().max(8192),
+      }),
+    ]),
+  ]),
   'maintain-library': z.tuple([z.enum(['export', 'restore', 'remove'])]),
   'set-language': z.tuple([z.enum(['de', 'en'])]),
   'get-editor-preferences': noArgs,
@@ -135,6 +146,13 @@ const responses = {
   'ai-provider': aiConfig,
   'ai-settings': z.undefined(),
   'ai-run': aiResult,
+  'get-library-connection': z.strictObject({
+    remote: z.boolean(),
+    url: z.string(),
+    hasToken: z.boolean(),
+    secure: z.boolean(),
+  }),
+  'switch-library': z.undefined(),
   'maintain-library': z.boolean(),
   'export-user-css': z.undefined(),
   'set-language': z.undefined(),
@@ -142,6 +160,7 @@ const responses = {
   'save-editor-preferences': z.undefined(),
   'get-projects': z.strictObject({
     projects: z.array(project),
+    remote: z.boolean().optional(),
     lastProjectId: id,
     lastNoteId: id.nullable(),
   }),
