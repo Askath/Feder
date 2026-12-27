@@ -325,3 +325,44 @@ test('autosaves an existing library note after typing pauses', async ({ editorPa
   expect(saved.markdown).toContain('Last change');
   expect(saved.revision).toBe(2);
 });
+
+test('reopens the committed draft after a lost reply and a concurrent edit', async ({
+  app,
+  window,
+  editorPage,
+}) => {
+  await app.evaluate(({ ipcMain }) => {
+    const id = '9870e3c2-df99-4f66-887a-740f17a459e9';
+    ipcMain.removeHandler('save-note');
+    ipcMain.handle('save-note', () => {
+      throw Error('CREATION_CHANGED: ' + id);
+    });
+    ipcMain.removeHandler('open-note');
+    ipcMain.handle('open-note', (_event, projectId, noteId) => {
+      if (noteId !== id) throw Error('Wrong note');
+      return {
+        id,
+        projectId,
+        notebookId: projectId,
+        revision: 2,
+        title: 'Weekly plan',
+        updatedAt: 0,
+        tags: [],
+        markdown: 'Thursday',
+      };
+    });
+  });
+  const { editor, saveDialog } = editorPage;
+  await expect(editorPage.project).toHaveText('Default project');
+  await editor.fill('Wednesday');
+  await editor.press('ControlOrMeta+s');
+  await saveDialog.getByLabel('Note title').fill('Weekly plan');
+  await saveDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  const reopen = window.getByRole('button', { name: 'Reopen saved version' });
+  await expect(reopen).toBeVisible();
+  await expect(editor).toContainText('Wednesday');
+  await expectNoAccessibilityViolations(window);
+  await window.screenshot({ path: test.info().outputPath('reopen-draft.png') });
+  await reopen.click();
+  await expect(editor).toContainText('Thursday');
+});
