@@ -36,7 +36,7 @@ is not required for this command.
 
 ## Raven components
 
-Feder installs `@askath/raven` from [the compiled package](vendor/askath-raven-0.2.0.tgz)
+Feder installs `@askath/raven` from [the compiled package](vendor/askath-raven-0.3.0.tgz)
 with the normal `pnpm install`. Contributors need no private registry credentials.
 Import standalone controls in the component that owns the template. For example, add
 `RvButton` to its imports and use `<button rv-button type="submit">Save</button>`.
@@ -47,6 +47,25 @@ To update Raven, put the new versioned tarball in `vendor/` and run
 archive, update the link above and commit the new package with `package.json` and
 `pnpm-lock.yaml`. Verify with `pnpm install --frozen-lockfile` and `pnpm build`.
 See [application themes](docs/spec/themes.md) for the token mapping and theme checks.
+
+### Check the Raven workspace
+
+Use Raven's solid surface for the editor and preview, frost for the library and note list,
+and glass for floating controls. Use the package's material tokens when a component also
+supports the Notebooks palette.
+
+Run `pnpm test:e2e e2e/layout/settings/settings.spec.ts` to check theme switching and reduced
+transparency in Electron. For visual review, open a note in side-by-side view and check both
+Raven modes with custom CSS disabled.
+
+- Resize the library and preview. Each pair of panes should meet at a single divider.
+- Open Settings, tab through the controls and check the focus ring against the glass.
+- With reduced transparency enabled, check that panels become opaque and text stays legible.
+- Check Notebooks Light and Dark separately to catch styles leaking across palettes.
+
+Refresh both light and dark images in `.github/images/` and `.github/screenshots/` when the
+workspace changes. Keep guide images in `assets/guide/` aligned with the examples they illustrate.
+Use a test library with sample notes and no personal data.
 
 ## Checks
 

@@ -2,17 +2,16 @@
 :root[data-palette='raven'] {
   app-root dialog {
     color: var(--ink);
-    background:
-      radial-gradient(ellipse at 86% 0%, var(--glass-ambient), transparent 60%), var(--glass-fill);
-    backdrop-filter: var(--glass-blur);
+    background: var(--rv-glass-bg);
+    backdrop-filter: var(--rv-glass-filter);
     border: 1px solid var(--glass-edge);
     border-radius: var(--glass-radius);
-    box-shadow: var(--glass-shadow);
+    box-shadow: var(--rv-glass-shadow);
   }
 
   app-root dialog::backdrop {
-    background: var(--glass-backdrop);
-    backdrop-filter: blur(5px);
+    background: var(--raven-scrim);
+    backdrop-filter: none;
   }
 
   /* Follow the existing settings grid, including its compact sidebar width. */
@@ -21,11 +20,17 @@
   }
 
   app-settings-dialog :is(#settings-title, [role='group']) {
-    background: var(--glass-field);
+    background: var(--rv-frosted-bg);
     border-inline-end: 1px solid var(--glass-edge);
   }
 
+  app-settings-dialog [role='group'] {
+    margin-top: 0;
+    padding-top: 12px;
+  }
+
   app-settings-dialog [role='group'] button {
+    min-height: 44px;
     border-radius: 999px;
     transition:
       background-color 160ms,
@@ -48,8 +53,30 @@
     border-radius: 999px;
   }
 
-  app-root dialog textarea.rv-input {
+  app-root dialog :is(textarea.rv-input, textarea[readonly]),
+  app-ai-dialog [role='region'] {
+    background: var(--rv-solid-bg);
     border-radius: 16px;
+  }
+
+  app-ai-dialog [role='region'] {
+    padding: 14px;
+  }
+
+  app-root dialog .ai-prompt button {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: 50%;
+  }
+
+  app-root :is(.ai-prompt, .toast) button:focus-visible {
+    outline: 2px solid var(--raven-focus);
+    outline-offset: 2px;
+  }
+
+  app-root dialog button.bg-accent {
+    border-radius: 999px;
   }
 
   app-root dialog .ai-prompt {
@@ -78,24 +105,31 @@
     outline-offset: 2px;
   }
 
+  app-root .toast-warning {
+    --notice-fill: var(--raven-warning-subtle);
+  }
+
+  app-root .toast-error {
+    --notice-fill: var(--raven-danger-subtle);
+  }
+
   app-root .toast {
     border: 1px solid color-mix(in srgb, var(--notice-color) 38%, var(--glass-edge));
     border-inline-start: 4px solid var(--notice-color);
     border-radius: 17px;
-    background: color-mix(in srgb, var(--notice-color) 8%, var(--glass-fill));
+    background: color-mix(in srgb, var(--notice-fill) var(--rv-overlay-tint), transparent);
     color: var(--ink);
-    backdrop-filter: var(--glass-blur);
-    box-shadow: var(--glass-shadow);
+    backdrop-filter: var(--rv-glass-filter);
+    box-shadow: var(--rv-glass-shadow);
+  }
+
+  app-root .toast strong {
+    color: var(--notice-color);
   }
 
   app-root .toast button {
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
-  }
-
-  @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-    app-root dialog::backdrop {
-      background: var(--raven-scrim);
-      backdrop-filter: none;
-    }
   }
 }

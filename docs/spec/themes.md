@@ -25,7 +25,7 @@ variables such as `--canvas`, `--ink` and `--accent`. It also adapts shared Rave
 the Notebooks palette. The Raven UI uses DM Sans and Cormorant Garamond. The editor keeps its
 own font preference and defaults to JetBrains Mono.
 
-Raven defines shared glass colors and blur in `raven.css`. The workspace, editor and dialogs
+Raven 0.3.0 provides solid, frosted and glass materials through `@askath/raven/theme.css`. The workspace, editor and dialogs
 consume them in `raven-workspace.css`, `raven-editor.css` and `raven-dialogs.css`. Use the shared
 variables so reduced transparency and forced colors can disable blur and restore solid fills.
 The Electron Settings tests cover both modes, pane resizing and reduced transparency.
