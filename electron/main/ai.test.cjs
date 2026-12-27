@@ -559,3 +559,10 @@ test('aborting during retrieval stops further searches and reads', async () => {
   assert.equal(searches, 1);
   assert.equal(reads, 0);
 });
+
+test('the final excerpt retains the full term when it just fits', () => {
+  const { clipExcerpt } = require('./project-excerpts.cjs');
+  assert.equal(clipExcerpt('xxxxneedleyyyy', ['needle'], 6), 'needle');
+  assert.equal(clipExcerpt('xxxxNeedleyyyy', ['needle'], 7), 'xNeedle');
+  assert.equal(clipExcerpt('xxxxneedleyyyy', ['needle'], 3), 'nee');
+});
