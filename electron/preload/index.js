@@ -58,6 +58,8 @@ const api = {
       (streamId) => invoke('ai-run', streamId ? { ...request, streamId } : request),
       preview,
     ),
+  getLibraryConnection: () => invoke('get-library-connection'),
+  switchLibrary: (choice) => invoke('switch-library', choice),
   maintainLibrary: (action) => invoke('maintain-library', action),
   exportUserCSS: (css) => invoke('export-user-css', css),
   onDisableUserStyles: (callback) => subscribe('disable-user-css', () => callback()),

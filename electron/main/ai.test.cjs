@@ -528,3 +528,41 @@ test('OpenRouter inline streams filtered words while retaining the token limit',
   assert.deepEqual(updates, ['de', 'de nach', 'de nach dem']);
   assert.equal(result, 'de nach dem Tag.');
 });
+
+test('aborting during retrieval stops further searches and reads', async () => {
+  const controller = new AbortController();
+  let searches = 0;
+  let reads = 0;
+  const library = {
+    getProjects: () => ({ lastProjectId: 'p' }),
+    listNotes: () => [{ id: 'n', title: 'Title' }],
+    searchNoteBodies: async () => {
+      searches++;
+      controller.abort();
+      return [];
+    },
+    readNote: () => {
+      reads++;
+      return { markdown: 'Text' };
+    },
+  };
+  await assert.rejects(
+    messagesFor(
+      library,
+      { mode: 'ask', projectId: 'p', prompt: 'one two three' },
+      false,
+      'auto',
+      controller.signal,
+    ),
+    { name: 'AbortError' },
+  );
+  assert.equal(searches, 1);
+  assert.equal(reads, 0);
+});
+
+test('the final excerpt retains the full term when it just fits', () => {
+  const { clipExcerpt } = require('./project-excerpts.cjs');
+  assert.equal(clipExcerpt('xxxxneedleyyyy', ['needle'], 6), 'needle');
+  assert.equal(clipExcerpt('xxxxNeedleyyyy', ['needle'], 7), 'xNeedle');
+  assert.equal(clipExcerpt('xxxxneedleyyyy', ['needle'], 3), 'nee');
+});

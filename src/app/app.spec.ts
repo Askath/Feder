@@ -185,8 +185,11 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const blocks = await fixture.getDeferBlocks();
-    // Quick Open precedes the independently deferred AI dialog.
-    await blocks[blocks.length - 2].render(DeferBlockState.Complete);
+    for (const block of blocks) {
+      await block.render(DeferBlockState.Complete);
+      if ((fixture.nativeElement as HTMLElement).querySelector('app-open-note-dialog dialog'))
+        break;
+    }
     const dialog = (fixture.nativeElement as HTMLElement).querySelector<HTMLDialogElement>(
       'app-open-note-dialog dialog',
     );
@@ -260,3 +263,78 @@ it('protects unsaved new notes on close', () => {
   expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
   fixture.destroy();
 });
+
+it.each(['projects', 'explorer'])(
+  'opens a CLI file before startup %s load and keeps it when the last note arrives',
+  async (blocked) => {
+    const gate = Promise.withResolvers<undefined>();
+    const old = {
+      id: 'old',
+      title: 'Last note',
+      projectId: 'default',
+      notebookId: 'default',
+      revision: 1,
+      tags: [],
+      updatedAt: 1,
+    };
+    const openNote = vi.fn().mockResolvedValue({ ...old, markdown: 'Old body' });
+    const getExplorer = vi.fn(async () => {
+      if (blocked === 'explorer') await gate.promise;
+      return { notes: [old], folders: [], sort: 'recent' };
+    });
+    const peekImport = vi.fn().mockResolvedValueOnce('Disk.md').mockResolvedValue(null);
+    const listen = () => vi.fn();
+    TestBed.overrideProvider(ELECTRON_API, {
+      useValue: {
+        getEditorPreferences: vi.fn(),
+        getProjects: async () => {
+          if (blocked === 'projects') await gate.promise;
+          return {
+            projects: [{ id: 'default', name: 'Default project' }],
+            lastProjectId: 'default',
+            lastNoteId: 'old',
+          };
+        },
+        getExplorer,
+        openNote,
+        peekImport,
+        openTemporary: vi.fn().mockResolvedValue({ name: 'Disk.md', markdown: 'Local body' }),
+        takeProjectMenu: vi.fn().mockResolvedValue(null),
+        onProjectMenuAvailable: listen,
+        onImportAvailable: listen,
+        onOpenNoteRequested: listen,
+        onMoveNoteRequested: listen,
+      },
+    });
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const dialog = host.querySelector<HTMLDialogElement>('app-import-dialog dialog');
+    if (!dialog) throw Error('Missing import dialog');
+    dialog.showModal = () => {
+      dialog.open = true;
+    };
+    dialog.close = () => {
+      dialog.open = false;
+    };
+    try {
+      await vi.waitFor(() => {
+        expect(dialog.open).toBe(true);
+      });
+      dialog.querySelector<HTMLButtonElement>('button[type=button]')?.click();
+      await vi.waitFor(() => {
+        expect(host.querySelector('.cm-content')?.textContent).toContain('Local body');
+      });
+      gate.resolve(undefined);
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(host.querySelector('#project-explorer')?.textContent).toContain('Last note');
+      });
+      expect(openNote).not.toHaveBeenCalled();
+      expect(host.querySelector('.cm-content')?.textContent).toContain('Local body');
+    } finally {
+      fixture.destroy();
+      gate.resolve(undefined);
+    }
+  },
+);
