@@ -10,7 +10,11 @@ import { join } from 'node:path';
 import { EditorPage } from './pages/editor-page';
 
 export function launchElectron(dataDir: string): Promise<ElectronApplication> {
-  return electron.launch({ args: ['.', `--user-data-dir=${dataDir}`] });
+  const executablePath = process.env['FEDER_EXECUTABLE'];
+  const profile = `--user-data-dir=${dataDir}`;
+  return executablePath
+    ? electron.launch({ executablePath, args: [profile], chromiumSandbox: true })
+    : electron.launch({ args: ['.', profile] });
 }
 
 type ElectronFixtures = {

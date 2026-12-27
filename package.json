@@ -6,7 +6,7 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
-    "electron": "ng build && scripts/electron.sh . --no-sandbox",
+    "electron": "ng build && scripts/electron.sh .",
     "build-docs": "docmd build && cp assets/guide/example.css assets/guide/classic-dark.css guide-site/assets/guide/",
     "serve-docs": "docmd serve",
     "build-specs": "docmd build -c docmd.spec.json",

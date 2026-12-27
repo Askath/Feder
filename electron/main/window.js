@@ -3,6 +3,18 @@ const path = require('node:path');
 
 const { minimum, readBounds, saveBounds } = require('./window-bounds');
 
+const productionPreferences = Object.freeze({
+  preload: path.join(__dirname, '../preload/index.js'),
+  contextIsolation: true,
+  sandbox: true,
+  webSecurity: true,
+  nodeIntegration: false,
+  nodeIntegrationInWorker: false,
+  nodeIntegrationInSubFrames: false,
+  webviewTag: false,
+  allowRunningInsecureContent: false,
+});
+
 function createWindow() {
   const directory = app.getPath('userData');
   const primary = screen.getPrimaryDisplay();
@@ -21,11 +33,7 @@ function createWindow() {
     // Preserve native display modes and migrate existing profiles on their first launch.
     windowStatePersistence: { bounds: !bounds, displayMode: true },
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' } : {}),
-    webPreferences: {
-      preload: path.join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      enableRemoteModule: false,
-    },
+    webPreferences: { ...productionPreferences },
   });
   win.on('close', () => saveBounds(directory, win.getNormalBounds()));
   const openExternal = (target) => {
