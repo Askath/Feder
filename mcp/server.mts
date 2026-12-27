@@ -8,7 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { openLibrary } from '../electron/storage/notes.cjs';
 import { validateImage } from '../electron/storage/image-validation.cjs';
 import { withIdentity } from '../electron/storage/identity.cjs';
-import type { Note, NoteSummary } from '../src/app/notes.types.ts';
+import type { Note, NoteSummary } from '../shared/desktop-api.ts';
 
 const rawAllowed = process.env['FEDER_ALLOWED_PROJECTS'];
 const allowed =

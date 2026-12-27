@@ -1,15 +1,19 @@
+// @ts-check
+const { registerHandlers, notify } = require('./ipc-router');
+const { createAI } = require('./ai');
 const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
-const { open } = require('node:fs/promises');
+const { open, writeFile } = require('node:fs/promises');
 const { constants } = require('node:fs');
 const path = require('node:path');
 const { openLibrary, isMarkdown, readMarkdown } = require('../storage/notes.cjs');
 const { validateImage, MAX_IMAGE_BYTES } = require('../storage/image-validation.cjs');
 const { readBoundedFile } = require('../storage/bounded-file.cjs');
-const { peekImport, takeImport } = require('./markdown-import');
+const { peekImport, takeImport, pickMarkdown } = require('./markdown-import');
 const { DialogRuns } = require('./dialog-runs');
 const { LibrarySession } = require('./library-session');
 
 const dialogs = new DialogRuns();
+/** @type {WeakMap<Electron.BrowserWindow, import('../../shared/desktop-api').ProjectCommand>} */
 const pendingProjectMenus = new WeakMap();
 const session = new LibrarySession((directory) =>
   openLibrary(directory, { backgroundSearch: true }),
@@ -27,123 +31,131 @@ function resetLibrary() {
   getLibrary().resetLibrary();
 }
 
-function senderWindow(event) {
-  const window = BrowserWindow.fromWebContents(event.sender);
-  if (!window || event.senderFrame !== event.sender.mainFrame) {
-    throw new Error('Window not found');
-  }
-  return window;
-}
-
-function handle(channel, operation) {
-  ipcMain.handle(channel, (event, ...args) => {
-    senderWindow(event);
-    if (channel === 'ai-complete' || channel === 'ai-run') {
-      const [request] = args;
-      const preview = (text) => {
-        if (request.streamId && !event.sender.isDestroyed())
-          event.senderFrame?.send('ai-preview', request.streamId, text);
-      };
-      if (channel === 'ai-complete') return operation(request, preview);
-      return dialogs.run(event.sender, (signal) => operation(request, preview, signal));
-    }
-    return operation(...args);
-  });
-}
-
+/** @param {boolean} enabled */
 function setMoveNoteEnabled(enabled) {
   if (typeof enabled !== 'boolean') throw new Error('Invalid menu state');
   const item = Menu.getApplicationMenu()?.getMenuItemById('move-note');
   if (item) item.enabled = enabled;
 }
 
+/** @param {Electron.BrowserWindow} window @param {import('../../shared/desktop-api').ProjectCommand} command */
 function queueProjectMenu(window, command) {
   pendingProjectMenus.set(window, command);
-  window.webContents.send('project-menu-available');
+  notify(window.webContents, 'project-menu-available');
+}
+
+/** @param {Electron.IpcMainInvokeEvent} event @param {string | undefined} streamId */
+function previewFor(event, streamId) {
+  const frame = event.senderFrame;
+  /** @param {string} text */
+  return (text) => {
+    if (streamId && frame && !frame.detached && !event.sender.isDestroyed())
+      notify(frame, 'ai-preview', streamId, text);
+  };
 }
 
 function registerNoteHandlers() {
-  require('./ai').registerAI(handle, getLibrary);
-  ipcMain.on('ai-cancel', (event) => {
-    if (event.senderFrame === event.sender.mainFrame) dialogs.cancel(event.sender);
-  });
-  ipcMain.handle('take-project-menu', (event) => {
-    const window = senderWindow(event);
-    const command = pendingProjectMenus.get(window);
-    pendingProjectMenus.delete(window);
-    return command ?? null;
-  });
-  handle('set-move-note-enabled', setMoveNoteEnabled);
-  ipcMain.handle('show-note-context-menu', (event, noteId) => {
-    const window = senderWindow(event);
-    if (typeof noteId !== 'string' || !noteId) throw new Error('Invalid note ID');
-    const menu = Menu.buildFromTemplate([
-      {
-        id: 'context-move-note',
-        label: 'Move Note…',
-        click: () => {
-          if (!window.isDestroyed()) window.webContents.send('move-note-requested', noteId);
-        },
+  const ai = createAI(getLibrary);
+  registerHandlers(
+    ipcMain,
+    (sender) => BrowserWindow.fromWebContents(sender),
+    {
+      'ai-provider': () => ai.provider(),
+      'ai-settings': (_, settings) => ai.save(settings),
+      'ai-complete': ({ event }, request) =>
+        ai.completeInline(request, previewFor(event, request.streamId)),
+      'ai-run': ({ event }, request) =>
+        dialogs.run(event.sender, (signal) =>
+          ai.run(request, previewFor(event, request.streamId), signal),
+        ),
+      'pick-markdown': () => pickMarkdown(),
+      'export-user-css': async ({ window: parent }, css) => {
+        const { canceled, filePath } = await dialog.showSaveDialog(parent, {
+          title: 'Save custom CSS',
+          defaultPath: 'user.css',
+          filters: [{ name: 'CSS stylesheet', extensions: ['css'] }],
+        });
+        if (canceled || !filePath) return;
+        if (!filePath.toLowerCase().endsWith('.css')) throw new Error('Choose a CSS file');
+        await writeFile(filePath, css, 'utf8');
       },
-    ]);
-    menu.popup({ window });
-  });
+      'take-project-menu': ({ window }) => {
+        const command = pendingProjectMenus.get(window);
+        pendingProjectMenus.delete(window);
+        return command ?? null;
+      },
+      'set-move-note-enabled': (_, enabled) => setMoveNoteEnabled(enabled),
+      'show-note-context-menu': ({ window }, noteId) => {
+        if (typeof noteId !== 'string' || !noteId) throw new Error('Invalid note ID');
+        const menu = Menu.buildFromTemplate([
+          {
+            id: 'context-move-note',
+            label: 'Move Note…',
+            click: () => {
+              if (!window.isDestroyed()) notify(window.webContents, 'move-note-requested', noteId);
+            },
+          },
+        ]);
+        menu.popup({ window });
+      },
 
-  handle('create-project', (name) => getLibrary().createProject(name));
-  handle('open-project', (projectId) => getLibrary().openProject(projectId));
-  handle('get-editor-preferences', () => getLibrary().getEditorPreferences());
-  handle('save-editor-preferences', (preferences) =>
-    getLibrary().saveEditorPreferences(preferences),
+      'create-project': (_, name) => getLibrary().createProject(name),
+      'open-project': (_, projectId) => getLibrary().openProject(projectId),
+      'get-editor-preferences': () => getLibrary().getEditorPreferences(),
+      'save-editor-preferences': (_, preferences) =>
+        getLibrary().saveEditorPreferences(preferences),
+      'get-projects': () => getLibrary().getProjects(),
+      'get-explorer': (_, projectId) => getLibrary().getExplorer(projectId),
+      'list-templates': () => getLibrary().listTemplates(),
+      'read-template': (_, id) => getLibrary().readTemplate(id),
+      'search-note-bodies': (_, request) => getLibrary().searchNoteBodies(request),
+      'create-folder': (_, projectId, name, parentId) =>
+        getLibrary().createFolder(projectId, name, parentId),
+      'move-note': (_, projectId, noteId, folderId) =>
+        getLibrary().moveNote(projectId, noteId, folderId),
+      'set-explorer-sort': (_, projectId, sort) => getLibrary().setExplorerSort(projectId, sort),
+      'library-version': () => getLibrary().libraryVersion(),
+      'copy-note': (_, ...args) => getLibrary().copyNote(...args),
+      'changed-note': (_, projectId, id, revision) =>
+        getLibrary().changedNote(projectId, id, revision),
+      'open-note': (_, projectId, id) => getLibrary().openNote(projectId, id),
+      'place-image': async ({ window }, projectId, noteId) => {
+        const library = getLibrary();
+        library.readNote(projectId, noteId);
+        const { canceled, filePaths } = await dialog.showOpenDialog(window, {
+          title: 'Place Image',
+          properties: ['openFile'],
+          filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }],
+        });
+        if (canceled) return null;
+        const file = filePaths[0];
+        const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
+        let bytes;
+        try {
+          bytes = await readBoundedFile(handle, MAX_IMAGE_BYTES);
+        } finally {
+          await handle.close();
+        }
+        const mime = validateImage(bytes);
+        const id = await library.addImage(projectId, noteId, bytes, mime);
+        return { id, name: path.parse(file).name };
+      },
+      'read-image': (_, projectId, noteId, id) => getLibrary().readImage(projectId, noteId, id),
+      'save-note': (_, request) => getLibrary().saveNote(request),
+      'peek-import': () => peekImport(),
+      'finish-import': (_, projectId) => {
+        const filename = takeImport();
+        if (projectId === undefined) return null;
+        if (!filename || !isMarkdown(filename)) throw new Error('Select a Markdown file');
+        return getLibrary().importNote(
+          projectId,
+          path.parse(filename).name,
+          readMarkdown(filename),
+        );
+      },
+    },
+    { 'ai-cancel': ({ event }) => dialogs.cancel(event.sender) },
   );
-  handle('get-projects', () => getLibrary().getProjects());
-  handle('get-explorer', (projectId) => getLibrary().getExplorer(projectId));
-  handle('list-templates', () => getLibrary().listTemplates());
-  handle('read-template', (id) => getLibrary().readTemplate(id));
-  handle('search-note-bodies', (request) => getLibrary().searchNoteBodies(request));
-  handle('create-folder', (projectId, name, parentId) =>
-    getLibrary().createFolder(projectId, name, parentId),
-  );
-  handle('move-note', (projectId, noteId, folderId) =>
-    getLibrary().moveNote(projectId, noteId, folderId),
-  );
-  handle('set-explorer-sort', (projectId, sort) => getLibrary().setExplorerSort(projectId, sort));
-  handle('library-version', () => getLibrary().libraryVersion());
-  handle('copy-note', (...args) => getLibrary().copyNote(...args));
-  handle('changed-note', (projectId, id, revision) =>
-    getLibrary().changedNote(projectId, id, revision),
-  );
-  handle('open-note', (projectId, id) => getLibrary().openNote(projectId, id));
-  ipcMain.handle('place-image', async (event, projectId, noteId) => {
-    const window = senderWindow(event);
-    const library = getLibrary();
-    library.readNote(projectId, noteId);
-    const { canceled, filePaths } = await dialog.showOpenDialog(window, {
-      title: 'Place Image',
-      properties: ['openFile'],
-      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }],
-    });
-    if (canceled) return null;
-    const file = filePaths[0];
-    const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
-    let bytes;
-    try {
-      bytes = await readBoundedFile(handle, MAX_IMAGE_BYTES);
-    } finally {
-      await handle.close();
-    }
-    const mime = validateImage(bytes);
-    const id = await library.addImage(projectId, noteId, bytes, mime);
-    return { id, name: path.parse(file).name };
-  });
-  handle('read-image', (projectId, noteId, id) => getLibrary().readImage(projectId, noteId, id));
-  handle('save-note', (request) => getLibrary().saveNote(request));
-  handle('peek-import', peekImport);
-  handle('finish-import', (projectId) => {
-    const filename = takeImport();
-    if (projectId === undefined) return null;
-    if (!filename || !isMarkdown(filename)) throw new Error('Select a Markdown file');
-    return getLibrary().importNote(projectId, path.parse(filename).name, readMarkdown(filename));
-  });
 }
 
 module.exports = {

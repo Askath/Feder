@@ -207,6 +207,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     `,
       )
       .get(id, publicId, projectId, projectId, title.trim(), markdown, now, now);
+    ids.checked(id);
     indexNote(note);
     return { ...note, tags: indexMetadata(note) };
   }
@@ -411,6 +412,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       .all(projectId, projectId);
   }
 
+  /** @returns {import('../../shared/desktop-api').Explorer} */
   function getExplorer(projectId) {
     const notes = listNotes(projectId);
     const folders = listFolders(projectId);
@@ -455,6 +457,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       )
       .get(value, value, Date.now(), noteId, projectId, expectedRevision);
     if (!note) throw new Error('REVISION_CONFLICT: Note revision conflict');
+    if (!rename) ids.checked(noteId);
     db.prepare('DELETE FROM notes_fts WHERE note_id = ?').run(note.id);
     indexNote(note);
     return { ...note, tags: indexMetadata(note) };
@@ -538,6 +541,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
         return saveNote({ projectId, noteId, expectedRevision, markdown });
       });
     },
+    /** @returns {Promise<{ bytes: Buffer<ArrayBuffer>, mime: string } | null>} */
     async readImage(projectId, noteId, id) {
       requireCompatibleSchema();
       if (
@@ -606,6 +610,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       const { fontFamily, fontSize, theme = 'dark' } = preferences;
       setSetting('editor-preferences', JSON.stringify({ fontFamily, fontSize, theme }));
     },
+    /** @returns {Awaited<ReturnType<import('../../shared/desktop-api').NoteLibrary['getProjects']>>} */
     getProjects() {
       requireCompatibleSchema();
       const projects = db.prepare('SELECT id, name FROM projects ORDER BY name, id').all();

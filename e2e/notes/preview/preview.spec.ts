@@ -198,7 +198,9 @@ test('synchronizes scrolling by matching Markdown blocks in both directions', as
   await expect.poll(() => window.evaluate(() => innerWidth)).toBe(960);
   await expectAligned();
 
-  await editor.fill(`# Inserted heading\n\n${content}`);
+  // CodeMirror only mounts the visible lines. Edit through its document selection.
+  await editor.press('ControlOrMeta+a');
+  await window.keyboard.insertText(`# Inserted heading\n\n${content}`);
   await expect(preview.getByRole('heading', { name: 'Inserted heading' })).toBeVisible();
   await expectAligned();
   await expectNoAccessibilityViolations(window);
@@ -237,9 +239,16 @@ test('selects editor, side-by-side, and preview views from the centered control'
   const createBox = await editorPage.newNote.boundingBox();
   const theme = window.getByRole('button', { name: 'Dark mode' });
   const checkToolbar = async () => {
+    await expect
+      .poll(() =>
+        group.evaluate((element) => {
+          const control = element.getBoundingClientRect();
+          const main = document.querySelector('main')!.getBoundingClientRect();
+          return Math.abs(control.x + control.width / 2 - main.x - main.width / 2);
+        }),
+      )
+      .toBeLessThan(2);
     const center = await group.boundingBox();
-    const main = await window.locator('main').boundingBox();
-    expect(Math.abs(center!.x + center!.width / 2 - main!.x - main!.width / 2)).toBeLessThan(2);
     for (const button of [editorPage.newNote, editorButton, splitButton, previewButton, theme]) {
       const box = await button.boundingBox();
       const segment = [editorButton, splitButton, previewButton].includes(button);

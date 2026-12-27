@@ -147,6 +147,44 @@ function identities(db, generate = generateId) {
   function project(id) {
     return db.prepare('SELECT public_id FROM projects WHERE id=?').get(id).public_id;
   }
+  // Older processes write SQLite directly. Track changes in SQLite so even
+  // clients unaware of public IDs invalidate the previous check. Install and
+  // drain the queue under the same write lock as the migration.
+  function installTracking() {
+    const { count } = db
+      .prepare(
+        `
+      SELECT count(*) AS count FROM sqlite_schema
+      WHERE (type='table' AND name='pending_identity_checks')
+         OR (type='trigger' AND name IN ('track_note_identity_insert', 'track_note_identity_update',
+             'track_project_identity_insert', 'track_project_identity_update'))
+    `,
+      )
+      .get();
+    if (count === 5) return;
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS pending_identity_checks (
+        note_id TEXT PRIMARY KEY NOT NULL REFERENCES notes(id) ON DELETE CASCADE
+      );
+      CREATE TRIGGER IF NOT EXISTS track_note_identity_insert AFTER INSERT ON notes BEGIN
+        INSERT OR IGNORE INTO pending_identity_checks VALUES (new.id);
+      END;
+      CREATE TRIGGER IF NOT EXISTS track_note_identity_update
+      AFTER UPDATE OF markdown, public_id, project_id ON notes BEGIN
+        INSERT OR IGNORE INTO pending_identity_checks VALUES (new.id);
+      END;
+      CREATE TRIGGER IF NOT EXISTS track_project_identity_insert AFTER INSERT ON projects BEGIN
+        INSERT OR IGNORE INTO pending_identity_checks SELECT id FROM notes WHERE project_id=new.id;
+      END;
+      CREATE TRIGGER IF NOT EXISTS track_project_identity_update AFTER UPDATE OF public_id ON projects BEGIN
+        INSERT OR IGNORE INTO pending_identity_checks SELECT id FROM notes WHERE project_id=new.id;
+      END;
+      INSERT OR IGNORE INTO pending_identity_checks SELECT id FROM notes;
+    `);
+  }
+  function checked(id) {
+    db.prepare('DELETE FROM pending_identity_checks WHERE note_id=?').run(id);
+  }
   function migrate() {
     for (const table of ['projects', 'notes']) {
       if (
@@ -161,6 +199,7 @@ function identities(db, generate = generateId) {
         'CREATE UNIQUE INDEX IF NOT EXISTS ' + table + '_public_id ON ' + table + '(public_id)',
       );
     }
+    installTracking();
     for (const { id } of db.prepare('SELECT id FROM projects WHERE public_id IS NULL').all()) {
       db.prepare('UPDATE projects SET public_id=? WHERE id=?').run(allocate('projects'), id);
     }
@@ -171,12 +210,13 @@ function identities(db, generate = generateId) {
     // A pre-versioned client can still overwrite Markdown even if both IDs
     // appear in body text. Validate real front matter, not arbitrary substrings.
     // Read one document at a time instead of retaining every body in memory.
-    const noteIds = db.prepare('SELECT id FROM notes').all();
+    const noteIds = db.prepare('SELECT note_id AS id FROM pending_identity_checks').all();
     const read =
       db.prepare(`SELECT notes.id, notes.public_id, notes.markdown, projects.public_id AS owner
       FROM notes JOIN projects ON notes.project_id = projects.id WHERE notes.id=?`);
     for (const { id } of noteIds) {
       const row = read.get(id);
+      if (!row) continue; // A legacy writer may have deleted the note without foreign keys.
       const noteId = row.public_id ?? allocate('notes');
       const markdown = withIdentity(row.markdown, row.owner, noteId);
       if (row.public_id !== noteId || row.markdown !== markdown) {
@@ -188,6 +228,7 @@ function identities(db, generate = generateId) {
         changed.push(row.id);
       }
     }
+    if (noteIds.length) db.exec('DELETE FROM pending_identity_checks');
     return changed;
   }
   function resolveProject(id) {
@@ -205,6 +246,6 @@ function identities(db, generate = generateId) {
   function note(id) {
     return db.prepare('SELECT public_id FROM notes WHERE id=?').get(id).public_id;
   }
-  return { allocate, migrate, project, note, resolveProject, resolveNote };
+  return { allocate, checked, migrate, project, note, resolveProject, resolveNote };
 }
 module.exports = { identities, withIdentity };

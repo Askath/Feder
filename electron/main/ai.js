@@ -264,8 +264,7 @@ async function complete(provider, key, messages, fetcher = fetch, inline = false
   return content;
 }
 
-function registerAI(
-  handle,
+function createAI(
   getLibrary,
   { app, safeStorage, Menu } = require('electron'),
   apple = require('./apple-completion'),
@@ -308,7 +307,7 @@ function registerAI(
   function prepare({ enabled, engine, language }) {
     apple.prepare?.(app, enabled && engine === 'apple' ? completionInstructions(language) : null);
   }
-  handle('ai-provider', async () => {
+  const provider = async () => {
     const generation = session;
     const config = await load();
     const settings = preferences(config);
@@ -320,8 +319,8 @@ function registerAI(
       keyProvider: keyOwner(config),
       apple: await apple.available(app),
     };
-  });
-  handle('ai-settings', async ({ provider, key, enabled, engine, scope, language = 'auto' }) => {
+  };
+  const save = async ({ provider, key, enabled, engine, scope, language = 'auto' }) => {
     if (
       typeof enabled !== 'boolean' ||
       (language !== 'auto' && !Object.hasOwn(languages, language)) ||
@@ -357,7 +356,7 @@ function registerAI(
     session.abort();
     session = new AbortController();
     prepare({ enabled, engine, language });
-  });
+  };
   async function remote(config, messages, inline, signal, preview) {
     if (!Object.hasOwn(providers, config.provider) || keyOwner(config) !== config.provider)
       throw new Error('Choose a provider in Settings → AI first.');
@@ -369,7 +368,7 @@ function registerAI(
   }
 
   let pendingCompletion;
-  handle('ai-complete', async (request, preview) => {
+  const completeInline = async (request, preview) => {
     pendingCompletion?.abort();
     pendingCompletion = new AbortController();
     const signal = AbortSignal.any([session.signal, pendingCompletion.signal]);
@@ -402,8 +401,8 @@ function registerAI(
       if (signal.aborted) return '';
       return { error: 'Inline completion unavailable. Check AI settings.' };
     }
-  });
-  handle('ai-run', async (request, preview, dialogSignal) => {
+  };
+  const run = async (request, preview, dialogSignal) => {
     const signal = dialogSignal ? AbortSignal.any([session.signal, dialogSignal]) : session.signal;
     const update = (text) => {
       if (!signal.aborted) preview?.(text);
@@ -438,7 +437,8 @@ function registerAI(
             : 'AI unavailable. Check your connection and settings.',
       };
     }
-  });
+  };
+  return { provider, save, completeInline, run };
 }
 
-module.exports = { registerAI, messagesFor, complete, suggest };
+module.exports = { createAI, messagesFor, complete, suggest };

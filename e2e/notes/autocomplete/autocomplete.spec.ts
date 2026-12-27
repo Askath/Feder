@@ -38,7 +38,9 @@ test('shows a search placeholder and highlights matching command text', async ({
   await editor.press('Escape');
   await expect(menu).toBeHidden();
   await expect(placeholder).toHaveCount(0);
-  await window.getByRole('button', { name: 'Dark mode' }).click();
+  const dark = window.getByRole('button', { name: 'Dark mode' });
+  await dark.click();
+  await expect(dark).toHaveAttribute('aria-pressed', 'false');
   await editor.fill('');
   await editor.pressSequentially('/head');
   await expect(menu.locator('.cm-completionMatchedText').first()).toHaveText('Head');

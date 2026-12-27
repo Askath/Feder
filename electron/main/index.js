@@ -1,6 +1,7 @@
+// @ts-check
+const { notify } = require('./ipc-router');
 const { openLibraryFolder, restoreLibraryFolder } = require('./library-folder');
-const { writeFile } = require('node:fs/promises');
-const { app, BrowserWindow, Menu, dialog, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
 const { enqueueImport, pickMarkdown } = require('./markdown-import');
 const {
   registerNoteHandlers,
@@ -18,29 +19,17 @@ process.on('uncaughtException', (error) => {
 restoreLibraryFolder(app);
 registerNoteHandlers();
 
-ipcMain.handle('pick-markdown', () => pickMarkdown());
-
-ipcMain.handle('export-user-css', async (event, css) => {
-  const parent = BrowserWindow.fromWebContents(event.sender);
-  if (!parent || typeof css !== 'string' || css.length > 100000)
-    throw new Error('Invalid stylesheet');
-  const { canceled, filePath } = await dialog.showSaveDialog(parent, {
-    title: 'Save custom CSS',
-    defaultPath: 'user.css',
-    filters: [{ name: 'CSS stylesheet', extensions: ['css'] }],
-  });
-  if (canceled || !filePath) return;
-  if (!filePath.toLowerCase().endsWith('.css')) throw new Error('Choose a CSS file');
-  await writeFile(filePath, css, 'utf8');
-});
-
 app.on('open-file', (event, filename) => {
   event.preventDefault();
   enqueueImport(filename);
 });
 
+/** @param {import('../../shared/desktop-api').ProjectCommand} command @param {Electron.BaseWindow | undefined} focusedWindow */
 function showProjectDialog(command, focusedWindow) {
-  const window = focusedWindow ?? BrowserWindow.getAllWindows()[0] ?? createWindow();
+  const window =
+    focusedWindow instanceof BrowserWindow
+      ? focusedWindow
+      : (BrowserWindow.getAllWindows()[0] ?? createWindow());
   queueProjectMenu(window, command);
 }
 
@@ -68,7 +57,7 @@ function confirmLibraryReset() {
 app.whenReady().then(() => {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+      ...(process.platform === 'darwin' ? [/** @type {const} */ ({ role: 'appMenu' })] : []),
       {
         label: 'File',
         submenu: [
@@ -88,7 +77,7 @@ app.whenReady().then(() => {
             label: 'Open Note…',
             accelerator: 'CommandOrControl+O',
             click: (_item, window) => {
-              window?.webContents.send('open-note-requested');
+              window instanceof BrowserWindow && notify(window.webContents, 'open-note-requested');
             },
           },
           {
@@ -103,7 +92,7 @@ app.whenReady().then(() => {
             label: 'Move Note…',
             enabled: false,
             click: (_item, window) => {
-              window?.webContents?.send('move-note-requested');
+              window instanceof BrowserWindow && notify(window.webContents, 'move-note-requested');
             },
           },
           { type: 'separator' },
@@ -124,14 +113,16 @@ app.whenReady().then(() => {
             label: 'Ask This Project…',
             accelerator: 'CommandOrControl+Shift+A',
             enabled: false,
-            click: (_, window) => window?.webContents.send('ai-action', 'ask'),
+            click: (_, window) =>
+              window instanceof BrowserWindow && notify(window.webContents, 'ai-action', 'ask'),
           },
           {
             id: 'ai-write',
             label: 'Writing Tools…',
             accelerator: 'CommandOrControl+Shift+J',
             enabled: false,
-            click: (_, window) => window?.webContents.send('ai-action', 'write'),
+            click: (_, window) =>
+              window instanceof BrowserWindow && notify(window.webContents, 'ai-action', 'write'),
           },
         ],
       },
@@ -152,7 +143,7 @@ app.whenReady().then(() => {
             label: 'Disable Custom CSS',
             click: () => {
               for (const window of BrowserWindow.getAllWindows())
-                window.webContents.send('disable-user-css');
+                notify(window.webContents, 'disable-user-css');
             },
           },
         ],

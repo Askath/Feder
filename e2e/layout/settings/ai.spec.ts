@@ -83,8 +83,10 @@ test('AI settings, project questions and selection tools', async ({
   await expect(editor).toHaveText('Original draft');
   await window.keyboard.press('ControlOrMeta+Shift+a');
   await expect(answer).toHaveCount(0);
+  await expect(window.getByLabel('Question', { exact: true })).toBeFocused();
   await expect(window.getByLabel('Question', { exact: true })).toHaveValue('');
   await window.keyboard.press('Escape');
+  await expect(window.getByRole('dialog')).toHaveCount(0);
   await editor.press('ControlOrMeta+a');
   await editor.press('ControlOrMeta+Shift+j');
   await expect(window.getByRole('dialog', { name: 'Writing tools' })).toBeVisible();
@@ -136,6 +138,7 @@ test('Apple keeps chat, selection editing and enabled completion on device', asy
     .getByRole('dialog', { name: 'Settings' })
     .getByRole('button', { name: 'Save', exact: true })
     .click();
+  await expect(window.getByRole('dialog', { name: 'Settings' })).toBeHidden();
   await window.keyboard.press('ControlOrMeta+Shift+a');
   await expect(window.getByText('Read only · Processed on this Mac.')).toBeVisible();
   await window.keyboard.press('Escape');

@@ -8,6 +8,7 @@ export class NativeRequests {
   private readonly lifetime = inject(DestroyRef);
   private projectPending = true;
   private changed = false;
+  private queueEmpty = false;
   private openPending = false;
   checking = false;
 
@@ -15,6 +16,7 @@ export class NativeRequests {
     const api = this.api;
     if (!api) return;
     const notify = () => {
+      this.queueEmpty = false;
       this.changed = true;
       check();
     };
@@ -51,6 +53,9 @@ export class NativeRequests {
     error: (message: string) => void;
   }): Promise<void> {
     if (!this.api || ui.busy()) return;
+    // A native notification invalidates a previous empty peek. Avoid putting
+    // the editor back into its busy state on every unrelated dialog dismissal.
+    if (this.queueEmpty && !this.openPending) return;
     this.checking = true;
     this.changed = false;
     let filename: string | null = null;
@@ -68,6 +73,7 @@ export class NativeRequests {
         }
       }
       filename = await this.api.peekImport();
+      this.queueEmpty = filename === null && !this.changed;
       if (filename && !this.lifetime.destroyed) await ui.importFile(filename);
     } catch {
       ui.error('Could not prepare the Markdown import.');

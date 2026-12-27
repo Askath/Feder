@@ -3,15 +3,9 @@
   "compilerOptions": {
     "strict": true,
     "allowJs": true,
-    "checkJs": true,
     "noEmit": true,
     "module": "NodeNext",
-    "types": ["node"]
+    "types": ["node", "electron"]
   },
-  "include": [
-    "../shared/save-note.spec.ts",
-    "preload/index.js",
-    "main/library-session.js",
-    "main/dialog-runs.js"
-  ]
+  "include": ["../shared/*.spec.ts", "preload/index.js", "main/index.js"]
 }
