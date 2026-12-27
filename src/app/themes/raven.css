@@ -20,25 +20,66 @@
   --editor-code: var(--raven-link);
   --wash: var(--raven-selected);
   --hover: var(--raven-hover);
+}
+
+/* Feed Feder colors into the package's material and control tokens. Raven's
+   own palette maps in the opposite direction above, so keep these disjoint. */
+:root:not([data-palette='raven']) {
+  --raven-bg: var(--canvas);
+  --raven-sidebar: var(--sidebar);
+  /* Keep syntax highlighting on the original editor canvas for contrast. */
+  --raven-surface: var(--canvas);
+  --raven-elevated: var(--panel);
+  --raven-inset: var(--sidebar);
+  --raven-accent-earth: var(--tag-violet-border);
+  --raven-text: var(--ink);
+  --raven-text-secondary: var(--body-text);
+  --raven-text-muted: var(--muted);
+  --raven-border: var(--line);
+  --raven-border-strong: var(--muted);
+  --raven-input-bg: var(--canvas);
+  --raven-input-placeholder: var(--muted);
+  --raven-focus: var(--accent);
+  --raven-hover: var(--hover);
+  --raven-active: var(--wash);
+  --raven-selected: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  --raven-disabled-bg: var(--sidebar);
+  --raven-text-disabled: var(--muted);
+  --raven-primary: var(--accent);
+  --raven-on-primary: var(--on-accent);
+  --raven-primary-hover: color-mix(in srgb, var(--accent) 90%, var(--ink));
+  --raven-primary-active: color-mix(in srgb, var(--accent) 80%, var(--ink));
+  --raven-primary-subtle: var(--raven-selected);
+  --raven-on-primary-subtle: var(--raven-primary-hover);
+  --raven-link: var(--link);
+  --raven-info: var(--tag-blue-text);
+  --raven-info-subtle: var(--tag-blue-fill);
+  --raven-success: var(--tag-teal-text);
+  --raven-success-subtle: var(--tag-teal-fill);
+  --raven-warning: var(--tag-amber-text);
+  --raven-warning-subtle: var(--tag-amber-fill);
+  --raven-danger: var(--danger);
+  --raven-danger-subtle: var(--tag-rose-fill);
+  --raven-on-status: var(--on-accent);
+}
+
+:root {
   --glass-radius: 24px;
   --glass-field: var(--raven-inset);
   --glass-edge: color-mix(in srgb, var(--ink) 15%, transparent);
   --pane-gap: clamp(5px, 0.7vw, 12px);
   --font-sans: 'DM Sans Variable', system-ui, sans-serif;
 }
-[data-palette='raven'] body {
+body {
   font-family: var(--font-sans);
 }
-[data-palette='raven'] app-root dialog h2 {
+app-root dialog h2 {
   font-size: 1.5rem;
 }
-[data-palette='raven'] app-root dialog h2,
-.theme-card[data-theme^='raven-'] .text-2xl {
+app-root dialog h2,
+app-settings-dialog .theme-card .text-2xl {
   font-family: 'Cormorant Garamond Variable', Georgia, serif;
   font-weight: 650;
-}
-[data-palette='raven'] app-root dialog::backdrop {
-  background: var(--raven-scrim);
 }
 /* Both previews are visible at once, independently of the active root mode. */
 .theme-card[data-theme='raven-dark'] {
@@ -57,15 +98,4 @@
 }
 .theme-card input[type='radio'] {
   accent-color: var(--accent);
-}
-/* Use the same Angular controls in Notebooks, with its original colors. */
-:root[data-palette='notebooks'] {
-  --raven-primary: var(--accent);
-  --raven-on-primary: var(--on-accent);
-  --raven-primary-hover: color-mix(in srgb, var(--accent) 90%, var(--ink));
-  --raven-primary-active: var(--accent);
-  --raven-input-bg: var(--canvas);
-  --raven-text: var(--ink);
-  --raven-hover: var(--hover);
-  --raven-focus: var(--accent);
 }

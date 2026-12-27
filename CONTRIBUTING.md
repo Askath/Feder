@@ -50,21 +50,21 @@ See [application themes](docs/spec/themes.md) for the token mapping and theme ch
 
 ### Check the Raven workspace
 
-Use Raven's solid surface for the editor and preview, frost for the library and note list,
-and glass for floating controls. Use the package's material tokens when a component also
-supports the Notebooks palette.
+Use Raven’s solid surface for the editor and preview, frost for the library and note list,
+and glass for floating controls and dialogs. Keep layout classes and typography shared.
+Scope color tokens and syntax colors to each palette.
 
-Run `pnpm test:e2e e2e/layout/settings/settings.spec.ts` to check theme switching and reduced
-transparency in Electron. For visual review, open a note in side-by-side view and check both
-Raven modes with custom CSS disabled.
+Run `pnpm test:e2e e2e/layout/settings/settings.spec.ts` to check theme switching and reduced transparency in
+Electron. For visual review, open the same note in side-by-side view at a fixed window size
+with custom CSS disabled. Compare Raven and Notebooks in both light and dark mode.
 
+- Check that only colors change. Pane bounds, type sizes, toolbar position and corner radii should match.
 - Resize the library and preview. Each pair of panes should meet at a single divider.
 - Open Settings, tab through the controls and check the focus ring against the glass.
 - With reduced transparency enabled, check that panels become opaque and text stays legible.
-- Check Notebooks Light and Dark separately to catch styles leaking across palettes.
 
-Refresh both light and dark images in `.github/images/` and `.github/screenshots/` when the
-workspace changes. Keep guide images in `assets/guide/` aligned with the examples they illustrate.
+Refresh the four theme images in `.github/images/` when the workspace changes.
+Keep guide images in `assets/guide/` aligned with the examples they illustrate.
 Use a test library with sample notes and no personal data.
 
 ## Checks

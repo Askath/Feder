@@ -3,8 +3,29 @@ import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/test
 import type { Explorer } from './notes.types';
 import { App } from './app';
 import { AISettings } from './features/ai/ai-settings';
+import { EditorSettings } from './features/editor/editor-preferences';
+import { themes } from './themes/themes';
 
 describe('App', () => {
+  it('keeps the Raven workspace and editor mounted when changing palettes', async () => {
+    const fixture = TestBed.createComponent(App);
+    const settings = TestBed.inject(EditorSettings);
+    await settings.ready;
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const editor = host.querySelector('app-editor');
+    expect(editor).toBeTruthy();
+    for (const theme of themes) {
+      await settings.save({ ...settings.current(), theme: theme.id });
+      fixture.detectChanges();
+      expect(document.documentElement.dataset['palette']).toBe(theme.palette);
+      expect(document.documentElement.dataset['theme']).toBe(theme.dark ? 'dark' : 'light');
+      expect(host.classList.contains('rv-workspace')).toBe(true);
+      expect(host.querySelector('app-editor.rv-solid')).toBe(editor);
+    }
+    fixture.destroy();
+  });
+
   it.each([true, false])(
     'reserves window control space on the leftmost pane on macOS: %s',
     (isMac) => {

@@ -1,4 +1,4 @@
-import { type Page } from '@playwright/test';
+import type { ElectronApplication, Page, TestInfo } from '@playwright/test';
 import { expect, launchElectron, test } from '../../fixtures';
 import { EditorPage } from '../../pages/editor-page';
 import { expectNoAccessibilityViolations } from '../../utils/accessibility';
@@ -74,52 +74,95 @@ test('applies editor typography, keeps undo history, and restores preferences on
   }
 });
 
+async function showWorkspace(app: ElectronApplication, window: Page) {
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0].setSize(1440, 950);
+  });
+  const explorer = window.getByRole('button', { name: 'Toggle project explorer', exact: true });
+  if ((await explorer.getAttribute('aria-expanded')) === 'false') await explorer.click();
+  return explorer;
+}
+
 test('switches application themes and retains the draft', async ({
+  app,
   window,
   editorPage,
 }, testInfo) => {
+  await showWorkspace(app, window);
   await editorPage.editor.fill('# Reading\n\nSome **Markdown** and `code`.');
-  for (const [label, id] of [
-    ['Raven Light', 'light'],
-    ['Raven Dark', 'dark'],
-    ['Notebooks Light', 'light'],
-    ['Notebooks Dark', 'dark'],
+  const root = window.locator('html');
+  const layout = () =>
+    window.evaluate(async () => {
+      await document.fonts.ready;
+      const rect = (selector: string) => {
+        const box = document.querySelector(selector)?.getBoundingClientRect();
+        if (!box?.width || !box.height) throw new Error('Missing workspace pane: ' + selector);
+        return [box.x, box.y, box.width, box.height];
+      };
+      return {
+        folders: rect('#sidebar'),
+        notes: rect('.notes > .explorer-panel'),
+        toolbar: rect('app-toolbar [role="toolbar"]'),
+        title: rect('.note-header'),
+        sheet: rect('app-editor'),
+        source: rect('app-editor .source'),
+        preview: rect('app-editor .reading'),
+      };
+    });
+  let baseline: Awaited<ReturnType<typeof layout>> | undefined;
+  const colors = new Set<string>();
+  for (const [label, palette, mode] of [
+    ['Raven Light', 'raven', 'light'],
+    ['Raven Dark', 'raven', 'dark'],
+    ['Notebooks Light', 'notebooks', 'light'],
+    ['Notebooks Dark', 'notebooks', 'dark'],
   ]) {
     const { dialog } = await openSettings(window);
     await dialog.getByRole('button', { name: 'Theme', exact: true }).click();
     await dialog.getByRole('radio', { name: new RegExp(label) }).check();
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(window.locator('html')).toHaveAttribute('data-theme', id);
-    const raven = label.startsWith('Raven');
-    await expect(window.locator('html')).toHaveAttribute(
-      'data-palette',
-      raven ? 'raven' : 'notebooks',
-    );
-    if (raven) {
-      await expect(window.locator('app-root')).toHaveClass(/\brv-workspace\b/);
-      await expect(window.locator('html')).toHaveCSS(
-        '--canvas',
-        id === 'dark' ? /^#17181a$/i : /^#f5f0e8$/i,
-      );
-    } else {
-      await expect(window.locator('app-root')).not.toHaveClass(/\brv-workspace\b/);
-      await expect(window.locator('#sidebar')).toHaveCSS('backdrop-filter', 'none');
+    await expect(dialog).toBeHidden();
+    await expect(root).toHaveAttribute('data-theme', mode);
+    await expect(root).toHaveAttribute('data-palette', palette);
+    await expect(window.locator('app-root')).toHaveClass(/\brv-workspace\b/);
+    await expect(window.locator('body')).toHaveCSS('font-family', /DM Sans/);
+    if (palette === 'raven') {
+      await expect(root).toHaveCSS('--canvas', mode === 'dark' ? /^#17181a$/i : /^#f5f0e8$/i);
     }
+    const color = await window
+      .locator('app-editor')
+      .evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(colors.has(color), label + ' has a distinct editor surface').toBe(false);
+    colors.add(color);
+    await expect(window.locator('.preview strong')).toHaveText('Markdown');
+    baseline ??= await layout();
+    await expect
+      .poll(layout, { message: label + ' preserves workspace geometry' })
+      .toEqual(baseline);
     await expect(editorPage.editor).toContainText('Reading');
     await expectNoAccessibilityViolations(window);
     await window.screenshot({ path: testInfo.outputPath(label + '.png') });
   }
 });
 
-test('Raven glass follows the toolbar mode and reduced transparency preference', async ({
-  app,
-  window,
-  editorPage,
-}, info) => {
-  test.slow();
-  await app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows()[0].setSize(1440, 950);
-  });
+for (const palette of ['Raven', 'Notebooks']) {
+  test(
+    palette + ' glass follows the toolbar mode and reduced transparency preference',
+    async ({ app, window, editorPage }, info) => {
+      test.slow();
+      await checkGlass(palette, app, window, editorPage, info);
+    },
+  );
+}
+
+async function checkGlass(
+  palette: string,
+  app: ElectronApplication,
+  window: Page,
+  editorPage: EditorPage,
+  info: TestInfo,
+) {
+  const explorer = await showWorkspace(app, window);
   const cdp = await window.context().newCDPSession(window);
   const setTransparency = (value: 'reduce' | 'no-preference') =>
     cdp.send('Emulation.setEmulatedMedia', {
@@ -154,10 +197,8 @@ test('Raven glass follows the toolbar mode and reduced transparency preference',
   );
   const picker = await openSettings(window);
   await picker.dialog.getByRole('button', { name: 'Theme', exact: true }).click();
-  await picker.dialog.getByRole('radio', { name: /Raven Light/ }).check();
+  await picker.dialog.getByRole('radio', { name: new RegExp(palette + ' Light') }).check();
   await picker.dialog.getByRole('button', { name: 'Save', exact: true }).click();
-  const explorer = window.getByRole('button', { name: 'Toggle project explorer', exact: true });
-  if ((await explorer.getAttribute('aria-expanded')) === 'false') await explorer.click();
   const root = window.locator('html');
   const toggle = window.getByRole('button', { name: 'Dark mode', exact: true });
   const panels = [
@@ -169,11 +210,11 @@ test('Raven glass follows the toolbar mode and reduced transparency preference',
   for (const mode of ['Light', 'Dark']) {
     await setTransparency('no-preference');
     if (mode === 'Dark') await toggle.click();
-    await expect(root).toHaveAttribute('data-palette', 'raven');
+    await expect(root).toHaveAttribute('data-palette', palette.toLowerCase());
     await expect(root).toHaveAttribute('data-theme', mode.toLowerCase());
     await expect(editorPage.editor).toContainText('Two ravens lifted');
     await expect(title).toHaveValue('Ravens at first light');
-    const solid = mode === 'Light' ? 'rgb(255, 252, 248)' : 'rgb(33, 34, 37)';
+
     for (const panel of panels) {
       await expect(panel).toBeVisible();
       const blur = panel === panels[2] ? /blur\(24px\)/ : /blur\(12px\)/;
@@ -187,7 +228,11 @@ test('Raven glass follows the toolbar mode and reduced transparency preference',
     await expect(editorPage.editor).toHaveCSS('filter', 'none');
     const divider = window.getByRole('separator', { name: 'Resize preview' });
     const sheet = window.locator('app-editor');
-    await expect(sheet).toHaveCSS('background-color', solid);
+    await expect(sheet).toHaveCSS('background-color', /^rgb\(/);
+    const solid = await sheet.evaluate((element) => getComputedStyle(element).backgroundColor);
+    if (palette === 'Raven') {
+      expect(solid).toBe(mode === 'Light' ? 'rgb(255, 252, 248)' : 'rgb(33, 34, 37)');
+    }
     await expect(sheet).toHaveCSS('backdrop-filter', 'none');
     await expect(sheet).toHaveCSS('border-top-left-radius', /[1-9]\d*px/);
     await expect(sheet.locator('.source')).toHaveCSS('border-top-right-radius', '0px');
@@ -231,7 +276,9 @@ test('Raven glass follows the toolbar mode and reduced transparency preference',
     await divider.press('ArrowLeft');
     await expect(divider).toHaveAttribute('aria-valuenow', initialSplit);
     await editorPage.editor.focus();
-    await window.screenshot({ path: info.outputPath('raven-' + mode + '.png') });
+    await window.screenshot({
+      path: info.outputPath(palette.toLowerCase() + '-' + mode + '.png'),
+    });
 
     const { dialog, settings } = await openSettings(window);
     await expect(dialog).toHaveCSS('backdrop-filter', /blur\(24px\)/);
@@ -242,9 +289,13 @@ test('Raven glass follows the toolbar mode and reduced transparency preference',
     );
     await expectNoAccessibilityViolations(window);
     await dialog.getByRole('button', { name: 'Theme', exact: true }).click();
-    await expect(dialog.getByRole('radio', { name: new RegExp('Raven ' + mode) })).toBeChecked();
+    await expect(
+      dialog.getByRole('radio', { name: new RegExp(palette + ' ' + mode) }),
+    ).toBeChecked();
     await expectNoAccessibilityViolations(window);
-    await window.screenshot({ path: info.outputPath('raven-' + mode + '-settings.png') });
+    await window.screenshot({
+      path: info.outputPath(palette.toLowerCase() + '-' + mode + '-settings.png'),
+    });
 
     await setTransparency('reduce');
     for (const panel of [...panels, dialog]) {
@@ -256,7 +307,7 @@ test('Raven glass follows the toolbar mode and reduced transparency preference',
     await expectNoAccessibilityViolations(window);
   }
   await cdp.detach();
-});
+}
 
 test('toolbar toggles theme and settings reflects the saved selection', async ({
   window,
