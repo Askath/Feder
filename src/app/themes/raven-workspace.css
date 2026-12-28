@@ -1,7 +1,7 @@
 :root[data-palette] {
-  /* Raven supplies the backdrop and outer padding. Feder's sliding panes
-     own their gap so the inner divider stays flush when either pane closes. */
+  /* Keep the workspace flush with the window. Sliding panes own their gap. */
   & app-root.rv-workspace {
+    padding: 0;
     gap: 0;
   }
   & app-sidebar.folders,
@@ -15,8 +15,9 @@
   & .notes > .explorer-panel {
     background: var(--rv-frosted-bg);
     backdrop-filter: var(--rv-frosted-filter);
-    border: 1px solid var(--glass-edge);
-    border-radius: var(--glass-radius);
+    border: 0;
+    border-right: 1px solid var(--glass-edge);
+    border-radius: 0 var(--glass-radius) var(--glass-radius) 0;
   }
   & div.sidebar {
     width: calc(var(--folder-size) - var(--pane-gap));
@@ -30,11 +31,7 @@
   & app-root:has(.folders.w-64):has(.notes:not(.w-0)) {
     & div.sidebar {
       width: var(--folder-size);
-      border-radius: var(--glass-radius) 0 0 var(--glass-radius);
-    }
-    & .notes > .explorer-panel {
-      border-left: 0;
-      border-radius: 0 var(--glass-radius) var(--glass-radius) 0;
+      border-radius: 0;
     }
   }
   /* Keep the scroll thumb below the header and clear of the rounded corners. */
@@ -118,8 +115,9 @@
     backdrop-filter: var(--rv-glass-filter);
     box-shadow: var(--rv-glass-shadow);
     border: 1px solid var(--glass-edge);
+    border-width: 0 0 1px 1px;
     height: 54px;
-    border-radius: 100px;
+    border-radius: 100px 0 0 100px;
   }
   & app-toolbar app-view-switcher > div {
     background: var(--glass-field);

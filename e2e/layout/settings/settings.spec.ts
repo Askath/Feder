@@ -270,6 +270,11 @@ async function checkGlass(
     await expect(editorPage.editor).toHaveCSS('filter', 'none');
     const divider = window.getByRole('separator', { name: 'Resize preview' });
     const sheet = window.locator('app-editor');
+    await expect(window.locator('app-root')).toHaveCSS('padding', '0px');
+    for (const panel of [panels[2], sheet]) {
+      await expect(panel).toHaveCSS('border-top-right-radius', '0px');
+      await expect(panel).toHaveCSS('border-right-width', '0px');
+    }
     await expect(sheet).toHaveCSS('background-color', /^rgb\(/);
     const solid = await sheet.evaluate((element) => getComputedStyle(element).backgroundColor);
     if (palette === 'Raven') {
@@ -290,6 +295,8 @@ async function checkGlass(
       return Math.abs(right.x - left.x - left.width);
     };
     await expect.poll(seam).toBeLessThan(1);
+    await expect(folders).toHaveCSS('border-top-left-radius', '0px');
+    await expect(folders).toHaveCSS('border-left-width', '0px');
     await expect(folders).toHaveCSS('border-top-right-radius', '0px');
     await expect(notes).toHaveCSS('border-top-left-radius', '0px');
     const resize = window.getByRole('separator', { name: 'Resize folders' });
@@ -307,7 +314,8 @@ async function checkGlass(
     await expect(folders).toHaveCSS('border-top-right-radius', /[1-9]\d*px/);
     await explorer.click();
     await editorPage.sidebarToggle.click();
-    await expect(notes).toHaveCSS('border-top-left-radius', /[1-9]\d*px/);
+    await expect(notes).toHaveCSS('border-top-left-radius', '0px');
+    await expect(notes).toHaveCSS('border-left-width', '0px');
     await editorPage.sidebarToggle.click();
     await expect.poll(seam).toBeLessThan(1);
     await expect(window.locator('.note-header')).toHaveCSS('padding-top', '10px');

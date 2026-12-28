@@ -3,7 +3,8 @@
     --pane-label-height: 36px;
     overflow: hidden;
     border: 1px solid var(--glass-edge);
-    border-radius: var(--glass-radius);
+    border-right: 0;
+    border-radius: var(--glass-radius) 0 0 var(--glass-radius);
   }
 
   & app-editor :is(.source, .reading) {

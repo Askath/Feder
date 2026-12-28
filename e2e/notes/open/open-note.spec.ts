@@ -264,7 +264,7 @@ test('renames from the heading and restores the title in Recent and search', asy
     const available = await heading.evaluate((element) => element.clientWidth);
     expect(await input.evaluate((element) => element.clientWidth)).toBeLessThan(available);
     await window.screenshot({ path: test.info().outputPath('idle.png') });
-    await input.click({ position: { x: 3, y: 3 } });
+    await input.click();
     await expect(input).not.toHaveCSS('background-color', transparent);
     await expect(input).toHaveCSS('cursor', 'text');
     await expect(window.getByRole('dialog')).toHaveCount(0);
