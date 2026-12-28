@@ -41,3 +41,10 @@ test('backend contracts have an isolated PostgreSQL service and their own depend
   const config = parse(readFileSync(join(__dirname, 'dependabot.yml'), 'utf8'));
   assert.ok(config.updates.some((update) => update.directory === '/backend'));
 });
+
+test('Pages deployment preserves the built .nojekyll marker in the uploaded artifact', () => {
+  const { docs } = parse(readFileSync(join(__dirname, 'workflows/docs.yml'), 'utf8')).jobs;
+  const upload = docs.steps.find((step) => step.uses?.startsWith('actions/upload-pages-artifact@'));
+  assert.equal(upload.with.path, 'pages-site/');
+  assert.equal(upload.with['include-hidden-files'], true);
+});
