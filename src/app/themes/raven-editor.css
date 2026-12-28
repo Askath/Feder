@@ -104,3 +104,10 @@
     color: var(--body-text);
   }
 }
+
+/* The legacy palettes and workspace styles set --canvas on the local scope.
+   Resolve it here, rather than inheriting an already-resolved Raven material
+   token from the root, so custom CSS reaches the actual painted editor. */
+:root[data-palette='notebooks'] app-editor {
+  background-color: var(--canvas);
+}

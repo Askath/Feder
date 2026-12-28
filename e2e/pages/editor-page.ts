@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 export class EditorPage {
   constructor(private readonly page: Page) {}
@@ -21,6 +21,14 @@ export class EditorPage {
 
   get sidebarToggle() {
     return this.page.getByRole('button', { name: 'Toggle sidebar' });
+  }
+
+  async showLibrary(): Promise<void> {
+    await expect(this.sidebarToggle).toBeVisible();
+    if ((await this.sidebarToggle.getAttribute('aria-expanded')) === 'false') {
+      await this.sidebarToggle.click();
+    }
+    await expect(this.library).toBeVisible();
   }
 
   get newNote() {

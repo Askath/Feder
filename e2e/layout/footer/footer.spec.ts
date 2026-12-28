@@ -20,9 +20,14 @@ test('opens the project explorer to the left of the editor from the toolbar', as
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await window.getByRole('button', { name: 'Toggle sidebar' }).click();
   await expect(explorer).toBeVisible();
-  const explorerBounds = await explorer.boundingBox();
-  const editorBounds = await editorPage.editor.boundingBox();
-  expect(explorerBounds!.x + explorerBounds!.width).toBeLessThanOrEqual(editorBounds!.x);
+  await expect
+    .poll(async () => {
+      const explorerBounds = await explorer.boundingBox();
+      const editorBounds = await editorPage.editor.boundingBox();
+      if (!explorerBounds || !editorBounds) return Infinity;
+      return explorerBounds.x + explorerBounds.width - editorBounds.x;
+    })
+    .toBeLessThanOrEqual(0);
   await expect(footer).toContainText('Markdown');
   await expectNoAccessibilityViolations(window);
 });

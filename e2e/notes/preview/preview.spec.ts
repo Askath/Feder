@@ -76,7 +76,10 @@ test('switches views with shortcuts from editor and preview', async ({ window, e
   await expect(editor).toBeHidden();
   await expect(preview).toBeVisible();
   await expect(window.locator('app-preview')).toBeFocused();
-  await expect(window.locator('app-preview')).toHaveCSS('outline-style', 'none');
+  // Raven keeps an inset focus ring on the keyboard-focused reading pane.
+  await expect(preview).toHaveCSS('outline-style', 'solid');
+  await expect(preview).toHaveCSS('outline-width', '2px');
+  await expect(preview).toHaveCSS('outline-offset', '-2px');
   await window.keyboard.press(`${modifier}+e`);
   await expect(editor).toBeFocused();
   await editor.press(`${modifier}+p`);
@@ -173,8 +176,19 @@ test('synchronizes scrolling by matching Markdown blocks in both directions', as
   await expect(editor).toBeFocused();
 
   await preview.focus();
+  await expect(preview).toBeFocused();
   await window.keyboard.press('Home');
+  await expect.poll(() => preview.evaluate((pane) => pane.scrollTop)).toBe(0);
   await expect.poll(() => editorScroller.evaluate((pane) => pane.scrollTop)).toBe(0);
+  await window.keyboard.press('End');
+  await expect
+    .poll(() => preview.evaluate((pane) => pane.scrollHeight - pane.clientHeight - pane.scrollTop))
+    .toBeLessThan(1);
+  await expect
+    .poll(() =>
+      editorScroller.evaluate((pane) => pane.scrollHeight - pane.clientHeight - pane.scrollTop),
+    )
+    .toBeLessThan(1);
   await preview.evaluate((pane) => {
     pane.scrollTop = pane.scrollHeight * 0.3;
   });

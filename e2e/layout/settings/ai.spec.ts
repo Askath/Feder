@@ -236,6 +236,7 @@ test('explains how Apple Intelligence handles Cloud project context', async ({
     }));
   });
   await window.reload();
+  await editorPage.showLibrary();
   await expect(editorPage.project).toHaveText('Default project');
   await editorPage.settings.click();
   const dialog = window.getByRole('dialog', { name: 'Settings' });

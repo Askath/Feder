@@ -109,7 +109,8 @@ async function renderDiagrams(
     securityLevel: 'strict',
     startOnLoad: false,
     suppressErrorRendering: true,
-    htmlLabels: false,
+    // The standard Mermaid 13 renderer uses native SVG labels without the HTML-label plugin.
+    imageLabels: false,
     secure: [
       'securityLevel',
       'secure',
@@ -118,6 +119,7 @@ async function renderDiagrams(
       'maxEdges',
       'suppressErrorRendering',
       'htmlLabels',
+      'imageLabels',
       'themeCSS',
       'fontFamily',
       'altFontFamily',
