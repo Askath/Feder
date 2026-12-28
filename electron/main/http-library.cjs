@@ -23,6 +23,7 @@ const methods = [
   'getExplorer',
   'createFolder',
   'moveNote',
+  'changeNoteArchive',
   'setExplorerSort',
   'searchNoteBodies',
   'openNote',
@@ -113,7 +114,7 @@ function httpLibrary(url, token, directory = undefined) {
     ...library,
     async projectSummaries(projectId, signal) {
       const explorer = await activeProjectRead('getExplorer', projectId, [], signal);
-      return explorer.notes.filter((note) => note.projectId === projectId);
+      return explorer.notes.filter((note) => note.projectId === projectId && !note.archived);
     },
     async projectExcerpts(projectId, terms, options, signal) {
       const notes = await activeProjectRead('projectExcerpts', projectId, [terms, options], signal);
@@ -121,7 +122,8 @@ function httpLibrary(url, token, directory = undefined) {
       return notes;
     },
     readNote: (project, id) => library.changedNote(project, id, 0),
-    listNotes: async (project) => (await library.getExplorer(project)).notes,
+    listNotes: async (project) =>
+      (await library.getExplorer(project)).notes.filter((note) => !note.archived),
     importNote: (projectId, title, markdown) => library.importNote({ projectId, title, markdown }),
   };
 }

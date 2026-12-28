@@ -4,7 +4,7 @@ A project sets the scope of **Open Note**. Use separate projects for work and pe
 
 ## Create or switch projects
 
-Choose **File → New Project**, enter a name and confirm. In the empty project, choose **Start writing** to focus the editor or [Import Markdown](import.md) to bring in a file.
+Choose **File → New Project** (⌘⇧N on macOS, Ctrl+Shift+N on Windows and Linux), enter a name and confirm. In the empty project, choose **Start writing** to focus the editor or [Import Markdown](import.md) to bring in a file.
 
 ![The empty Research project with Start writing and Import Markdown in the note list](/assets/guide/updated-empty.png)
 
@@ -21,3 +21,13 @@ If prompted about unsaved edits, save them before switching. When you relaunch F
 You can also drag a saved note onto a folder in the sidebar. With the note list closed, choose **File → Move Note** to move the current saved note. Moving a note keeps it in the same project.
 
 Use **Sort** to switch between recent notes and alphabetical order. To group notes across folders, [add tags](search.md).
+
+## Archive, restore and delete notes
+
+Right-click a note (or focus it and press Shift+F10) and choose **Archive Note**. Archived notes retain their contents and folder, but are excluded from the regular note list, search and templates. Select **Archive** in the sidebar to find them.
+
+Right-click an archived note to **Restore Note** or **Delete Note Permanently**. Permanent deletion requires confirmation and removes the note, its history and its attachments. Save any unsaved changes before using these actions.
+
+## Copy identifiers for an AI agent
+
+Right-click a saved note and choose **Copy Note and Project IDs**. Paste the copied public `project_id` and `note_id` into an agent prompt to identify the note in Feder-MCP.

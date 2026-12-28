@@ -395,5 +395,17 @@
   "Could not connect. Check the Feder server URL and access token.": "Verbindung fehlgeschlagen. Prüfe Server-URL und Zugriffstoken.",
   "Could not open the local library.": "Lokale Bibliothek konnte nicht geöffnet werden.",
   "Could not render the Markdown preview.": "Die Markdown-Vorschau konnte nicht angezeigt werden.",
-  "Library unavailable. You can still open this file temporarily.": "Bibliothek nicht verfügbar. Du kannst diese Datei trotzdem vorübergehend öffnen."
+  "Library unavailable. You can still open this file temporarily.": "Bibliothek nicht verfügbar. Du kannst diese Datei trotzdem vorübergehend öffnen.",
+  "Archive": "Archiv",
+  "Archive Note": "Notiz archivieren",
+  "Restore Note": "Notiz wiederherstellen",
+  "Delete Note Permanently…": "Notiz endgültig löschen…",
+  "Delete Note Permanently": "Notiz endgültig löschen",
+  "Permanently delete this note?": "Diese Notiz endgültig löschen?",
+  "This cannot be undone.": "Dies kann nicht rückgängig gemacht werden.",
+  "Copy Note and Project IDs": "Notiz- und Projekt-ID kopieren",
+  "Could not copy note IDs.": "Notiz-IDs konnten nicht kopiert werden.",
+  "Save your changes before archiving, restoring or deleting this note.": "Speichere deine Änderungen, bevor du diese Notiz archivierst, wiederherstellst oder löschst.",
+  "Could not change the note archive. Refresh and try again.": "Das Notizarchiv konnte nicht geändert werden. Aktualisiere es und versuche es erneut.",
+  "Delete": "Löschen"
 }

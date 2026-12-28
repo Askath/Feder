@@ -2,10 +2,10 @@
 const { translate: t } = require('./language');
 const { registerHandlers, notify } = require('./ipc-router');
 const { createAI } = require('./ai');
-const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu } = require('electron');
 const { open, writeFile, rename, rm } = require('node:fs/promises');
 const path = require('node:path');
-const { openLibrary } = require('../storage/notes.cjs');
+const { openLibrary, parseFrontMatter } = require('../storage/notes.cjs');
 const { validateImage, MAX_IMAGE_BYTES } = require('../storage/image-validation.cjs');
 const { readSelectedFile, readMarkdownFile, isMarkdown } = require('../storage/bounded-file.cjs');
 const { peekImport, takeImport, pickMarkdown } = require('./markdown-import');
@@ -164,18 +164,98 @@ function registerNoteHandlers() {
         return command ?? null;
       },
       'set-move-note-enabled': (_, enabled) => setMoveNoteEnabled(enabled),
-      'show-note-context-menu': ({ window }, noteId) => {
-        if (typeof noteId !== 'string' || !noteId) throw new Error('Invalid note ID');
-        const menu = Menu.buildFromTemplate([
+      'show-note-context-menu': async ({ window }, projectId, noteId) => {
+        const library = getLibrary();
+        const note = (await library.getExplorer(projectId)).notes.find(
+          (entry) => entry.id === noteId,
+        );
+        if (!note || window.isDestroyed() || getLibrary() !== library) return;
+        /** @param {import('../../shared/desktop-api').NoteArchiveAction} action */
+        const request = (action) => {
+          if (!window.isDestroyed() && getLibrary() === library)
+            notify(window.webContents, 'note-archive-requested', projectId, noteId, action);
+        };
+        /** @type {Electron.MenuItemConstructorOptions[]} */
+        const entries = [
           {
-            id: 'context-move-note',
-            label: t('Move Note…'),
-            click: () => {
-              if (!window.isDestroyed()) notify(window.webContents, 'move-note-requested', noteId);
+            id: 'context-copy-identifiers',
+            label: t('Copy Note and Project IDs'),
+            click: async () => {
+              try {
+                if (window.isDestroyed() || getLibrary() !== library) return;
+                const saved = await library.readNote(projectId, noteId);
+                const header = saved && parseFrontMatter(saved.markdown);
+                const project = header?.get('project_id');
+                const id = header?.get('note_id');
+                if (
+                  typeof project !== 'string' ||
+                  typeof id !== 'string' ||
+                  !/^p[a-f0-9]{12}$/.test(project) ||
+                  !/^n[a-f0-9]{12}$/.test(id)
+                )
+                  throw Error('Missing public IDs');
+                if (!window.isDestroyed() && getLibrary() === library)
+                  clipboard.writeText('project_id: ' + project + '\nnote_id: ' + id);
+              } catch {
+                if (!window.isDestroyed())
+                  dialog.showErrorBox(
+                    t('Copy Note and Project IDs'),
+                    t('Could not copy note IDs.'),
+                  );
+              }
             },
           },
-        ]);
-        menu.popup({ window });
+        ];
+        if (note.archived)
+          entries.push(
+            {
+              id: 'context-restore-note',
+              label: t('Restore Note'),
+              click: () => request('restore'),
+            },
+            {
+              id: 'context-delete-note',
+              label: t('Delete Note Permanently…'),
+              click: () => request('delete'),
+            },
+          );
+        else
+          entries.push(
+            {
+              id: 'context-move-note',
+              label: t('Move Note…'),
+              click: () => {
+                if (!window.isDestroyed())
+                  notify(window.webContents, 'move-note-requested', noteId);
+              },
+            },
+            {
+              id: 'context-archive-note',
+              label: t('Archive Note'),
+              click: () => request('archive'),
+            },
+          );
+        Menu.buildFromTemplate(entries).popup({ window });
+      },
+      'change-note-archive': async ({ window }, projectId, noteId, revision, action) => {
+        const library = getLibrary();
+        if (action === 'delete') {
+          const note = await library.readNote(projectId, noteId);
+          if (!note) throw Error('Note not found');
+          const result = await dialog.showMessageBox(window, {
+            type: 'warning',
+            title: t('Delete Note Permanently'),
+            message: t('Permanently delete this note?'),
+            detail: note.title + '\n' + t('This cannot be undone.'),
+            buttons: [t('Delete'), t('Cancel')],
+            defaultId: 1,
+            cancelId: 1,
+            noLink: true,
+          });
+          if (result.response !== 0 || window.isDestroyed() || getLibrary() !== library)
+            return false;
+        }
+        return library.changeNoteArchive(projectId, noteId, revision, action);
       },
 
       'create-project': (_, name) => getLibrary().createProject(name),

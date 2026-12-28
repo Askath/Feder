@@ -10,7 +10,7 @@ const contextQuery = `${prefixHits}, matches AS (
   SELECT n.id, n.title, n.updated_at, coalesce(m.score,0) +
     3 * (SELECT count(*) FROM unnest($3::text[]) word WHERE strpos(lower(n.title),word)>0) AS score
   FROM notes n LEFT JOIN matches m USING(id)
-  WHERE n.project=$1 AND n.id IS DISTINCT FROM $4
+  WHERE n.project=$1 AND NOT n.archived AND n.id IS DISTINCT FROM $4
 ), chosen AS (
   SELECT * FROM scored WHERE NOT $5 OR score>0
   ORDER BY score DESC,updated_at DESC,title,id LIMIT $6

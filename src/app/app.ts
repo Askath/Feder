@@ -168,8 +168,14 @@ export class App implements AfterViewInit {
     params: () => (this.section() === 'templates' ? this.library.explorer() : undefined),
     loader: async () => (await this.notes?.listTemplates()) ?? [],
   });
-  protected readonly visibleExplorer = computed(() => {
+  protected readonly activeExplorer = computed(() => {
     const explorer = this.library.explorer();
+    return { ...explorer, notes: explorer.notes.filter((note) => !note.archived) };
+  });
+  protected readonly visibleExplorer = computed(() => {
+    const explorer = this.activeExplorer();
+    if (this.section() === 'archive')
+      return { ...explorer, notes: this.library.explorer().notes.filter((note) => note.archived) };
     if (this.section() === 'templates')
       return { ...explorer, notes: this.templates.hasValue() ? this.templates.value() : [] };
     if (this.section() === 'all' && this.sidebarOpen())
@@ -182,13 +188,14 @@ export class App implements AfterViewInit {
     this.library.explorer().notes.find((n) => n.id === this.session.id()),
   );
   protected readonly favoriteCount = computed(
-    () => this.library.explorer().notes.filter((n) => this.favoriteIds().has(n.id)).length,
+    () => this.activeExplorer().notes.filter((n) => this.favoriteIds().has(n.id)).length,
   );
   protected readonly scopeTitle = computed(() => {
     const tag = this.activeTag();
     if (this.section() === 'templates') return translate('Templates');
     if (tag) return '#' + tag;
     const key = this.section();
+    if (key === 'archive') return translate('Archive');
     if (key === 'recent') return translate('Recent');
     if (key === 'favorites') return translate('Favorites');
     return (
@@ -232,7 +239,7 @@ export class App implements AfterViewInit {
   }
   protected moveCurrent(): void {
     const note = this.current();
-    if (note) this.projectExplorer().showMove(note);
+    if (note && !note.archived) this.projectExplorer().showMove(note);
   }
 
   protected readonly tagFilter = linkedSignal({
@@ -262,7 +269,7 @@ export class App implements AfterViewInit {
   protected readonly isMac = this.api?.isMac ?? false;
 
   private readonly moveMenuState = effect(() => {
-    const enabled = this.session.id() !== undefined;
+    const enabled = this.session.id() !== undefined && !this.current()?.archived;
     if (this.api?.setMoveNoteEnabled) {
       void this.api.setMoveNoteEnabled(enabled).catch(() => {
         this.warning.set('Could not update the File menu.');
@@ -323,6 +330,12 @@ export class App implements AfterViewInit {
     if (!modifier || event.altKey || event.isComposing) return;
     const key = event.key.toLowerCase();
     if (event.shiftKey) {
+      if (key === 'n' && !this.busy) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) this.projectDialog().show('new');
+        return;
+      }
       if (this.ai.current().enabled && (key === 'a' || key === 'j') && !this.busy) {
         event.preventDefault();
         event.stopPropagation();
@@ -460,6 +473,10 @@ export class App implements AfterViewInit {
   }
 
   private listenForNativeRequests(): void {
+    const unsubscribe = this.api?.onNoteArchiveRequested?.(
+      (projectId, noteId, action) => void this.changeNoteArchive(projectId, noteId, action),
+    );
+    if (unsubscribe) this.lifetime.onDestroy(unsubscribe);
     this.native.listen(
       () => {
         void this.offerFileRequest();
@@ -471,9 +488,47 @@ export class App implements AfterViewInit {
         if (this.busy) return;
         const id = noteId ?? this.session.id();
         const note = this.library.explorer().notes.find((entry) => entry.id === id);
-        if (note) this.projectExplorer().showMove(note);
+        if (note && !note.archived) this.projectExplorer().showMove(note);
       },
     );
+  }
+
+  private async changeNoteArchive(
+    projectId: string,
+    noteId: string,
+    action: import('./notes.types').NoteArchiveAction,
+  ): Promise<void> {
+    if (this.busy || !this.notes) return;
+    const note = this.library
+      .explorer()
+      .notes.find((note) => note.id === noteId && note.projectId === projectId);
+    if (!note) return;
+    const active = this.session.id() === noteId && this.session.projectId() === projectId;
+    if (active && (this.session.dirty() || this.editingTitle)) {
+      this.warning.set('Save your changes before archiving, restoring or deleting this note.');
+      return;
+    }
+    const editor = this.editor();
+    this.operation = 'switching';
+    this.deferredSave.cancel();
+    editor?.setEditable(false);
+    try {
+      if (await this.notes.changeNoteArchive(projectId, noteId, note.revision, action)) {
+        if (active && !this.lifetime.destroyed) {
+          editor?.load();
+          this.session.load(undefined);
+        }
+        await this.library.refresh();
+      }
+    } catch {
+      this.error.set('Could not change the note archive. Refresh and try again.');
+      await this.library.refresh();
+    } finally {
+      this.operation = 'idle';
+      if (!this.lifetime.destroyed) editor?.setEditable(true);
+      if (this.session.dirty() && this.session.id()) this.deferredSave.schedule();
+    }
+    await this.offerFileRequest();
   }
 
   private async initializeLibrary(): Promise<void> {
@@ -508,7 +563,7 @@ export class App implements AfterViewInit {
     }
     await Promise.all([this.library.refresh(), pendingFile]);
     if (isDestroyed()) return;
-    if (!this.library.explorer().notes.some(({ id }) => id === lastNoteId)) lastNoteId = null;
+    if (!this.activeExplorer().notes.some(({ id }) => id === lastNoteId)) lastNoteId = null;
     if (
       lastNoteId &&
       !this.session.documentVersion() &&
@@ -548,7 +603,7 @@ export class App implements AfterViewInit {
   }
 
   protected setTagFilter(query: string): void {
-    if (this.section() !== 'templates') this.section.set('all');
+    if (this.section() !== 'templates' && this.section() !== 'archive') this.section.set('all');
     this.projectExplorer().selectedFolder.set(null);
     this.tagFilter.set(query);
   }
@@ -851,7 +906,10 @@ export class App implements AfterViewInit {
         }
       }
       if (this.lifetime.destroyed) return;
-      if (action.kind === 'new' && this.viewMode() === 'preview') this.viewMode.set('split');
+      if (action.kind === 'new') {
+        if (this.viewMode() === 'preview') this.viewMode.set('split');
+        if (this.section() === 'archive') this.selectSection('all');
+      }
       editor.load(file?.markdown ?? note?.markdown);
       this.session.load(note ?? undefined, file?.name);
       this.error.set('');

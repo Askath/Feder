@@ -22,7 +22,9 @@ export function rankNotes(
 ): NoteSummary[] {
   const { tags, text } = parseTagQuery(queryText);
   const query = text.normalize('NFC').toLowerCase();
-  const eligible = tags.length ? notes.filter((note) => noteHasTags(note.tags, tags)) : notes;
+  const eligible = notes.filter(
+    (note) => !note.archived && (!tags.length || noteHasTags(note.tags, tags)),
+  );
   if (!query) return [...eligible];
   const ranks: NoteSummary[][] = [[], [], [], []];
   const remaining = new Map<string, NoteSummary>();

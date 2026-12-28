@@ -6,6 +6,7 @@ On macOS, use `Cmd` for `Mod`; on Windows and Linux, use `Ctrl`.
 
 | Shortcut      | Action                                                            |
 | ------------- | ----------------------------------------------------------------- |
+| `Mod+Shift+N` | Create a new project.                                             |
 | `Mod+N`       | Create a new note.                                                |
 | `Mod+K`       | Open the command picker.                                          |
 | `Mod+,`       | Open Settings.                                                    |

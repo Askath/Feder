@@ -64,7 +64,7 @@ const rankedHits = `
   ), project AS MATERIALIZED (
     SELECT f.id AS hitRowId, f.c0 AS note_id, feder_token_count(s.sz) AS tokens
     FROM notes_fts_content f JOIN notes_fts_docsize s ON s.id=f.id
-    JOIN notes n ON n.id=f.c0 WHERE n.project_id=? AND EXISTS (SELECT 1 FROM candidates)
+    JOIN notes n ON n.id=f.c0 WHERE n.project_id=? AND NOT n.archived AND EXISTS (SELECT 1 FROM candidates)
   ), corpus AS (
     SELECT count(*) AS size, avg(tokens) AS average FROM project
   ), prefixes AS MATERIALIZED (

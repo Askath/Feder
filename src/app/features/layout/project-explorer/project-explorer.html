@@ -205,7 +205,7 @@
         <li>
           <button
             type="button"
-            [draggable]="!filtering() && note.projectId === projectId()"
+            [draggable]="!note.archived && !filtering() && note.projectId === projectId()"
             [attr.aria-describedby]="'details-' + note.id"
             [attr.aria-current]="note.id === activeNoteId() ? 'true' : null"
             (click)="noteSelected.emit(note.id)"

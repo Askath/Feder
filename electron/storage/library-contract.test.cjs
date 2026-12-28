@@ -2,6 +2,60 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
 module.exports = function libraryContract(createLibrary) {
+  test('archives, restores and permanently deletes only archived notes in the owning project', async (t) => {
+    const library = await createLibrary(t);
+    const { id: projectId } = await library.createProject('Archive lifecycle');
+    const other = await library.createProject('Other archive');
+    const folder = await library.createFolder(projectId, 'Original', null);
+    const note = await library.saveNote({
+      projectId,
+      title: 'Archive me',
+      markdown: 'quartz archive',
+    });
+    await library.moveNote(projectId, note.id, folder.id);
+    const changed = await library.saveNote({
+      projectId,
+      noteId: note.id,
+      expectedRevision: note.revision,
+      markdown: 'quartz preserved',
+    });
+    const bytes = require('pngjs').PNG.sync.write({
+      width: 1,
+      height: 1,
+      data: Buffer.from([1, 2, 3, 255]),
+    });
+    const imageId = await library.addImage(projectId, note.id, bytes, 'image/png');
+    const change = (action, revision = changed.revision, project = projectId) =>
+      library.changeNoteArchive(project, note.id, revision, action);
+    await assert.rejects(async () => change('delete'));
+    await assert.rejects(async () => change('archive', changed.revision, other.id));
+    const version = await library.libraryVersion();
+    assert.equal(await change('archive'), true);
+    assert.notEqual(await library.libraryVersion(), version);
+    let summary = (await library.getExplorer(projectId)).notes.find((n) => n.id === note.id);
+    assert.equal(summary.archived, true);
+    assert.equal(summary.notebookId, folder.id);
+    assert.deepEqual((await library.readImage(projectId, note.id, imageId)).bytes, bytes);
+    assert.equal((await library.noteHistory(projectId, note.id)).length, 1);
+    assert.deepEqual(await library.searchNoteBodies({ projectId, query: 'quartz' }), []);
+    await assert.rejects(async () => change('delete'));
+    assert.equal(await change('restore', summary.revision), true);
+    summary = (await library.getExplorer(projectId)).notes.find((n) => n.id === note.id);
+    assert.ok(!summary.archived);
+    assert.equal(summary.notebookId, folder.id);
+    assert.deepEqual(await library.searchNoteBodies({ projectId, query: 'quartz' }), [
+      { noteId: note.id },
+    ]);
+    assert.equal(await change('archive', summary.revision), true);
+    summary = (await library.getExplorer(projectId)).notes.find((n) => n.id === note.id);
+    assert.equal(await change('delete', summary.revision), true);
+    assert.equal(
+      (await library.getExplorer(projectId)).notes.some((n) => n.id === note.id),
+      false,
+    );
+    await assert.rejects(async () => library.openNote(projectId, note.id));
+  });
+
   test('searches saved body prefixes across Unicode and punctuation within one project', async (t) => {
     const library = await createLibrary(t);
     const { id: projectId } = await library.createProject('Work');

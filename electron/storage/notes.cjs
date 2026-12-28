@@ -169,7 +169,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       db
         .prepare(
           `SELECT ${noteColumns}, ${tagColumn}, markdown FROM notes
-       JOIN note_templates ON note_id = notes.id WHERE notes.id = ?`,
+       JOIN note_templates ON note_id = notes.id WHERE notes.id = ? AND NOT archived`,
         )
         .get(id);
     if (!note || parseFrontMatter(note.markdown)?.get('template') !== 'yes')
@@ -242,21 +242,22 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
     }
   }
 
-  function listNotes(projectId) {
+  function listNotes(projectId, includeArchived = false) {
     requireProject(projectId);
     return db
       .prepare(
         `
       SELECT ${noteColumns}, ${tagColumn}, substr(markdown, 1, 512) AS excerpt,
-        EXISTS(SELECT 1 FROM note_templates WHERE note_id = notes.id) AS isTemplate
+        EXISTS(SELECT 1 FROM note_templates WHERE note_id = notes.id) AS isTemplate, archived
       FROM notes
-      WHERE project_id = ?
+      WHERE project_id = ? AND (? OR NOT archived)
       ORDER BY updated_at DESC, title COLLATE NOCASE, id
     `,
       )
-      .all(projectId)
-      .map((row) => ({
+      .all(projectId, Number(includeArchived))
+      .map(({ archived, ...row }) => ({
         ...decodeTags(row),
+        ...(archived ? { archived: true } : {}),
         isTemplate: Boolean(row.isTemplate),
         excerpt: explorerExcerpt(row.excerpt),
       }));
@@ -396,6 +397,15 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
           defaultProjectId,
           'Default project',
         );
+        if (
+          !db
+            .prepare('PRAGMA table_info(notes)')
+            .all()
+            .some(({ name }) => name === 'archived')
+        )
+          db.exec(
+            'ALTER TABLE notes ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0, 1))',
+          );
         const repaired = ids.migrate();
         for (const id of repaired) {
           const note = db.prepare('SELECT id, title, markdown FROM notes WHERE id=?').get(id);
@@ -440,7 +450,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
 
   /** @returns {import('../../shared/desktop-api').Explorer} */
   function getExplorer(projectId) {
-    const notes = listNotes(projectId);
+    const notes = listNotes(projectId, true);
     const folders = listFolders(projectId);
     const sort = getSetting(`explorer-sort:${projectId}`) === 'name' ? 'name' : 'recent';
     return { notes, folders, sort };
@@ -745,7 +755,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
           notes.title, revision, updated_at AS updatedAt, ${tagColumn}, hits.hitRowId,
           CASE WHEN instr(feder_fold(notes.title), ?) > 0 THEN 0 ELSE 1 END AS titleRank
         FROM notes LEFT JOIN hits ON hits.note_id=notes.id
-        WHERE project_id=? AND (titleRank=0 OR hits.note_id IS NOT NULL)
+        WHERE project_id=? AND NOT archived AND (titleRank=0 OR hits.note_id IS NOT NULL)
           AND (?='' OR EXISTS (SELECT 1 FROM note_tags WHERE note_id=notes.id AND feder_fold(name)=?))
         ORDER BY titleRank, hits.relevance NULLS LAST, updated_at DESC, notes.title COLLATE NOCASE, notes.id
         LIMIT ? OFFSET ?
@@ -780,7 +790,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       const { count } = db
         .prepare(
           `SELECT count(*) AS count FROM notes
-           WHERE project_id=? AND (instr(feder_fold(title), ?) > 0 ${bodyPredicate})
+           WHERE project_id=? AND NOT archived AND (instr(feder_fold(title), ?) > 0 ${bodyPredicate})
              AND (?='' OR EXISTS (SELECT 1 FROM note_tags WHERE note_id=notes.id AND feder_fold(name)=?))`,
         )
         .get(projectId, fold(query), ...(match ? [match] : []), fold(tag), fold(tag));
@@ -791,7 +801,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       return db
         .prepare(
           `SELECT DISTINCT name FROM note_tags JOIN notes ON notes.id=note_id
-        WHERE project_id=? ORDER BY name`,
+        WHERE project_id=? AND NOT archived ORDER BY name`,
         )
         .all(projectId)
         .map(({ name }) => name)
@@ -841,6 +851,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
         SELECT ${noteColumns}, ${tagColumn},
           (SELECT name FROM projects WHERE id = notes.project_id) AS project
         FROM notes JOIN note_templates ON note_id = notes.id
+        WHERE NOT archived
         ORDER BY title COLLATE NOCASE, project, id
       `,
         )
@@ -941,6 +952,47 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
         if (!result.changes) throw new Error('Note not found');
         if (guard) return readNote(projectId, noteId);
       });
+    },
+    async changeNoteArchive(projectId, noteId, revision, action) {
+      requireProject(projectId);
+      const images = transaction(() => {
+        const current = db
+          .prepare('SELECT archived, revision FROM notes WHERE project_id=? AND id=?')
+          .get(projectId, noteId);
+        if (
+          !current ||
+          current.revision !== revision ||
+          !['archive', 'restore', 'delete'].includes(action) ||
+          Boolean(current.archived) !== (action !== 'archive')
+        )
+          throw Error('REVISION_CONFLICT: Note revision conflict');
+        if (action === 'delete') {
+          const images = db.prepare('SELECT id FROM images WHERE note_id=?').all(noteId);
+          db.prepare('DELETE FROM notes_fts WHERE note_id=?').run(noteId);
+          db.prepare('DELETE FROM notes WHERE id=? AND project_id=?').run(noteId, projectId);
+          db.prepare('DELETE FROM settings WHERE key=? AND value=?').run(
+            'last-note:' + projectId,
+            noteId,
+          );
+          return images;
+        }
+        db.prepare(
+          'UPDATE notes SET archived=?, revision=revision+1 WHERE id=? AND project_id=?',
+        ).run(Number(action === 'archive'), noteId, projectId);
+        if (action === 'archive')
+          db.prepare('DELETE FROM settings WHERE key=? AND value=?').run(
+            'last-note:' + projectId,
+            noteId,
+          );
+        return [];
+      });
+      // Only remove files belonging to the deleted note, after committing the database.
+      await Promise.allSettled(
+        images
+          .filter(({ id }) => /^[a-f0-9-]{36}$/.test(id))
+          .map(({ id }) => unlink(join(attachments, id))),
+      );
+      return true;
     },
     setExplorerSort(projectId, sort) {
       requireProject(projectId);

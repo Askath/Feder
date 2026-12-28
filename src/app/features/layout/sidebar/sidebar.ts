@@ -25,8 +25,12 @@ export class Sidebar {
   readonly targeted = input<string | null>();
   readonly sectionSelected = output<string>();
   readonly addFolder = output();
+  protected readonly activeNotes = computed(() => this.notes().filter((note) => !note.archived));
+  protected readonly archiveCount = computed(
+    () => this.notes().filter((note) => note.archived).length,
+  );
   protected readonly noteCount = computed(
-    () => this.notes().filter((note) => !note.isTemplate).length,
+    () => this.activeNotes().filter((note) => !note.isTemplate).length,
   );
   readonly searchRequested = output();
   readonly projects = output();
@@ -35,7 +39,7 @@ export class Sidebar {
   readonly leave = output();
   protected readonly paths = computed(() => {
     const counts = new Map<string, number>();
-    for (const note of this.notes())
+    for (const note of this.activeNotes())
       counts.set(note.notebookId, (counts.get(note.notebookId) ?? 0) + 1);
     return Array.from(folderPaths(groupFolders(this.folders())), ([id, path]) => ({
       id,
@@ -53,7 +57,7 @@ export class Sidebar {
   readonly tagSelected = output<string>();
   protected readonly commonTags = computed(() => {
     const counts = new Map<string, { key: string; name: string; count: number; color: string }>();
-    for (const note of this.notes()) {
+    for (const note of this.activeNotes()) {
       for (const name of note.tags) {
         const key = name.normalize('NFC').trim().toLowerCase();
         const tag = counts.get(key);

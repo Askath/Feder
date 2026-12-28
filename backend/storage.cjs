@@ -22,8 +22,8 @@ function metadata(markdown) {
 async function insert(db, n) {
   const note = (
     await db.query(
-      `INSERT INTO notes(id,public_id,project,folder,title,markdown,revision,created_at,updated_at,tags,template)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING ${fields},markdown`,
+      `INSERT INTO notes(id,public_id,project,folder,title,markdown,revision,created_at,updated_at,tags,template,archived)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING ${fields},markdown`,
       [
         n.id,
         n.public_id,
@@ -35,6 +35,7 @@ async function insert(db, n) {
         n.created_at,
         n.updated_at,
         ...metadata(n.markdown),
+        Boolean(n.archived),
       ],
     )
   ).rows[0];
@@ -134,14 +135,14 @@ async function perform(db, method, args, allowed) {
   }
   if (method === 'listTemplates')
     return query(
-      `SELECT ${fields},(SELECT name FROM projects WHERE id=notes.project) AS project FROM notes WHERE template AND ($1::text[] IS NULL OR project=ANY($1)) ORDER BY title`,
+      `SELECT ${fields},(SELECT name FROM projects WHERE id=notes.project) AS project FROM notes WHERE template AND NOT archived AND ($1::text[] IS NULL OR project=ANY($1)) ORDER BY title`,
       allowed,
     );
   if (method === 'readTemplate')
     return markdownBody(
       (
         await one(
-          'SELECT markdown FROM notes WHERE template AND id=$1 AND ($2::text[] IS NULL OR project=ANY($2))',
+          'SELECT markdown FROM notes WHERE template AND NOT archived AND id=$1 AND ($2::text[] IS NULL OR project=ANY($2))',
           a,
           allowed,
         )
@@ -162,6 +163,7 @@ async function perform(db, method, args, allowed) {
       'saveNote',
       'importNote',
       'moveNote',
+      'changeNoteArchive',
       'copyNote',
       'createFolder',
       'setExplorerSort',
@@ -178,11 +180,15 @@ async function perform(db, method, args, allowed) {
     case 'openProject':
     case 'getExplorer': {
       const rows = await query(
-        `SELECT ${fields},template AS "isTemplate",left(markdown,512) AS excerpt FROM notes WHERE project=$1 ORDER BY updated_at DESC,title,id`,
+        `SELECT ${fields},template AS "isTemplate",archived,left(markdown,512) AS excerpt FROM notes WHERE project=$1 ORDER BY updated_at DESC,title,id`,
         a,
       );
       return {
-        notes: rows.map((row) => ({ ...row, excerpt: explorerExcerpt(row.excerpt) })),
+        notes: rows.map(({ archived, ...row }) => ({
+          ...row,
+          ...(archived ? { archived: true } : {}),
+          excerpt: explorerExcerpt(row.excerpt),
+        })),
         folders: await query(
           'SELECT id,name,parent AS "parentId" FROM folders WHERE project=$1',
           a,
@@ -206,6 +212,32 @@ async function perform(db, method, args, allowed) {
     case 'moveNote':
       await one('UPDATE notes SET folder=$3 WHERE project=$1 AND id=$2 RETURNING id', a, b, c);
       return;
+    case 'changeNoteArchive': {
+      const current = await one(
+        'SELECT archived,revision FROM notes WHERE project=$1 AND id=$2 FOR UPDATE',
+        a,
+        b,
+      );
+      if (
+        current.revision !== c ||
+        !['archive', 'restore', 'delete'].includes(d) ||
+        current.archived !== (d !== 'archive')
+      )
+        throw Error('Conflict');
+      if (d === 'delete') {
+        await query('DELETE FROM history WHERE note=$1', b);
+        await query('DELETE FROM images WHERE note=$1', b);
+        await query('DELETE FROM notes WHERE project=$1 AND id=$2', a, b);
+      } else {
+        await query(
+          'UPDATE notes SET archived=$3,revision=revision+1 WHERE project=$1 AND id=$2',
+          a,
+          b,
+          d === 'archive',
+        );
+      }
+      return true;
+    }
     case 'openNote':
       return note(b);
     case 'changedNote':

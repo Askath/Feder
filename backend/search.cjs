@@ -58,11 +58,11 @@ const prefixHits = `WITH prefixes AS (
    ), hits AS (
      SELECT n.id,p.term, round(ts_rank_cd(c.body,p.q)*10) AS occurrences
      FROM prefixes p JOIN note_search c ON c.body @@ p.q
-     JOIN notes n ON n.id=c.note WHERE n.project=$1
+     JOIN notes n ON n.id=c.note WHERE n.project=$1 AND NOT n.archived
      UNION ALL
      SELECT n.id,p.term,1
      FROM prefixes p JOIN long_words w ON starts_with(w.word,p.term)
-     JOIN notes n ON n.id=w.note WHERE n.project=$1
+     JOIN notes n ON n.id=w.note WHERE n.project=$1 AND NOT n.archived
    )`;
 
 // Score full notes, never individual chunks. For a single prefix, ts_rank_cd
@@ -76,7 +76,7 @@ async function searchBodies(db, project, query) {
      SELECT id,term,sum(occurrences) AS freq, count(*) OVER(PARTITION BY term) AS documents
      FROM hits GROUP BY id,term
    ), corpus AS (
-     SELECT count(*) AS size, avg(token_count)::float8 AS average FROM notes WHERE project=$1
+     SELECT count(*) AS size, avg(token_count)::float8 AS average FROM notes WHERE project=$1 AND NOT archived
    )
    SELECT f.id AS "noteId"
    FROM frequencies f JOIN notes n ON n.id=f.id CROSS JOIN corpus

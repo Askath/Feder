@@ -46,6 +46,13 @@
       <svg class="nb"><use href="#nb-star" /></svg>{{ t('Favorites') }}
       <small>{{ favoriteCount() }}</small>
     </button>
+    <button
+      (click)="sectionSelected.emit('archive')"
+      [attr.aria-pressed]="!activeTag() && section() === 'archive'"
+    >
+      <svg class="nb" aria-hidden="true"><use href="#nb-folder" /></svg>{{ t('Archive') }}
+      <small>{{ archiveCount() }}</small>
+    </button>
     <div class="nb-heading">
       {{ t('Folders')
       }}<button

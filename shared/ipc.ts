@@ -27,6 +27,7 @@ interface Calls {
   'search-note-bodies': API['searchNoteBodies'];
   'create-folder': API['createFolder'];
   'move-note': API['moveNote'];
+  'change-note-archive': API['changeNoteArchive'];
   'set-explorer-sort': API['setExplorerSort'];
   'library-version': API['libraryVersion'];
   'copy-note': API['copyNote'];
@@ -58,6 +59,11 @@ export interface Notifications {
   'project-menu-available': [];
   'open-note-requested': [];
   'move-note-requested': [noteId?: string];
+  'note-archive-requested': [
+    projectId: string,
+    noteId: string,
+    action: import('./desktop-api').NoteArchiveAction,
+  ];
   'import-available': [];
 }
 

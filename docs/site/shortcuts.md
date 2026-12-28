@@ -6,6 +6,7 @@ On Mac, **⌘** means Command, **⌥** means Option and **⇧** means Shift. Som
 
 | Keys   | Action                                                         |
 | ------ | -------------------------------------------------------------- |
+| ⌘⇧N    | Create a new project                                           |
 | ⌘N     | Start a new note                                               |
 | ⌘K     | Open the [command picker](commands.md)                         |
 | ⌘,     | Open Settings                                                  |

@@ -274,3 +274,50 @@ test('shows sample tags below the explorer note name and editor title', async ({
   await expectNoAccessibilityViolations(window);
   await window.screenshot({ path: testInfo.outputPath('sample-note-tags.png') });
 });
+
+test('copies public identifiers and archives, restores and deletes a note', async ({
+  app,
+  window,
+  editorPage,
+}, testInfo) => {
+  await saveNote(editorPage, 'Archive target', 'Lifecycle body');
+  const row = window.locator('.note-entry').filter({ hasText: 'Archive target' });
+  async function choose(id: string) {
+    await app.evaluate(({ Menu, BrowserWindow }, id) => {
+      Menu.prototype.popup = function () {
+        const item = this.getMenuItemById(id);
+        if (!item) throw new Error('Missing context action: ' + id);
+        const window = BrowserWindow.getAllWindows()[0];
+        item.click(undefined, window, window.webContents);
+      };
+    }, id);
+    await row.click({ button: 'right' });
+  }
+  await choose('context-copy-identifiers');
+  await expect
+    .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
+    .toMatch(/^project_id: p[a-f0-9]{12}\nnote_id: n[a-f0-9]{12}$/);
+  await choose('context-archive-note');
+  await expect(row).toHaveCount(0);
+  await window.getByRole('button', { name: /^Archive/ }).click();
+  await expect(row).toBeVisible();
+  await expectNoAccessibilityViolations(window);
+  await window.screenshot({ path: testInfo.outputPath('archive.png') });
+  await choose('context-restore-note');
+  await expect(row).toHaveCount(0);
+  await window.getByRole('button', { name: /^All notes/ }).click();
+  await expect(row).toBeVisible();
+  await choose('context-archive-note');
+  await window.getByRole('button', { name: /^Archive/ }).click();
+  await expect(row).toBeVisible();
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
+  });
+  await choose('context-delete-note');
+  await expect(row).toBeVisible();
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
+  });
+  await choose('context-delete-note');
+  await expect(row).toHaveCount(0);
+});
