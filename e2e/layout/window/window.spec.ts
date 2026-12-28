@@ -34,22 +34,40 @@ test('restores window size after restarting', async ({ dataDir }) => {
     expect(await realpath(await app.evaluate(({ app }) => app.getPath('userData')))).toBe(
       await realpath(dataDir),
     );
-    expect(
-      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize()),
-    ).toEqual([1360, 860]);
+    const { initialSize, workAreaSize } = await app.evaluate(({ BrowserWindow, screen }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      return {
+        initialSize: win.getSize(),
+        workAreaSize: screen.getDisplayMatching(win.getBounds()).workAreaSize,
+      };
+    });
+    // Native windows are clamped to the available display on small CI monitors.
+    // macOS may round the available height by a single device-independent pixel.
+    expect(Math.abs(initialSize[0] - Math.min(1360, workAreaSize.width))).toBeLessThanOrEqual(1);
+    expect(Math.abs(initialSize[1] - Math.min(860, workAreaSize.height))).toBeLessThanOrEqual(1);
     expect(
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getMinimumSize()),
     ).toEqual([800, 600]);
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(900, 650));
+    const width = Math.min(900, workAreaSize.width);
+    const height = Math.min(650, workAreaSize.height);
+    await app.evaluate(
+      ({ BrowserWindow }, { width, height }) => {
+        BrowserWindow.getAllWindows()[0].setSize(width, height);
+      },
+      { width, height },
+    );
+    const resized = app;
     await expect
-      .poll(() => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize()))
-      .toEqual([900, 650]);
+      .poll(() =>
+        resized.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize()),
+      )
+      .toEqual([width, height]);
     // Wait for the renderer to receive the resize before closing the window.
-    await expect.poll(() => window.evaluate(() => innerWidth)).toBe(900);
+    await expect.poll(() => window.evaluate(() => innerWidth)).toBe(width);
     await app.close();
     app = undefined;
     const snapshot = await readFile(join(dataDir, 'window-bounds.json'), 'utf8');
-    expect(JSON.parse(snapshot)).toMatchObject({ width: 900, height: 650 });
+    expect(JSON.parse(snapshot)).toMatchObject({ width, height });
     const reopened = await launch();
     app = reopened;
     await expect(new EditorPage(await reopened.firstWindow()).editor).toBeVisible();
@@ -57,7 +75,7 @@ test('restores window size after restarting', async ({ dataDir }) => {
       .poll(() =>
         reopened.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize()),
       )
-      .toEqual([900, 650]);
+      .toEqual([width, height]);
   } finally {
     await app?.close();
   }

@@ -168,7 +168,13 @@ it('ignores a diagram that finishes after newer Markdown', async () => {
     () =>
       new Promise((resolve) => {
         finish = () => {
-          resolve({ svg: '<svg></svg>', diagramType: 'flowchart' });
+          resolve({
+            svg: '<svg></svg>',
+            diagramType: 'flowchart',
+            width: 0,
+            height: 0,
+            warnings: [],
+          });
         };
       }),
   );

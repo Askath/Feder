@@ -13,6 +13,7 @@ import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
     role: 'region',
     '[attr.aria-label]': "t('Markdown preview')",
     '(wheel)': 'onWheel($event)',
+    '(keydown)': 'onKeydown($event)',
   },
   templateUrl: './preview.html',
   styleUrl: './preview.css',
@@ -26,6 +27,26 @@ export class Preview {
     if (!event.metaKey || !event.deltaY) return;
     event.preventDefault();
     this.zoom.step(event.deltaY < 0 ? 1 : -1);
+  }
+
+  protected onKeydown(event: KeyboardEvent): void {
+    // Keep native keyboard behavior inside links, code blocks and other controls.
+    const pane = event.currentTarget;
+    if (
+      !(pane instanceof HTMLElement) ||
+      event.target !== pane ||
+      event.defaultPrevented ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      (event.key !== 'Home' && event.key !== 'End')
+    )
+      return;
+
+    // Scrolling via the native smooth-scroll action can race with the linked editor.
+    event.preventDefault();
+    pane.scrollTop = event.key === 'Home' ? 0 : Math.max(0, pane.scrollHeight - pane.clientHeight);
   }
 
   readonly render = renderMarkdown;

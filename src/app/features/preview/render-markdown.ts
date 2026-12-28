@@ -109,7 +109,8 @@ async function renderDiagrams(
     securityLevel: 'strict',
     startOnLoad: false,
     suppressErrorRendering: true,
-    htmlLabels: false,
+    // The standard Mermaid 13 renderer uses native SVG labels without the HTML-label plugin.
+    imageLabels: false,
     secure: [
       'securityLevel',
       'secure',
@@ -118,6 +119,7 @@ async function renderDiagrams(
       'maxEdges',
       'suppressErrorRendering',
       'htmlLabels',
+      'imageLabels',
       'themeCSS',
       'fontFamily',
       'altFontFamily',
@@ -136,6 +138,16 @@ async function renderDiagrams(
         figure.setAttribute('role', 'img');
         figure.setAttribute('aria-label', translate('Mermaid diagram'));
         figure.innerHTML = svg;
+        // Mermaid 13's SVG has an img role even when no accessible title was provided.
+        const diagram = figure.querySelector('svg');
+        if (
+          diagram &&
+          !diagram.getAttribute('aria-label')?.trim() &&
+          !diagram.getAttribute('aria-labelledby')?.trim() &&
+          !diagram.querySelector(':scope > title')?.textContent.trim()
+        ) {
+          diagram.setAttribute('aria-label', translate('Mermaid diagram'));
+        }
         const details = document.createElement('details');
         const summary = document.createElement('summary');
         const source = document.createElement('pre');

@@ -34,3 +34,30 @@ it('keeps same-note output during typing but clears it when a different file loa
     expect(host.textContent).not.toContain('Late result');
   });
 });
+
+it('scrolls the focused preview to its boundaries without capturing child controls', () => {
+  const fixture = TestBed.createComponent(Preview);
+  fixture.detectChanges();
+  const host = fixture.nativeElement as HTMLElement;
+  Object.defineProperties(host, {
+    scrollHeight: { value: 1000 },
+    clientHeight: { value: 200 },
+  });
+  const press = (target: HTMLElement, key: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  host.scrollTop = 300;
+  expect(press(host, 'Home')).toBe(true);
+  expect(host.scrollTop).toBe(0);
+  expect(press(host, 'End')).toBe(true);
+  expect(host.scrollTop).toBe(800);
+
+  const button = document.createElement('button');
+  host.append(button);
+  expect(press(button, 'Home')).toBe(false);
+  expect(press(host, 'Home', { shiftKey: true })).toBe(false);
+  expect(host.scrollTop).toBe(800);
+});

@@ -17,6 +17,7 @@ test('creates and opens a project after saving the current draft', async ({
   window,
   editorPage,
 }, testInfo) => {
+  await editorPage.showLibrary();
   await editorPage.editor.fill('Keep this draft');
   await clickProjectMenu(app, 'new-project');
   const dialog = window.getByRole('dialog', { name: 'New project' });
@@ -69,14 +70,15 @@ test('preserves the current project on cancel and restores the last opened proje
   let closedByWindow = false;
   try {
     let window = await app.firstWindow();
-    await expect(new EditorPage(window).project).toHaveText('Default project');
+    const editorPage = new EditorPage(window);
+    await editorPage.showLibrary();
+    await expect(editorPage.project).toHaveText('Default project');
     await clickProjectMenu(app, 'new-project');
     const create = window.getByRole('dialog', { name: 'New project' });
     await create.getByLabel('Project name').fill('Research');
     await create.getByRole('button', { name: 'Create project' }).click();
     await expect(new EditorPage(window).project).toHaveText('Research');
 
-    const editorPage = new EditorPage(window);
     await editorPage.editor.fill('Unfinished');
     await clickProjectMenu(app, 'open-project');
     const open = window.getByRole('dialog', { name: 'Open project' });
@@ -93,7 +95,9 @@ test('preserves the current project on cancel and restores the last opened proje
 
     app = await launchElectron(dataDir);
     window = await app.firstWindow();
-    await expect(new EditorPage(window).project).toHaveText('Research');
+    const reopenedEditor = new EditorPage(window);
+    await reopenedEditor.showLibrary();
+    await expect(reopenedEditor.project).toHaveText('Research');
     await clickProjectMenu(app, 'open-project');
     const project = window.getByRole('dialog', { name: 'Open project' }).getByLabel('Project');
     await expect(project.locator('option:checked')).toHaveText('Research');

@@ -11,8 +11,11 @@ test('Classic Dark restores the previous workspace palette and preserves light m
     '# Field notes\n\nUse `npm start` to run locally.\n\n## Verification\n\nCheck the preview.',
   );
   const editor = window.locator('.cm-editor');
+  // Raven paints one opaque editor surface beneath the transparent source/reading panes.
+  const surface = window.locator('app-editor');
   const heading = editor.getByText('Field notes');
-  await expect(editor).toHaveCSS('background-color', 'rgb(44, 42, 46)');
+  await expect(surface).toHaveCSS('background-color', 'rgb(44, 42, 46)');
+  await expect(editor).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(editor).toHaveCSS('--accent', '#ffd866');
   await expect(heading).toHaveCSS('color', 'rgb(179, 219, 130)');
   await expectNoAccessibilityViolations(window);
@@ -30,9 +33,9 @@ test('Classic Dark restores the previous workspace palette and preserves light m
     .getByLabel('Workspace stylesheet')
     .fill(await readFile('assets/guide/classic-dark.css', 'utf8'));
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(editor).toHaveCSS('background-color', 'rgb(27, 28, 35)');
+  await expect(surface).toHaveCSS('background-color', 'rgb(27, 28, 35)');
   await expect(heading).toHaveCSS('color', 'rgb(255, 216, 102)');
   await window.screenshot({ path: info.outputPath('classic.png') });
   await window.getByRole('button', { name: 'Dark mode' }).click();
-  await expect(editor).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(surface).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 });
