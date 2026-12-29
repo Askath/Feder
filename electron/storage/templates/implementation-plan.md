@@ -3,6 +3,7 @@
   description: For capturing requirements, assessing risks, and phasing an
     implementation before writing any code
   template: yes
+  show_template_in_explorer: implementation_plan
 ---
 
 ## Requirements

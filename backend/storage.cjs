@@ -10,6 +10,7 @@ const {
   parseTags,
   markdownBody,
   explorerExcerpt,
+  explorerTemplate,
 } = require('../electron/storage/notes.cjs');
 const { attachmentDestinations } = require('../electron/storage/attachment-markdown.cjs');
 const publicId = (prefix) => prefix + randomBytes(6).toString('hex');
@@ -134,10 +135,12 @@ async function perform(db, method, args, allowed) {
     };
   }
   if (method === 'listTemplates')
-    return query(
-      `SELECT ${fields},(SELECT name FROM projects WHERE id=notes.project) AS project FROM notes WHERE template AND NOT archived AND ($1::text[] IS NULL OR project=ANY($1)) ORDER BY title`,
-      allowed,
-    );
+    return (
+      await query(
+        `SELECT ${fields},left(markdown,512) AS prefix,(SELECT name FROM projects WHERE id=notes.project) AS project FROM notes WHERE template AND NOT archived AND ($1::text[] IS NULL OR project=ANY($1)) ORDER BY title`,
+        allowed,
+      )
+    ).map(({ prefix, ...row }) => ({ ...row, ...explorerTemplate(prefix) }));
   if (method === 'readTemplate')
     return markdownBody(
       (
@@ -187,6 +190,7 @@ async function perform(db, method, args, allowed) {
         notes: rows.map(({ archived, ...row }) => ({
           ...row,
           ...(archived ? { archived: true } : {}),
+          ...explorerTemplate(row.excerpt),
           excerpt: explorerExcerpt(row.excerpt),
         })),
         folders: await query(

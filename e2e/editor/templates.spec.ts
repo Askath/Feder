@@ -120,6 +120,9 @@ test('browses global templates separately and opens the source in its own projec
   await expect(explorer.getByRole('heading', { name: 'Templates' })).toBeVisible();
   await expect(explorer.locator('.note-entry')).toHaveCount(5);
   await expect(explorer.getByText('Welcome to Feder')).toHaveCount(0);
+  await expect(explorer.getByRole('button', { name: 'Codebase exploration' })).toContainText(
+    'code exploration',
+  );
   await window.screenshot({ path: testInfo.outputPath('templates-explorer.png') });
   await expectNoAccessibilityViolations(window);
   const search = explorer.getByRole('searchbox');
@@ -152,6 +155,16 @@ test('browses global templates separately and opens the source in its own projec
 
 test('offers all four starter templates on first launch', async ({ editorPage, window }, info) => {
   await expect(window.getByRole('button', { name: /Welcome to Feder/ }).first()).toBeVisible();
+  await window.evaluate(async () => {
+    const api = globalThis.window.electronAPI;
+    if (api)
+      await api.saveEditorPreferences({
+        ...(await api.getEditorPreferences()),
+        theme: 'raven-dark',
+      });
+  });
+  await window.reload();
+  await expect(window.locator('html')).toHaveAttribute('data-palette', 'raven');
   await editorPage.editor.press('ControlOrMeta+t');
   const picker = window.getByRole('dialog', { name: 'Add template' });
   await expect(picker.getByRole('option')).toHaveCount(4);
@@ -178,5 +191,18 @@ test('offers all four starter templates on first launch', async ({ editorPage, w
     )
     .toEqual(['status:draft']);
   await editorPage.editor.press('ControlOrMeta+Home');
+  const card = window
+    .getByRole('complementary', { name: 'Project explorer' })
+    .getByRole('button', { name: 'Release plan' });
+  const label = card.getByText('implementation plan', { exact: true });
+  await expect(label).toBeVisible();
+  await expect(label).not.toHaveCSS(
+    'color',
+    await card.getByText('Release plan').evaluate((node) => getComputedStyle(node).color),
+  );
+  await expect(card).toContainText('Requirements');
+  await window.getByRole('button', { name: 'Editor only' }).click();
+  await expectNoAccessibilityViolations(window);
+  await card.screenshot({ path: info.outputPath('plan-card.png') });
   await window.screenshot({ path: info.outputPath('plan-status.png') });
 });

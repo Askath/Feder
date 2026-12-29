@@ -63,6 +63,11 @@ test('migrates SQLite IDs, folders, revisions, Markdown and tags and rejects rac
   source.close();
   const remote = await setup(t, root);
   assert.equal(await remote.readTemplate(template.id), body);
+  assert.equal((await remote.listTemplates())[0].templateType, 'bug_fix');
+  assert.equal(
+    (await remote.getExplorer('default')).notes.find((n) => n.id === template.id).templateType,
+    'bug_fix',
+  );
   assert.deepEqual(await remote.openNote('default', note.id), original);
   assert.deepEqual((await remote.getExplorer('default')).folders, [{ ...folder }]);
   assert.deepEqual((await remote.readImage('default', note.id, imageId)).bytes, image);

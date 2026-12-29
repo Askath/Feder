@@ -4,6 +4,7 @@
     For reading someone else's codebase to understand its architecture
     and extract lessons for your own project
   template: yes
+  show_template_in_explorer: code_exploration
 ---
 
 ## Source
