@@ -53,6 +53,100 @@ function decorateElement(node: HtmlNode): void {
   node.children.forEach(decorateElement);
 }
 
+export interface Addition {
+  from: number;
+  to: number;
+}
+
+// Markdown escapes, character references and HTML line endings can shrink source text.
+function renderedRanges(raw: string, start: number, code: boolean, additions: readonly Addition[]) {
+  const ranges = additions.map(({ from, to }) => ({ from: from - start, to: to - start }));
+  const tokens = code
+    ? /\r\n/g
+    : /\r\n|\\[!-/:-@[-`{-~]|&(?:#\d{1,7}|#[xX][\da-fA-F]{1,6}|[a-zA-Z]\w*);/g;
+  let removed = 0;
+  for (const match of raw.matchAll(tokens)) {
+    const token = match[0];
+    const length = token.startsWith('&')
+      ? new DOMParser().parseFromString('x' + token, 'text/html').body.textContent.length - 1
+      : 1;
+    const delta = token.length - length;
+    if (!delta) continue;
+    const before = match.index - removed;
+    for (const range of ranges) {
+      if (range.from > before) range.from = Math.max(before, range.from - delta);
+      if (range.to > before) range.to = Math.max(before + length, range.to - delta);
+    }
+    removed += delta;
+  }
+  return ranges;
+}
+
+function locateAdditions(
+  node: HtmlNode,
+  source: string,
+  additions: readonly Addition[],
+  ranges: Addition[][],
+): void {
+  if (node.type !== 'element') return;
+  node.children.forEach((child, index) => {
+    if (child.type !== 'text') {
+      locateAdditions(child, source, additions, ranges);
+      return;
+    }
+    const position = node.tagName === 'code' ? node.position : child.position;
+    const start = position?.start.offset;
+    const end = position?.end.offset;
+    if (start === undefined || end === undefined) return;
+    const overlapping = additions.filter((r) => r.from < end && r.to > start);
+    if (!overlapping.length) return;
+    const code = node.tagName === 'code';
+    const raw = source.slice(start, end);
+    const fence = code && /^(?:`{3,}|~{3,})[^\n]*\n/.exec(raw);
+    const skip = fence ? fence[0].length : code ? Math.max(0, raw.indexOf(child.value)) : 0;
+    const id = ranges.push(renderedRanges(raw.slice(skip), start + skip, code, overlapping)) - 1;
+    if (code) {
+      node.properties['dataAdditionIndex'] = id;
+    } else {
+      node.children[index] = {
+        type: 'element',
+        tagName: 'span',
+        properties: { dataAdditionIndex: id },
+        children: [child],
+      };
+    }
+  });
+}
+
+function markAdditions(document: Document, ranges: Addition[][]): void {
+  for (const element of document.querySelectorAll<HTMLElement>('[data-addition-index]')) {
+    const additions = ranges[Number(element.dataset['additionIndex'])];
+    delete element.dataset['additionIndex'];
+    let offset = 0;
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+    for (const node of nodes) {
+      const length = node.length;
+      // Split right to left so earlier offsets stay valid.
+      for (let i = additions.length - 1; i >= 0; i--) {
+        const from = Math.max(0, additions[i].from - offset);
+        const to = Math.min(length, additions[i].to - offset);
+        if (to <= 0) break;
+        if (from >= to) continue;
+        const range = document.createRange();
+        range.setStart(node, from);
+        range.setEnd(node, to);
+        const span = document.createElement('span');
+        span.className = 'remote-addition';
+        range.surroundContents(span);
+      }
+      offset += length;
+    }
+    if (element.tagName === 'SPAN') element.replaceWith(...element.childNodes);
+  }
+}
+
 const processor = markdownToHtml().use(decoratePreview).use(rehypeStringify);
 let nextDiagramId = 0;
 
@@ -60,13 +154,18 @@ export async function renderMarkdown(
   md: string,
   theme: string,
   resolveImage?: (id: string) => Promise<string | null>,
+  additions: readonly Addition[] = [],
 ): Promise<string> {
   // Preserve source line numbers for scroll sync while excluding YAML from Markdown.
   const block = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)(?<=\n)---[ \t]*(?=\r?\n|$)/.exec(md);
-  const body = block ? block[0].replace(/[^\n]/g, '') + md.slice(block[0].length) : md;
-  const file = await processor.process(body);
+  const body = block ? block[0].replace(/[^\r\n]/g, ' ') + md.slice(block[0].length) : md;
+  const ranges: Addition[][] = [];
+  const tree = processor.runSync(processor.parse(body));
+  if (additions.length) {
+    for (const node of tree.children) locateAdditions(node, body, additions, ranges);
+  }
   const yaml = block?.[1].replace(/\r?\n$/, '');
-  const content = String(file);
+  const content = processor.stringify(tree);
   const document = new DOMParser().parseFromString(content, 'text/html');
   await Promise.all(
     [...document.querySelectorAll('img:not([src])')].map(async (image) => {
@@ -85,6 +184,12 @@ export async function renderMarkdown(
     const code = document.createElement('code');
     code.className = 'language-yaml';
     code.textContent = yaml;
+    if (additions.length) {
+      const start = md.indexOf('\n') + 1;
+      code.dataset['additionIndex'] = String(
+        ranges.push(additions.map(({ from, to }) => ({ from: from - start, to: to - start }))) - 1,
+      );
+    }
     pre.append(code);
     document.body.prepend(pre);
   }
@@ -107,6 +212,7 @@ export async function renderMarkdown(
     }
   }
 
+  if (additions.length) markAdditions(document, ranges);
   if (diagrams.length) await renderDiagrams(document, diagrams, theme);
   return document.body.innerHTML;
 }

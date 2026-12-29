@@ -3,7 +3,7 @@ import { locale, translate } from '../../language';
 import { NoteSession } from '../notes/note-session';
 import { NOTE_LIBRARY } from '../../electron-api';
 import { PreviewZoom } from './preview-zoom';
-import { renderMarkdown } from './render-markdown';
+import { renderMarkdown, type Addition } from './render-markdown';
 import { Component, effect, inject, input, output, signal } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 
@@ -64,6 +64,7 @@ export class Preview {
 
   readonly render = renderMarkdown;
   readonly markdown = input('');
+  readonly additions = input<readonly Addition[]>([]);
   readonly theme = input('dark');
   protected readonly failed = signal(false);
   readonly html = signal<SafeHtml | null>(null);
@@ -118,7 +119,7 @@ export class Preview {
         }
         return url;
       };
-      void this.render(md, theme, resolveImage)
+      void this.render(md, theme, resolveImage, this.additions())
         .then((rendered) => {
           if (!cancelled) this.html.set(this.sanitizer.bypassSecurityTrustHtml(rendered));
         })
