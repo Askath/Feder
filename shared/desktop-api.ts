@@ -19,6 +19,8 @@ export type ProjectCommand = 'new' | 'open';
 export type ProjectAction =
   { kind: 'create-project'; name: string } | { kind: 'open-project'; projectId: string };
 
+export type NoteArchiveAction = 'archive' | 'restore' | 'delete';
+
 export type ExplorerSort = 'recent' | 'name';
 
 export interface Folder {
@@ -41,6 +43,7 @@ export interface NoteSummary {
   revision: number;
   excerpt?: string;
   isTemplate?: boolean;
+  archived?: boolean;
   project?: string;
   updatedAt: number;
   tags: readonly string[];
@@ -79,6 +82,12 @@ export interface NoteLibrary {
   searchNoteBodies: (request: { projectId: string; query: string }) => Promise<BodyMatch[]>;
   createFolder: (projectId: string, name: string, parentId: string | null) => Promise<Folder>;
   moveNote: (projectId: string, noteId: string, folderId: string | null) => Promise<void>;
+  changeNoteArchive: (
+    projectId: string,
+    noteId: string,
+    revision: number,
+    action: NoteArchiveAction,
+  ) => Promise<boolean>;
   setExplorerSort: (projectId: string, sort: ExplorerSort) => Promise<void>;
   libraryVersion: () => Promise<string>;
   copyNote: (
@@ -163,7 +172,10 @@ export interface DesktopAPI extends NoteLibrary {
   pickMarkdown: () => Promise<void>;
   finishImport: (projectId?: string) => Promise<Note | null>;
   onImportAvailable: (callback: () => void) => () => void;
-  showNoteContextMenu: (noteId: string) => Promise<void>;
+  showNoteContextMenu: (projectId: string, noteId: string) => Promise<void>;
   setMoveNoteEnabled: (enabled: boolean) => Promise<void>;
+  onNoteArchiveRequested?: (
+    callback: (projectId: string, noteId: string, action: NoteArchiveAction) => void,
+  ) => () => void;
   onMoveNoteRequested: (callback: (noteId?: string) => void) => () => void;
 }

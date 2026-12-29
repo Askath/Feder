@@ -147,3 +147,15 @@ test('requires confirmation before resetting the development library', async ({
   await expect(explorer.getByRole('button', { name: /^How to use Feder/ })).toBeVisible();
   await expectNoAccessibilityViolations(window);
 });
+
+test('opens the new project dialog with the platform shortcut', async ({ app, window }) => {
+  await expect
+    .poll(() =>
+      app.evaluate(
+        ({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('new-project')?.accelerator,
+      ),
+    )
+    .toBe('CommandOrControl+Shift+N');
+  await window.keyboard.press('ControlOrMeta+Shift+N');
+  await expect(window.getByRole('dialog', { name: 'New project' })).toBeVisible();
+});

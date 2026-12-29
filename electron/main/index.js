@@ -91,6 +91,7 @@ function installMenu() {
           {
             id: 'new-project',
             label: t('New Project…'),
+            accelerator: 'CommandOrControl+Shift+N',
             click: (_item, window) => showProjectDialog('new', window),
           },
           {

@@ -80,6 +80,7 @@ const api = {
   searchNoteBodies: (request) => invoke('search-note-bodies', request),
   createFolder: (projectId, name, parentId) => invoke('create-folder', projectId, name, parentId),
   moveNote: (projectId, noteId, folderId) => invoke('move-note', projectId, noteId, folderId),
+  changeNoteArchive: (...args) => invoke('change-note-archive', ...args),
   setExplorerSort: (projectId, sort) => invoke('set-explorer-sort', projectId, sort),
   libraryVersion: () => invoke('library-version'),
   copyNote: (projectId, sourceNoteId, title, markdown) =>
@@ -94,8 +95,17 @@ const api = {
   peekImport: () => invoke('peek-import'),
   pickMarkdown: () => invoke('pick-markdown'),
   finishImport: (projectId) => invoke('finish-import', projectId),
-  showNoteContextMenu: (noteId) => invoke('show-note-context-menu', noteId),
+  showNoteContextMenu: (projectId, noteId) => invoke('show-note-context-menu', projectId, noteId),
   setMoveNoteEnabled: (enabled) => invoke('set-move-note-enabled', enabled),
+  onNoteArchiveRequested: (callback) =>
+    subscribe('note-archive-requested', (projectId, noteId, action) => {
+      if (
+        typeof projectId === 'string' &&
+        typeof noteId === 'string' &&
+        (action === 'archive' || action === 'restore' || action === 'delete')
+      )
+        callback(projectId, noteId, action);
+    }),
   onMoveNoteRequested: (callback) =>
     subscribe('move-note-requested', (noteId) => {
       if (noteId === undefined || typeof noteId === 'string') callback(noteId);

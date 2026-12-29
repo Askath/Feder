@@ -159,7 +159,7 @@ export class ProjectExplorer {
             .slice(0, 5),
         ],
       ]);
-    else if (scope !== 'all' && scope !== 'templates')
+    else if (scope !== 'all' && scope !== 'templates' && scope !== 'archive')
       notes = notes.filter((note) => note.notebookId === scope);
     return groupNotes({ ...explorer, notes }, this.projectId(), this.query(), true);
   });
@@ -249,7 +249,7 @@ export class ProjectExplorer {
     if (!this.api || this.pending() || this.actionOpen) return;
     if (note.projectId !== this.projectId()) return;
     try {
-      await this.api.showNoteContextMenu(note.id);
+      await this.api.showNoteContextMenu(note.projectId, note.id);
     } catch {
       this.error.set('Could not open the note menu.');
     }

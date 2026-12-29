@@ -16,6 +16,7 @@ const summary = z.strictObject({
   tags: z.array(z.string()),
   excerpt: z.string().optional(),
   isTemplate: z.boolean().optional(),
+  archived: z.boolean().optional(),
   project: z.string().optional(),
 });
 const note = summary.extend({ markdown: z.string() });
@@ -124,6 +125,7 @@ const requests = {
   'search-note-bodies': z.tuple([z.strictObject({ projectId: id, query: z.string() })]),
   'create-folder': z.tuple([id, z.string(), id.nullable()]),
   'move-note': z.tuple([id, id, id.nullable()]),
+  'change-note-archive': z.tuple([id, id, revision, z.enum(['archive', 'restore', 'delete'])]),
   'set-explorer-sort': z.tuple([id, sort]),
   'library-version': noArgs,
   'copy-note': z.tuple([id, id, z.string(), z.string()]),
@@ -137,7 +139,7 @@ const requests = {
   'peek-import': noArgs,
   'pick-markdown': noArgs,
   'finish-import': z.tuple([id.optional()]),
-  'show-note-context-menu': z.tuple([id]),
+  'show-note-context-menu': z.tuple([id, id]),
   'set-move-note-enabled': z.tuple([z.boolean()]),
 };
 
@@ -175,6 +177,7 @@ const responses = {
   'search-note-bodies': z.array(z.strictObject({ noteId: id })),
   'create-folder': folder,
   'move-note': z.undefined(),
+  'change-note-archive': z.boolean(),
   'set-explorer-sort': z.undefined(),
   'library-version': z.string(),
   'copy-note': note,

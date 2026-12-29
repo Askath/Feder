@@ -94,7 +94,18 @@ function validateBackup(snapshot, folder, schemaVersion) {
       if (table === 'note_history') continue;
       throw Error('Incomplete backup');
     }
-    imports.push({ table, fields, select: snapshot.prepare(`SELECT ${fields} FROM ${table}`) });
+    const archived =
+      table === 'notes' &&
+      snapshot
+        .prepare('PRAGMA table_info(notes)')
+        .all()
+        .some(({ name }) => name === 'archived');
+    const columns = archived ? fields + ',archived' : fields;
+    imports.push({
+      table,
+      fields: columns,
+      select: snapshot.prepare(`SELECT ${columns} FROM ${table}`),
+    });
   }
   // Preflight all files before creating a safety copy or requesting degraded recovery.
   for (const image of images(snapshot, folder)) {

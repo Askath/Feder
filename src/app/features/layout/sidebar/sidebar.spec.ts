@@ -81,3 +81,25 @@ describe('Sidebar', () => {
     fixture.destroy();
   });
 });
+
+it('excludes archived notes from active counts and tags and exposes the archive', () => {
+  const fixture = TestBed.createComponent(Sidebar);
+  fixture.componentRef.setInput('expanded', true);
+  fixture.componentRef.setInput('notes', [
+    note('Active', 1, ['ActiveTag']),
+    { ...note('Archived', 2, ['ArchivedTag']), archived: true },
+  ]);
+  const selected = vi.fn();
+  fixture.componentInstance.sectionSelected.subscribe(selected);
+  fixture.detectChanges();
+  const host = fixture.nativeElement as HTMLElement;
+  const buttons = Array.from(host.querySelectorAll('button'));
+  expect(buttons.find((button) => button.textContent.includes('All notes'))?.textContent).toContain(
+    '1',
+  );
+  expect(host.textContent).not.toContain('ArchivedTag');
+  const archive = buttons.find((button) => button.textContent.includes('Archive'));
+  expect(archive?.textContent).toContain('1');
+  archive?.click();
+  expect(selected).toHaveBeenCalledWith('archive');
+});
