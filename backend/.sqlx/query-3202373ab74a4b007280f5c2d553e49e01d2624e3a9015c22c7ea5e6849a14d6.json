@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE library_reset SET challenge=$1, preview_version=$2, expires=clock_timestamp()+interval '5 minutes'\nRETURNING (SELECT count(*) FROM projects) AS \"projects!\", (SELECT count(*) FROM notes) AS \"notes!\"\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "projects!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "notes!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "3202373ab74a4b007280f5c2d553e49e01d2624e3a9015c22c7ea5e6849a14d6"
+}

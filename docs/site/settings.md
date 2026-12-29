@@ -119,3 +119,17 @@ Select **AI** to enable project chat and Writing Tools, choose a response langua
 ## Vim editing
 
 In **Settings → Shortcuts**, select **Vim mode** and save. This applies to the Markdown editor and is remembered across restarts. Press **i** to insert, **Escape** to return to normal mode, and **u** to undo in normal mode. Type **:w** then **Return** to use Feder’s Save action. You can also use **⌘S**. Clear **Vim mode** and save to return to standard editing without changing your document.
+
+## Reset a library permanently
+
+**You cannot undo a reset. Feder will not create a backup.** Everyone connected to this server loses all projects, folders, notes (including archived notes), attachments, version history and custom templates. Saving a note to this library does not protect it from deletion.
+
+Only the library owner can reset it. Access to individual projects does not grant this permission. Coordinate with other users first. Copy anything you need outside Feder and finish pending saves before continuing.
+
+1. Choose **Help → Reset Library…**.
+2. Check the server address and the project and note counts. Choose **Cancel** or press **Escape** if anything looks wrong.
+3. To proceed, type `DELETE LIBRARY` exactly and click **Permanently delete library data**. The confirmation expires after five minutes. If the library changes, open the dialog again to review the new counts.
+
+Feder creates a fresh Default project with three starter notes and four templates. Your settings and connection stay in place. Old links and project grants no longer identify the new content. Ask the administrator for new project access if necessary.
+
+If another person resets the library, copy any unsaved text elsewhere before reopening Feder. If a connection failure leaves the outcome unclear, reconnect and check what is in the library before taking further action.

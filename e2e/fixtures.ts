@@ -13,6 +13,7 @@ import type { NoteLibrary } from '../shared/desktop-api';
 
 interface Server {
   url: string;
+  scopedToken: string;
   token: string;
   client: Omit<NoteLibrary, 'placeImage'> & {
     addImage: (project: string, note: string, bytes: Buffer, mime: string) => Promise<string>;

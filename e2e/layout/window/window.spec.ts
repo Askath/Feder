@@ -1,3 +1,4 @@
+import { expectNoAccessibilityViolations } from '../../utils/accessibility';
 import { _electron as electron } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -98,4 +99,145 @@ test('Help opens the folder containing the application log', async ({ app, dataD
   });
   expect(await realpath(folder)).toBe(await realpath(join(dataDir, 'logs')));
   expect(await readFile(join(folder, 'application.log'), 'utf8')).toContain('startup');
+});
+
+const showReset = (app: import('@playwright/test').ElectronApplication) =>
+  app.evaluate(({ Menu, BrowserWindow }) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById('reset-library');
+    if (!item) throw Error('Missing reset menu');
+    (item.click as (...args: unknown[]) => void)(item, BrowserWindow.getAllWindows()[0]);
+  });
+
+test('Help requires explicit confirmation before permanent library reset', async ({
+  app,
+  window,
+  editorPage,
+  server,
+}) => {
+  await expect(editorPage.project).toHaveText('Default project');
+  await showReset(app);
+  const dialog = window.getByRole('dialog', { name: 'Permanently delete all library data?' });
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(dialog).toHaveAccessibleDescription(
+    'This cannot be undone. Feder will not create a backup.',
+  );
+  await expect(dialog.locator('svg')).toBeVisible();
+  const button = dialog.getByRole('button', { name: 'Permanently delete library data' });
+  const input = dialog.getByRole('textbox');
+  await expectNoAccessibilityViolations(window);
+  await window.screenshot({ path: test.info().outputPath('reset-dark.png') });
+  await input.fill('DELETE');
+  await expect(button).toBeDisabled();
+  await input.press('Escape');
+  await expect(dialog).toBeHidden();
+  await window.getByRole('button', { name: 'Dark mode', exact: true }).click();
+  await expect(window.locator('html')).toHaveAttribute('data-theme', 'light');
+  await showReset(app);
+  await expect(dialog.locator('svg')).toBeVisible();
+  await input.fill('DELETE LIBRARY');
+  await input.press('Enter');
+  await expect(button).toBeEnabled();
+  await expectNoAccessibilityViolations(window);
+  await window.screenshot({ path: test.info().outputPath('reset.png') });
+  await button.click();
+  await expect(dialog).toBeHidden();
+  await expect
+    .poll(async () => (await server.client.getProjects()).lastProjectId)
+    .not.toBe('default');
+  await expect(editorPage.project).toHaveText('Default project');
+});
+
+for (const mode of ['scoped', 'offline']) {
+  test('Help blocks reset when ' + mode, async ({ server, dataDir }) => {
+    if (mode === 'scoped') server.token = server.scopedToken;
+    else server.url = 'http://127.0.0.1:1';
+    const app = await launchElectron(dataDir);
+    try {
+      const page = await app.firstWindow();
+      if (mode === 'scoped')
+        await expect(new EditorPage(page).project).toHaveText('Default project');
+      else await expect(page.getByText(/Library unavailable. Check/)).toBeVisible();
+      await showReset(app);
+      const dialog = page.getByRole('dialog', { name: 'Permanently delete all library data?' });
+      await expect(dialog).toContainText(
+        mode === 'scoped' ? 'Only the library owner' : 'Reset unavailable',
+      );
+      await expect(dialog.getByRole('textbox')).toHaveCount(0);
+    } finally {
+      await app.close();
+    }
+  });
+}
+
+test('Help refuses stale confirmation and reconnects after a reset elsewhere', async ({
+  server,
+  dataDir,
+}) => {
+  const app = await launchElectron(dataDir);
+  try {
+    const page = await app.firstWindow();
+    await expect(new EditorPage(page).project).toHaveText('Default project');
+    await showReset(app);
+    const dialog = page.getByRole('dialog', { name: 'Permanently delete all library data?' });
+    await dialog.getByRole('textbox').fill('DELETE LIBRARY');
+    await server.client.createProject('Added elsewhere');
+    await dialog.getByRole('button', { name: 'Permanently delete library data' }).click();
+    await expect(dialog).toContainText('Reset canceled');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    const call = async (method: string, args: string[] = []) =>
+      (
+        await (
+          await fetch(server.url + '/library', {
+            method: 'POST',
+            headers: { authorization: 'Bearer ' + server.token },
+            body: JSON.stringify({ method, args }),
+          })
+        ).json()
+      ).result;
+    const { id } = await call('previewReset');
+    const reload = page.waitForEvent('load');
+    expect(await call('resetLibrary', [id, 'DELETE LIBRARY'])).toBe(true);
+    await reload;
+    await expect(new EditorPage(page).project).toHaveText('Default project');
+  } finally {
+    await app.close();
+  }
+  const restarted = await launchElectron(dataDir);
+  try {
+    const page = await restarted.firstWindow();
+    await expect(new EditorPage(page).project).toHaveText('Default project');
+    await expect(page.getByText('Welcome to Feder', { exact: true }).first()).toBeVisible();
+  } finally {
+    await restarted.close();
+  }
+});
+
+test('Help announces permanent deletion in German', async ({ dataDir }) => {
+  const initial = await launchElectron(dataDir);
+  try {
+    const first = await initial.firstWindow();
+    await expect(new EditorPage(first).project).toHaveText('Default project');
+    await first.evaluate(() => localStorage.setItem('feder.interfaceLanguage', 'de'));
+  } finally {
+    await initial.close();
+  }
+  const app = await launchElectron(dataDir);
+  try {
+    const page = await app.firstWindow();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+    await showReset(app);
+    const dialog = page.getByRole('dialog', {
+      name: 'Alle Daten der Bibliothek endgültig löschen?',
+    });
+    await expect(dialog).toHaveAccessibleDescription(
+      'Dies kann nicht rückgängig gemacht werden. Feder erstellt keine Sicherungskopie.',
+    );
+    await expect(
+      dialog.getByRole('button', { name: 'Bibliotheksdaten endgültig löschen' }),
+    ).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  } finally {
+    await app.close();
+  }
 });

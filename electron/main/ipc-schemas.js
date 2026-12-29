@@ -100,6 +100,9 @@ const requests = {
       .refine((css) => Buffer.byteLength(css) <= 100000),
   ]),
   'get-library-connection': noArgs,
+  'reload-library': noArgs,
+  'preview-reset': noArgs,
+  'reset-library': z.tuple([z.literal('DELETE LIBRARY')]),
   'switch-library': z.tuple([
     z.strictObject({
       remote: z.literal(true),
@@ -153,6 +156,16 @@ const responses = {
     hasToken: z.boolean(),
     secure: z.boolean(),
   }),
+  'reload-library': z.undefined(),
+  'preview-reset': z.union([
+    z.enum(['pending', 'denied', 'unavailable']),
+    z.strictObject({
+      projects: z.int().nonnegative(),
+      notes: z.int().nonnegative(),
+      origin: z.string(),
+    }),
+  ]),
+  'reset-library': z.boolean(),
   'switch-library': z.undefined(),
   'export-user-css': z.undefined(),
   'set-language': z.undefined(),

@@ -26,6 +26,7 @@ import { locale } from './language';
 import { Dialog } from './features/layout/dialog/dialog';
 import { ConflictDialog } from './features/layout/dialog/conflict-dialog/conflict-dialog';
 import { SaveDialog } from './features/layout/dialog/save-dialog/save-dialog';
+import { ResetDialog } from './features/layout/dialog/reset-dialog/reset-dialog';
 import { UnsavedDialog } from './features/layout/dialog/unsaved-dialog/unsaved-dialog';
 import { resolveTheme } from './themes/themes';
 import { ImportDialog } from './features/layout/dialog/import-dialog/import-dialog';
@@ -63,6 +64,7 @@ type Operation = 'idle' | 'placing' | 'saving' | 'switching';
 
     ConflictDialog,
     SaveDialog,
+    ResetDialog,
     UnsavedDialog,
     ImportDialog,
     ProjectDialog,
@@ -82,6 +84,20 @@ export class App implements AfterViewInit {
   protected readonly editor = viewChild(Editor);
   protected readonly conflict = signal<{ createdId?: string } | null>(null);
   private readonly saveDialog = viewChild.required(SaveDialog);
+  private readonly resetDialog = viewChild<ResetDialog>('resetPrompt');
+  protected readonly resetRequested = signal(false);
+  private readonly showResetWhenReady = effect(() => {
+    const dialog = this.resetDialog();
+    if (dialog && this.resetRequested()) {
+      this.resetRequested.set(false);
+      void dialog.show();
+    }
+  });
+  protected resetComplete() {
+    this.session.load(undefined);
+    sessionStorage.setItem('feder.reset', '1');
+    void this.api?.reloadLibrary?.();
+  }
   private readonly unsavedDialog = viewChild.required(UnsavedDialog);
   private readonly importDialog = viewChild.required(ImportDialog);
   protected readonly ai = inject(AISettings);
@@ -396,6 +412,8 @@ export class App implements AfterViewInit {
       !!this.conflict() ||
       this.historyDialog().open ||
       this.saveDialog().open ||
+      this.resetRequested() ||
+      (this.resetDialog()?.open ?? false) ||
       this.unsavedDialog().open ||
       this.importDialog().open ||
       this.projectDialog().open ||
@@ -491,6 +509,14 @@ export class App implements AfterViewInit {
     this.lifetime.onDestroy(() => {
       window.clearTimeout(this.successTimer);
     });
+    if (sessionStorage.getItem('feder.reset')) {
+      sessionStorage.removeItem('feder.reset');
+      this.showSuccess('Library reset. Previous data permanently deleted.');
+    }
+    const stopReset = this.api?.onResetRequested?.(() => {
+      this.requestEditorAction({ kind: 'reset' });
+    });
+    if (stopReset) this.lifetime.onDestroy(stopReset);
     const stopCopy = this.api?.onIdentifiersCopied?.(() => {
       this.showSuccess('Note and project IDs copied.');
     });
@@ -585,6 +611,14 @@ export class App implements AfterViewInit {
           },
           () => this.library.refresh(true),
           () => isDestroyed() || this.operation !== 'idle',
+          () => {
+            if (this.session.dirty() || this.editingTitle) {
+              this.deferredSave.cancel();
+              this.library.error.set(
+                'Library reset elsewhere. Copy unsaved work before reopening Feder.',
+              );
+            } else if (!this.busy) void this.api?.reloadLibrary?.();
+          },
         ),
       );
     }
@@ -855,8 +889,10 @@ export class App implements AfterViewInit {
     if (text === '' || (range?.from === 0 && range.to === text?.length)) {
       const fields = [];
       if (templateType) fields.push('show_template_in_explorer: ' + JSON.stringify(templateType));
-      if (id === 'template-implementation-plan') {
+      if (id === 'template-implementation-plan' || id === 'template-code-exploration') {
         fields.push('tags: ["status:draft"]');
+      }
+      if (id === 'template-implementation-plan') {
         // Previously seeded templates can still contain the original state line.
         body = body.replace(/^## Status\n\nState: draft$/m, '## Status');
       }
@@ -918,6 +954,11 @@ export class App implements AfterViewInit {
   }
 
   private async applyEditorAction(action: EditorAction): Promise<void> {
+    if (action.kind === 'reset') {
+      this.deferredSave.cancel();
+      this.resetRequested.set(true);
+      return;
+    }
     const editor = this.editor();
     if (!editor || this.operation !== 'idle') return;
     this.deferredSave.cancel();

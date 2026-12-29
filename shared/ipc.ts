@@ -9,6 +9,9 @@ interface Calls {
   'ai-settings': API['saveAI'];
   'ai-run': API['runAI'];
   'get-library-connection': API['getLibraryConnection'];
+  'reload-library': API['reloadLibrary'];
+  'preview-reset': API['previewReset'];
+  'reset-library': API['resetLibrary'];
   'switch-library': API['switchLibrary'];
   'export-user-css': API['exportUserCSS'];
   'set-language': API['setLanguage'];
@@ -54,6 +57,7 @@ export type Invoke = <K extends Channel>(channel: K, ...args: Args<K>) => Promis
 export interface Notifications {
   'ai-preview': [streamId: string, text: string];
   'ai-action': [action: 'ask' | 'write'];
+  'reset-requested': [];
   'disable-user-css': [];
   'project-menu-available': [];
   'open-note-requested': [];

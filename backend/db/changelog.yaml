@@ -17,7 +17,7 @@ databaseChangeLog:
                     SELECT count(*) FROM pg_class
                     WHERE relnamespace = current_schema()::regnamespace
                       AND relkind IN ('r','p','v','m','f')
-                      AND relname NOT IN ('databasechangelog','databasechangeloglock')
+                      AND relname NOT IN ('databasechangelog','databasechangeloglock','library_reset')
           - and:
               - tableExists:
                   tableName: feder_schema
@@ -33,7 +33,7 @@ databaseChangeLog:
                       SELECT oid, relname FROM pg_class
                       WHERE relnamespace = current_schema()::regnamespace
                         AND relkind IN ('r','p','v','m','f')
-                        AND relname NOT IN ('databasechangelog','databasechangeloglock')
+                        AND relname NOT IN ('databasechangelog','databasechangeloglock','library_reset')
                     ), definitions AS (
                       SELECT relname, concat_ws(':', attname, format_type(atttypid, atttypmod),
                         attnotnull, attcollation::regcollation::text, pg_get_expr(adbin, adrelid)) AS definition
@@ -81,3 +81,11 @@ databaseChangeLog:
         - sql:
             splitStatements: false
             sql: DO $$ BEGIN RAISE EXCEPTION 'Restore a verified backup to revert the v4 baseline'; END $$
+  - changeSet:
+      id: reset-generation
+      author: feder
+      changes:
+        - sqlFile:
+            path: db/reset.sql
+      rollback:
+        - sql: DROP TABLE library_reset

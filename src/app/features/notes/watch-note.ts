@@ -15,6 +15,7 @@ export function watchNote(
   conflict: () => void,
   refresh: () => Promise<boolean>,
   catalogBusy: () => boolean = busy,
+  reset?: () => void,
 ): () => void {
   let stopped = false;
   const isStopped = () => stopped;
@@ -32,6 +33,10 @@ export function watchNote(
     pending = true;
     try {
       const next = await api.libraryVersion();
+      if (!isStopped() && next === 'library-reset') {
+        reset?.();
+        return;
+      }
       if (isStopped() || catalogBusy()) return;
       if (version !== next) {
         try {

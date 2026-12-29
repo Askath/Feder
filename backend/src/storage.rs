@@ -1,5 +1,5 @@
 use crate::{
-    AppError, Project, Value, document,
+    AppError, Value, document,
     images::{self, Upload},
     json,
     request::Request,
@@ -52,15 +52,26 @@ pub async fn perform(
     let method = r.method.as_str();
     let args = &r.args;
     let result = match method {
-        "getProjects" => {
-            let projects = sqlx::query_file_as!(Project, "queries/projects/list.sql", allowed)
+        "getProjects" | "publicProjects" => {
+            let rows = sqlx::query_file!("queries/projects/list.sql", allowed)
                 .fetch_all(db)
                 .await?;
-            let last = projects
+            if method == "publicProjects" {
+                return Ok(Some(Value::Array(
+                    rows.into_iter()
+                        .map(|p| json!({"id":p.id,"name":p.name,"publicId":p.public_id}))
+                        .collect(),
+                )));
+            }
+            let last = rows
                 .iter()
                 .find(|p| p.id == "default")
-                .or_else(|| projects.first())
+                .or_else(|| rows.first())
                 .ok_or(Invalid)?;
+            let projects = rows
+                .iter()
+                .map(|p| json!({"id":p.id,"name":p.name}))
+                .collect::<Vec<_>>();
             json!({"projects":projects,"lastProjectId":last.id,"lastNoteId":null})
         }
         "libraryVersion" => json!(
@@ -91,7 +102,7 @@ pub async fn perform(
                 .await?;
             json!({"id":id,"name":label})
         }
-        "openProject" | "getExplorer" => {
+        "openProject" | "getExplorer" | "publicExplorer" => {
             let sort = sqlx::query_file_scalar!("queries/projects/get.sql", p)
                 .fetch_one(&mut *db)
                 .await?;
@@ -102,6 +113,9 @@ pub async fn perform(
                 .into_iter()
                 .map(|row| {
                     let mut summary = template_label(row.summary, &row.excerpt);
+                    if method == "publicExplorer" {
+                        summary["publicId"] = json!(row.public_id);
+                    }
                     if row.archived {
                         summary["archived"] = json!(true)
                     }
@@ -213,14 +227,29 @@ async fn write(
             json!({"id":id,"name":label,"parentId":parent})
         }
         "moveNote" => {
+            let id = text(&args[1])?;
+            if args.len() == 5 {
+                let current = sqlx::query_file!("queries/notes/lock.sql", p, id)
+                    .fetch_one(&mut *db)
+                    .await?;
+                if current.archived
+                    || args[3] != current.revision
+                    || args[4].as_str() != current.folder.as_deref()
+                {
+                    return Err(Conflict);
+                }
+            }
             sqlx::query_file!(
                 "queries/notes/move.sql",
                 p,
                 text(&args[1])?,
                 args[2].as_str()
             )
-            .fetch_one(db)
+            .fetch_one(&mut *db)
             .await?;
+            if args.len() == 5 {
+                return note(db, p, id).await.map(Some);
+            }
             return Ok(None);
         }
         "changeNoteArchive" => {
@@ -249,7 +278,7 @@ async fn write(
             }
             json!(true)
         }
-        "addImage" => {
+        "addImage" | "appendImage" => {
             let note = text(&args[1])?;
             sqlx::query_file!("queries/notes/exists.sql", p, note)
                 .fetch_one(&mut *db)
@@ -257,11 +286,32 @@ async fn write(
             let id = uuid();
             let image = upload.ok_or(Invalid)?;
             sqlx::query_file!("queries/images/add.sql", id, note, image.mime, &image.bytes)
-                .execute(db)
+                .execute(&mut *db)
                 .await?;
+            if r.method == "appendImage" {
+                let current = sqlx::query_file!("queries/notes/lock.sql", p, note)
+                    .fetch_one(&mut *db)
+                    .await?;
+                if current.archived || args[3] != current.revision {
+                    return Err(Conflict);
+                }
+                let markdown = format!(
+                    "{}\n\n![{}](attachment/{id})",
+                    current.markdown,
+                    text(&args[4])?
+                );
+                let edit = Request {
+                    method: "saveNote".into(),
+                    args: vec![
+                        json!({"projectId":p,"noteId":note,"expectedRevision":current.revision,"markdown":markdown}),
+                    ],
+                    operation_id: None,
+                };
+                return save(db, &edit, owner).await.map(Some);
+            }
             json!(id)
         }
-        "saveNote" | "copyNote" | "importNote" => save(db, r, owner).await?,
+        "patchNote" | "saveNote" | "copyNote" | "importNote" => save(db, r, owner).await?,
         _ => return Err(Invalid),
     };
     Ok(Some(result))
@@ -290,6 +340,9 @@ async fn save(db: &mut PgConnection, r: &Request, owner: &str) -> Result<Value, 
             .as_str()
             .map(|s| document::identity(s, owner, &old.public_id));
         let body = markdown.as_deref().unwrap_or(&old.markdown);
+        if r.method == "patchNote" && a["markdown"] != body {
+            return Err(Invalid);
+        }
         if body != old.markdown {
             sqlx::query_file!(
                 "queries/history/add.sql",
@@ -363,4 +416,77 @@ async fn save(db: &mut PgConnection, r: &Request, owner: &str) -> Result<Value, 
             .await?;
     }
     note(db, p, &id).await
+}
+
+// An exclusive generation lock waits for writers and protects the preview-to-commit check.
+pub async fn reset(db: &mut PgConnection, r: &Request) -> Result<Value, AppError> {
+    let generation = sqlx::query_file_scalar!("queries/reset/exclusive.sql")
+        .fetch_one(&mut *db)
+        .await?;
+    if r.method == "resetStatus" {
+        return Ok(json!(generation.as_deref() == r.args[0].as_str()));
+    }
+    let version = sqlx::query_file_scalar!("queries/projects/version.sql", None::<&[String]>)
+        .fetch_one(&mut *db)
+        .await?;
+    if r.method == "previewReset" {
+        let id = uuid();
+        let counts = sqlx::query_file!("queries/reset/preview.sql", id, version)
+            .fetch_one(&mut *db)
+            .await?;
+        return Ok(json!({"id":id,"projects":counts.projects,"notes":counts.notes}));
+    }
+    let id = text(&r.args[0])?;
+    if sqlx::query_file!("queries/reset/confirm.sql", id, version)
+        .execute(&mut *db)
+        .await?
+        .rows_affected()
+        != 1
+    {
+        return Err(Conflict);
+    }
+    sqlx::query_file!("queries/reset/history.sql")
+        .execute(&mut *db)
+        .await?;
+    sqlx::query_file!("queries/reset/images.sql")
+        .execute(&mut *db)
+        .await?;
+    sqlx::query_file!("queries/reset/notes.sql")
+        .execute(&mut *db)
+        .await?;
+    sqlx::query_file!("queries/reset/folders.sql")
+        .execute(&mut *db)
+        .await?;
+    sqlx::query_file!("queries/reset/creation_receipts.sql")
+        .execute(&mut *db)
+        .await?;
+    sqlx::query_file!("queries/reset/projects.sql")
+        .execute(&mut *db)
+        .await?;
+    let project = uuid();
+    let public = public_id('p');
+    sqlx::query_file!(
+        "queries/projects/create.sql",
+        project,
+        "Default project",
+        public
+    )
+    .execute(&mut *db)
+    .await?;
+    let starters: Vec<Value> =
+        serde_json::from_str(include_str!("starters.json")).map_err(|_| AppError::Unavailable)?;
+    for mut item in starters {
+        item["projectId"] = json!(project);
+        save(
+            db,
+            &Request {
+                method: "saveNote".into(),
+                args: vec![item],
+                operation_id: None,
+            },
+            &public,
+        )
+        .await?;
+    }
+    Ok(json!(true))
 }

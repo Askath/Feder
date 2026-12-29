@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name\nFROM projects\nWHERE $1::text[] IS NULL OR id = ANY($1)\nORDER BY name, id\n",
+  "query": "SELECT id, name, public_id\nFROM projects\nWHERE $1::text[] IS NULL OR id = ANY($1)\nORDER BY name, id\n",
   "describe": {
     "columns": [
       {
@@ -12,6 +12,11 @@
         "ordinal": 1,
         "name": "name",
         "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "public_id",
+        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -21,8 +26,9 @@
     },
     "nullable": [
       false,
+      false,
       false
     ]
   },
-  "hash": "a8e65fb454cea506d33f1385906697ac1af2adfa21561af0cfeb40e924d528b0"
+  "hash": "6ec7df7b22fe30675cbf58567bd4e8f1c5194ce14ce9d29672a86f2c7d7e823e"
 }

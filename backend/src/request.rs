@@ -46,14 +46,35 @@ impl Request {
     }
 
     pub fn validate(&self, allowed: Option<&[String]>) -> Result<(), AppError> {
+        if allowed.is_some()
+            && matches!(
+                self.method.as_str(),
+                "previewReset" | "resetLibrary" | "resetStatus"
+            )
+        {
+            return Err(Forbidden);
+        }
         let valid = match (self.method.as_str(), self.args.as_slice()) {
-            ("getProjects" | "libraryVersion" | "listTemplates", []) => true,
+            ("previewReset", []) => true,
+            ("resetStatus", [key]) => id(key),
+            ("resetLibrary", [key, phrase]) => id(key) && phrase == "DELETE LIBRARY",
+            ("getProjects" | "publicProjects" | "libraryVersion" | "listTemplates", []) => true,
             ("createProject", [name]) => name.is_string(),
-            ("openProject" | "getExplorer" | "readTemplate", [p]) => id(p),
+            ("openProject" | "getExplorer" | "publicExplorer" | "readTemplate", [p]) => id(p),
             ("openNote" | "noteHistory", [p, n]) => id(p) && id(n),
             ("readImage", [p, n, i]) => id(p) && id(n) && id(i),
             ("addImage", [p, n, b, ..]) => id(p) && id(n) && b.is_string(),
             ("copyNote", [p, n, t, m]) => id(p) && id(n) && t.is_string() && m.is_string(),
+            ("appendImage", [p, n, b, r, a]) => {
+                id(p) && id(n) && b.is_string() && revision(r) && id(a)
+            }
+            ("moveNote", [p, n, f, r, from]) => {
+                id(p)
+                    && id(n)
+                    && (f.is_null() || id(f))
+                    && revision(r)
+                    && (from.is_null() || id(from))
+            }
             ("moveNote", [p, n, f]) => id(p) && id(n) && (f.is_null() || id(f)),
             ("createFolder", [p, name, f]) => id(p) && name.is_string() && (f.is_null() || id(f)),
             ("setExplorerSort", [p, s]) => id(p) && (s == "name" || s == "recent"),
@@ -70,6 +91,13 @@ impl Request {
                 id(&a["projectId"])
                     && a["query"].is_string()
                     && a.as_object().is_some_and(|o| o.len() == 2)
+            }
+            ("patchNote", [a]) => {
+                id(&a["projectId"])
+                    && id(&a["noteId"])
+                    && revision(&a["expectedRevision"])
+                    && a["markdown"].is_string()
+                    && a.as_object().is_some_and(|o| o.len() == 4)
             }
             ("saveNote" | "importNote", [a]) => {
                 let title = a["title"].is_string();
@@ -121,7 +149,8 @@ impl Request {
         }
         if let Some(scope) = allowed {
             let denied = match self.method.as_str() {
-                "getProjects" | "libraryVersion" | "listTemplates" | "readTemplate" => false,
+                "getProjects" | "publicProjects" | "libraryVersion" | "listTemplates"
+                | "readTemplate" => false,
                 "createProject" => true,
                 "openNote" if self.public_link() => false, // Link lookup checks the resolved project grant.
                 _ => !scope.iter().any(|p| p == self.project()),

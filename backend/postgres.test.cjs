@@ -545,6 +545,7 @@ test('legacy handoff upgrades only known databases before Liquibase takes owners
   const { upgradeLegacy } = require('./migrations.cjs');
   const db = await originalSchema(t);
   await upgradeLegacy(db);
+  await db.query(require('node:fs').readFileSync(join(__dirname, 'db/reset.sql'), 'utf8'));
   assert.deepEqual(
     await (await clientFor(t, db)).searchNoteBodies({ projectId: 'default', query: 'cob road' }),
     [{ noteId: 'old' }],
@@ -605,15 +606,19 @@ test(
     await run(fresh, 'update');
     assert.deepEqual(await ledger(fresh), [
       { id: 'baseline-v4', exectype: 'EXECUTED' },
+      { id: 'reset-generation', exectype: 'EXECUTED' },
       { id: 'local-reader', exectype: 'EXECUTED' },
       { id: 'local-library', exectype: 'EXECUTED' },
+      { id: 'reset-access', exectype: 'EXECUTED' },
     ]);
     // Liquibase includes the original file path in each changeset's identity.
     assert.deepEqual(
       (await fresh.query('SELECT filename FROM databasechangelog ORDER BY orderexecuted')).rows,
       [
         { filename: 'db/changelog.xml' },
+        { filename: 'db/changelog.yaml' },
         { filename: 'db/local.xml' },
+        { filename: 'db/local.yaml' },
         { filename: 'db/local.yaml' },
       ],
     );
@@ -634,8 +639,10 @@ test(
     await run(legacy, 'update');
     assert.deepEqual(await ledger(legacy), [
       { id: 'baseline-v4', exectype: 'MARK_RAN' },
+      { id: 'reset-generation', exectype: 'EXECUTED' },
       { id: 'local-reader', exectype: 'EXECUTED' },
       { id: 'local-library', exectype: 'EXECUTED' },
+      { id: 'reset-access', exectype: 'EXECUTED' },
     ]);
     const canRead = async () =>
       (
@@ -651,6 +658,7 @@ test(
     `);
     assert.deepEqual(permissions.rows, [{ ddl: false, ledger: false, notes: true }]);
     await run(legacy, 'rollback-count', '--count=1');
+    await run(legacy, 'rollback-count', '--count=1');
     assert.equal(await canRead(), true);
     assert.equal(
       (await legacy.query("SELECT has_table_privilege('feder_reader','notes','INSERT') AS allowed"))
@@ -659,6 +667,7 @@ test(
     );
     await run(legacy, 'rollback-count', '--count=1');
     assert.equal(await canRead(), false);
+    await run(legacy, 'rollback-count', '--count=1');
     await assert.rejects(run(legacy, 'rollback-count', '--count=1'), /Restore a verified backup/);
     await run(legacy, 'update');
     assert.equal(await canRead(), true);
@@ -808,4 +817,21 @@ test('snapshot import is atomic, preserves the archive and survives PostgreSQL r
   } finally {
     run('dropdb', [schema]);
   }
+});
+
+test('reset starter content matches the desktop assets', () => {
+  const fs = require('node:fs');
+  const dir = join(__dirname, '../electron/storage/templates');
+  const notes = [...require('../electron/storage/sample-notes.cjs')];
+  for (const file of fs.readdirSync(dir).sort()) {
+    const markdown = fs.readFileSync(join(dir, file), 'utf8');
+    notes.push({
+      title: require('../electron/storage/markdown.cjs').parseFrontMatter(markdown).get('title'),
+      markdown,
+    });
+  }
+  assert.deepEqual(
+    require('./src/starters.json'),
+    notes.map(({ title, markdown }) => ({ title, markdown })),
+  );
 });

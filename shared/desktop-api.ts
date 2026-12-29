@@ -157,6 +157,12 @@ export interface DesktopAPI extends NoteLibrary {
     preview?: (text: string) => void,
   ) => Promise<string | { error: string }>;
   getLibraryConnection?: () => Promise<LibraryConnectionInfo>;
+  reloadLibrary?: () => Promise<void>;
+  onResetRequested?: (callback: () => void) => () => void;
+  previewReset?: () => Promise<
+    { projects: number; notes: number; origin: string } | 'pending' | 'denied' | 'unavailable'
+  >;
+  resetLibrary?: (phrase: string) => Promise<boolean>;
   switchLibrary?: (choice: LibraryChoice) => Promise<void>;
   exportUserCSS?: (css: string) => Promise<void>;
   onDisableUserStyles?: (callback: () => void) => () => void;

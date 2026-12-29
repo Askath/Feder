@@ -146,3 +146,27 @@ it('still checks the active note when refreshing the explorer fails and retries 
     vi.useRealTimers();
   }
 });
+
+it('handles a reset before refreshing stale notes', async () => {
+  vi.useFakeTimers();
+  const reset = vi.fn();
+  const refresh = vi.fn();
+  const stop = watchNote(
+    { libraryVersion: () => Promise.resolve('library-reset') } as unknown as NoteLibrary,
+    { current: () => undefined } as unknown as NoteSession,
+    () => false,
+    vi.fn(),
+    vi.fn(),
+    refresh,
+    () => false,
+    reset,
+  );
+  try {
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(reset).toHaveBeenCalledOnce();
+    expect(refresh).not.toHaveBeenCalled();
+  } finally {
+    stop();
+    vi.useRealTimers();
+  }
+});

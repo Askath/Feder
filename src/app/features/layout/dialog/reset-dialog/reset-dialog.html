@@ -1,0 +1,85 @@
+<app-dialog
+  labelledBy="reset-title"
+  [describedBy]="preview() ? 'reset-warning' : undefined"
+  [cancelable]="!working()"
+  (canceled)="clear()"
+>
+  <h2 id="reset-title" class="flex items-center gap-3 text-lg font-semibold">
+    <svg
+      aria-hidden="true"
+      class="size-8 shrink-0 text-[var(--raven-warning)]"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <path d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM12 9v4m0 4h.01" />
+    </svg>
+    {{ t('Permanently delete all library data?') }}
+  </h2>
+  @if (preview(); as data) {
+    <div class="mt-4 space-y-3 text-sm">
+      <p class="break-all font-semibold">{{ data.origin }}</p>
+      <p>
+        {{ t('Projects') }}: {{ data.projects }} · {{ t('Notes including archived') }}:
+        {{ data.notes }}
+      </p>
+      <p>
+        {{
+          t(
+            'Everyone using this library will lose all projects, folders, notes, attachments, version history and custom templates.'
+          )
+        }}
+      </p>
+      <p id="reset-warning" class="font-semibold text-danger">
+        {{ t('This cannot be undone. Feder will not create a backup.') }}
+      </p>
+      <p>
+        {{
+          t(
+            'Cancel now to back up your data separately. Feder will recreate Default with three starter notes and four templates. App settings stay unchanged.'
+          )
+        }}
+      </p>
+      <label for="reset-confirm" class="block">{{ t('Type DELETE LIBRARY to confirm.') }}</label>
+      <input
+        rv-text-field
+        id="reset-confirm"
+        #field
+        autocomplete="off"
+        spellcheck="false"
+        [disabled]="working()"
+        (input)="phrase.set(field.value)"
+        (keydown.enter)="$event.preventDefault()"
+      />
+    </div>
+  }
+  @if (error()) {
+    <p role="alert" class="mt-3">{{ t(error()) }}</p>
+  }
+  <div class="mt-5 flex flex-wrap justify-end gap-2">
+    <button
+      rv-button
+      class="rv-outline"
+      type="button"
+      #cancelButton
+      [disabled]="working()"
+      (click)="cancel()"
+    >
+      {{ t('Cancel') }}
+    </button>
+    @if (preview()) {
+      <button
+        rv-button
+        type="button"
+        class="rv-outline text-danger"
+        [disabled]="working() || phrase() !== 'DELETE LIBRARY'"
+        (click)="confirm()"
+      >
+        {{ t('Permanently delete library data') }}
+      </button>
+    }
+  </div>
+</app-dialog>

@@ -7,7 +7,7 @@ const { join } = require('node:path');
 function pendingWrites(directory, origin, token) {
   const pending = new Map();
   const running = new Map();
-  return function create(method, args, request) {
+  function create(method, args, request) {
     const key = createHash('sha256')
       .update(JSON.stringify([origin, token, method, args]))
       .digest('hex');
@@ -44,6 +44,14 @@ function pendingWrites(directory, origin, token) {
       .finally(() => running.delete(key));
     running.set(key, result);
     return result;
-  };
+  }
+  create.unsettled = () =>
+    pending.size > 0 ||
+    running.size > 0 ||
+    (directory &&
+      require('node:fs')
+        .readdirSync(directory)
+        .some((name) => /^pending-[a-f0-9]{64}\.txt$/.test(name)));
+  return create;
 }
 module.exports = { pendingWrites };

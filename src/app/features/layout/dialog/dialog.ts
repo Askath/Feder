@@ -5,6 +5,7 @@ import { Component, ElementRef, input, output, viewChild } from '@angular/core';
   template: `
     <dialog
       #dialog
+      [attr.aria-describedby]="describedBy()"
       [attr.aria-labelledby]="labelledBy()"
       (cancel)="cancel($event)"
       class="m-auto w-[27rem] min-h-[calc-size(min-content,min(size,95vh))] min-w-[min(22rem,95vw)] resize overflow-auto rounded border border-line p-6"
@@ -14,6 +15,7 @@ import { Component, ElementRef, input, output, viewChild } from '@angular/core';
   `,
 })
 export class Dialog {
+  readonly describedBy = input<string>();
   readonly labelledBy = input.required<string>();
   readonly cancelable = input(true);
   readonly canceled = output();

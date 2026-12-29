@@ -20,14 +20,20 @@ async fn fixture() -> Router {
         .connect(&std::env::var("TEST_DATABASE_URL").expect("use a disposable PostgreSQL database"))
         .await
         .unwrap();
-    sqlx::query("CREATE TEMP TABLE projects (id text, name text)")
+    sqlx::query("CREATE TEMP TABLE projects (id text, name text, public_id text)")
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO projects VALUES ('default','Default project'),('alpha','Alpha')")
+    sqlx::query("INSERT INTO projects VALUES ('default','Default project','p000000000001'),('alpha','Alpha','p000000000002')")
         .execute(&pool)
         .await
         .unwrap();
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE library_reset(generation text); INSERT INTO library_reset VALUES(NULL)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let grants = [
         (SCOPED.into(), vec!["alpha".into()]),
         (EMPTY.into(), vec![]),
@@ -75,6 +81,15 @@ async fn check(
 #[tokio::test]
 async fn visibility_and_rejections() {
     let app = fixture().await;
+    check(
+        &app,
+        "POST",
+        "/library",
+        SCOPED,
+        r#"{"method":"previewReset","args":[]}"#.into(),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
     for token in [OWNER, SCOPED] {
         check(&app, "POST", "/library", token, LIST.into(), StatusCode::OK).await;
     }

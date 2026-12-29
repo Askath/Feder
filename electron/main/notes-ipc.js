@@ -99,7 +99,17 @@ function previewFor(event, streamId) {
   };
 }
 
+const resetRequests = new WeakSet();
+/** @param {Electron.BrowserWindow} window */
+function requestReset(window) {
+  resetRequests.add(window);
+  notify(window.webContents, 'reset-requested');
+}
+
 function registerNoteHandlers() {
+  let resetting = false;
+  /** @type {Electron.BrowserWindow | undefined} */
+  let resetWindow;
   connection.announce();
   const ai = createAI(getLibrary);
   registerHandlers(
@@ -116,7 +126,28 @@ function registerNoteHandlers() {
         ),
       'pick-markdown': () => pickMarkdown(),
       'get-library-connection': () => connection.status(),
+      'reload-library': ({ window }) => {
+        window.webContents.reload();
+      },
+      'preview-reset': async ({ window }) => {
+        if (!resetRequests.delete(window)) return 'denied';
+        if (resetting || connection.busy) return 'pending';
+        resetWindow = window;
+        return getLibrary().previewReset();
+      },
+      'reset-library': async ({ window }, phrase) => {
+        if (resetting || connection.busy || resetWindow !== window) return false;
+        resetWindow = undefined;
+        resetting = true;
+        try {
+          return await getLibrary().resetLibrary(phrase);
+        } finally {
+          resetting = false;
+        }
+      },
       'switch-library': async ({ window }, choice) => {
+        if (resetting) throw Error('Reset in progress');
+        resetWindow = undefined;
         await connection.select(choice);
         window.webContents.reload();
       },
@@ -303,6 +334,7 @@ function registerNoteHandlers() {
 }
 
 module.exports = {
+  requestReset,
   registerNoteHandlers,
   setNoteMenu,
   copyActiveIdentifiers,

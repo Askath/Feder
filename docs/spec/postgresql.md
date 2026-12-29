@@ -58,3 +58,13 @@ node --test backend/postgres.test.cjs
 ```
 
 The PostgreSQL tests run the same search contract as SQLite, exercise migration, authentication and stale writes, and report median and p95 search timings across 11 runs of the shared workload. The benchmark compares SQLite calls with HTTP round trips and excludes rendering. Set `BENCH_NOTES` to change the default 100 notes.
+
+## Owner-initiated permanent reset
+
+Apply the Liquibase reset-generation changeset and the local reset-access grants before starting the updated Rust API. Stop older API writers first. Deploy compatible desktop and Feder-MCP clients before the first reset. Treat the owner token as permission to erase the entire library. Give agents only project-scoped tokens.
+
+The owner calls `previewReset` to obtain counts and a single-use challenge valid for five minutes. A new preview supersedes the last one. `resetLibrary` requires the challenge and the exact phrase `DELETE LIBRARY`. The API locks the generation row exclusively and compares the current project version list to the preview. Concurrent writes take a shared lock first. Deletion, receipt cleanup, new identities, starter insertion and indexing commit together. There is no recovery snapshot. External backups and PostgreSQL retention are separate from this operation.
+
+After an interrupted response, use `resetStatus` with the challenge to check the latest completed reset. Never automatically repeat a destructive request. After a reset, writes require the current `X-Feder-Generation` from the response envelope. Older clients without it receive HTTP 409. Do not downgrade to a writer that ignores generation checks.
+
+Reissue project grants for the new internal IDs and reconnect scoped clients. Reset does not rotate credentials. Keep the starter data in `backend/src/starters.json` aligned with the canonical Electron assets. The PostgreSQL test suite checks their equality. Exercise reset only against a disposable database.

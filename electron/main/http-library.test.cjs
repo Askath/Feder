@@ -233,3 +233,23 @@ test('invalid success payloads keep the pending creation ID until a valid reply 
     }
   }
 });
+
+test('reset checks a lost response without submitting twice and blocks unresolved creates', async (t) => {
+  const calls = [];
+  t.mock.method(global, 'fetch', async (_, init) => {
+    const { method } = JSON.parse(init.body);
+    calls.push(method);
+    if (method === 'previewReset')
+      return Response.json({ result: { id: 'ticket', projects: 2, notes: 9 } });
+    if (method === 'resetStatus') return Response.json({ result: true });
+    throw Error('lost');
+  });
+  const api = httpLibrary(url, 'owner');
+  assert.equal(await api.resetLibrary('DELETE LIBRARY'), false);
+  await api.previewReset();
+  assert.equal(await api.resetLibrary('DELETE LIBRARY'), true);
+  assert.equal(await api.resetLibrary('DELETE LIBRARY'), false);
+  assert.deepEqual(calls, ['previewReset', 'resetLibrary', 'resetStatus']);
+  await assert.rejects(api.createProject('uncertain'));
+  assert.equal(await api.previewReset(), 'pending');
+});

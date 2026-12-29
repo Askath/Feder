@@ -1,12 +1,35 @@
 # MCP server and agent skills
 
-Feder-MCP cannot access the PostgreSQL library yet. Follow [server support](https://github.com/Askath/Feder-MCP/issues/9) for updates.
+## Connect to a PostgreSQL library
 
-The instructions below apply only to older SQLite libraries. Keep the legacy server stopped during and after a [one-time import](settings.md). Changes to the old library do not reach the new server.
+Feder-MCP uses the same HTTP API as the desktop app. Use a server that supports
+`publicProjects` and `publicExplorer`. Give the agent a separate bearer token
+in the API's `FEDER_GRANTS` with only the required internal project IDs.
+Store the matching token in a private file readable only by your account.
 
-Connect a coding agent to your local Feder library through the Model Context
-Protocol (MCP). You can look up a note by ID, compare decisions across projects
-or review a plan in Feder while your agent updates it.
+From the [Feder-MCP](https://github.com/Askath/Feder-MCP) checkout, use Node.js
+24.12+ and pnpm to install dependencies and shared validation code. For a local API, run
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run install:service
+codex mcp add feder --env FEDER_LIBRARY_URL=http://127.0.0.1:3131 \
+  --env FEDER_TOKEN_FILE="$HOME/.config/feder-mcp/token" \
+  -- "$(command -v node)" "$PWD/mcp/server.mts"
+```
+
+Use HTTPS outside loopback. Restart the agent and check `list_projects`.
+The URL stays fixed when the desktop connection changes. Authentication and
+connection failures never switch to SQLite. Do not pass a library folder.
+
+For extra tool restrictions, set `FEDER_READ_ONLY=1` or set `FEDER_ALLOWED_PROJECTS`
+to comma-separated public project IDs copied from Feder. These options cannot
+expand the API token's permissions. Only connect trusted clients.
+
+## Legacy SQLite setup
+
+The following local library instructions apply to older desktop versions only.
+After a one-time import, edits to SQLite do not reach PostgreSQL.
 
 **Connect only trusted clients.** By default the server can read and write every project in the selected library. Restrict its tool access with `FEDER_ALLOWED_PROJECTS` (comma-separated public project IDs) and/or `FEDER_READ_ONLY=1`. For example:
 
@@ -251,10 +274,17 @@ Save the returned reference. Review and save your edits in Feder before approvin
 the work. In a later session, pass the same reference with “Resume” to continue
 from the first unfinished phase.
 
+Track Codebase exploration separately from implementation. Use `create_note` with
+`workflow` set to `code_exploration` or `implementation_plan` and supply the Markdown
+body without YAML. Feder adds `status:draft`. Use `patch_note` to replace the YAML
+tag with `status:in-progress` before work starts and `status:done` when saving
+verified findings or the final outcome. Always use a separate approved Implementation
+plan for code changes. Completing research leaves the plan unchanged.
+
 Each plan has one status tag in its YAML. For example, a paused task might have
 `tags: [search, "status:paused"]`. Search for `#status:paused` in Feder or use
 `search_library` with `"tag": "status:paused"`. The skill replaces the status tag
-as work moves through draft, active, paused, abandoned or completed. The **Status**
+as work moves through draft, in progress, paused, abandoned or done. The **Status**
 section keeps approval, phase checks, blockers and next steps. A tag alone never
 authorizes work.
 
