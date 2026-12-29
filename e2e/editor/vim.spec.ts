@@ -18,12 +18,15 @@ test('Vim can be enabled and disabled without replacing editor contents', async 
     await editor.focus();
   }
   await toggle();
-  await expect(window.locator('.cm-vim-panel')).toBeVisible();
+  const mode = window.locator('.cm-vim-panel');
+  await expect(mode).toHaveText('--NORMAL--');
   await expect(editor).toHaveText('Review');
   await editor.press('Shift+a');
-  await window.keyboard.type(' now');
-  await editor.press('Escape');
+  await expect(mode).toHaveText('--INSERT--');
+  await editor.pressSequentially(' now', { delay: 40 });
   await expect(editor).toHaveText('Review now');
+  await editor.press('Escape');
+  await expect(mode).toHaveText('--NORMAL--');
   await editor.press('u');
   await expect(editor).toHaveText('Review');
   await editor.press('ControlOrMeta+s');

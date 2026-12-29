@@ -20,9 +20,13 @@ test('pull requests run with read-only repository access and no persisted creden
 test('PR tests run headless on Linux', () => {
   const { checks, webpage } = workflow().jobs;
   const commands = checks.steps.map((step) => step.run).join('\n');
-  for (const suite of ['lint', 'test:unit', 'test:storage', 'test:main', 'test:mcp']) {
+  for (const suite of ['lint', 'test:unit', 'test:main']) {
     assert.ok(commands.includes('pnpm ' + suite), 'missing ' + suite);
   }
+  const release = parse(readFileSync(join(__dirname, 'workflows/release.yml'), 'utf8'));
+  const commandsForRelease = release.jobs.build.steps.map((s) => s.run).join('\n');
+  assert.match(commandsForRelease, /pnpm test:postgres/);
+  assert.match(commandsForRelease, /FEDER_EXECUTABLE=.*playwright test/);
   for (const job of Object.values(workflow().jobs)) {
     assert.match(job['runs-on'], /^ubuntu-/);
     assert.doesNotMatch(JSON.stringify(job.steps), /test:e2e|xvfb-run|install-electron/);

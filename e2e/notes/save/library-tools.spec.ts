@@ -1,20 +1,32 @@
 import { expect, test } from '../../fixtures';
 import { expectNoAccessibilityViolations } from '../../utils/accessibility';
 
-test('cancelling removal keeps the starter library intact', async ({ window, app, editorPage }) => {
+test('a failed creation keeps the draft and retries once on the same server', async ({
+  window,
+  editorPage,
+  server,
+}) => {
   await expect(editorPage.project).toHaveText('Default project');
-  await editorPage.settings.click();
-  const settings = window.getByRole('dialog', { name: 'Settings' });
-  await settings.getByRole('button', { name: 'Library' }).click();
+  const { editor, saveDialog } = editorPage;
+  await editor.fill('Cobalt recovery');
+  const save = async () => {
+    await editor.press('ControlOrMeta+s');
+    await saveDialog.getByLabel('Note title').fill('Recovery');
+    await saveDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  };
+  await server.setWritesUnavailable(true);
+  await save();
+  await expect(window.getByRole('alert')).toContainText('Could not save');
+  await expect(editor).toContainText('Cobalt recovery');
   await expectNoAccessibilityViolations(window);
-  await app.evaluate(({ dialog }) => {
-    dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
+  await server.setWritesUnavailable(false);
+  await save();
+  await expect(window.getByText('Saved to server')).toBeVisible();
+  const hits = await server.client.searchNoteBodies({
+    projectId: 'default',
+    query: 'cobalt recovery',
   });
-  await settings.getByRole('button', { name: 'Remove default notes and templates' }).click();
-  await expect(settings.getByRole('button', { name: 'Cancel' })).toBeEnabled();
-  expect(
-    await window.evaluate(
-      async () => (await globalThis.window.electronAPI!.getExplorer('default')).notes.length,
-    ),
-  ).toBeGreaterThan(0);
+  expect(hits).toHaveLength(1);
+  await window.reload();
+  await expect(editor).toContainText('Cobalt recovery');
 });

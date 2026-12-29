@@ -1,101 +1,70 @@
-import { createServer } from 'node:http';
-import { once } from 'node:events';
 import { expect, test } from '../../fixtures';
 import { expectNoAccessibilityViolations } from '../../utils/accessibility';
 
+test.use({ connected: false });
+
 test('checks the server before switching and protects unsaved edits', async ({
+  server,
   app,
   window,
   editorPage,
 }, info) => {
-  const server = createServer((req, res) => {
-    let raw = '';
-    req.on('data', (chunk) => {
-      raw += String(chunk);
-    });
-    req.on('end', () => {
-      if (req.headers.authorization !== 'Bearer synthetic') {
-        res.writeHead(401).end();
-        return;
-      }
-      const { method } = JSON.parse(raw) as { method: string };
-      const result =
-        method === 'getProjects'
-          ? {
-              projects: [{ id: 'remote', name: 'Cloud project' }],
-              lastProjectId: 'remote',
-              lastNoteId: null,
-            }
-          : method === 'getExplorer'
-            ? { notes: [], folders: [], sort: 'recent' }
-            : '1';
-      res.end(JSON.stringify({ result }));
+  const settings = async () => {
+    await editorPage.settings.click();
+    const dialog = window.getByRole('dialog', { name: 'Settings' });
+    await dialog.getByRole('button', { name: 'Library', exact: true }).click();
+    return dialog;
+  };
+  await expect(editorPage.project).toHaveText('Project');
+  // A library-only switch must still work when local preferences are read-only.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('save-editor-preferences');
+    ipcMain.handle('save-editor-preferences', () => {
+      throw Error('Read-only preferences');
     });
   });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  try {
-    const address = server.address();
-    if (!address || typeof address === 'string') throw Error('Missing server');
-    const settings = async () => {
-      await editorPage.settings.click();
-      const dialog = window.getByRole('dialog', { name: 'Settings' });
-      await dialog.getByRole('button', { name: 'Library', exact: true }).click();
-      return dialog;
-    };
-    await expect(editorPage.project).toHaveText('Project');
-    // A library-only switch must still work when local preferences are read-only.
-    await app.evaluate(({ ipcMain }) => {
-      ipcMain.removeHandler('save-editor-preferences');
-      ipcMain.handle('save-editor-preferences', () => {
-        throw Error('Read-only preferences');
-      });
-    });
-    const dialog = await settings();
-    await dialog.getByLabel('Server URL').fill('http://127.0.0.1:' + String(address.port));
-    await dialog.getByLabel('Access token').fill('wrong');
-    const save = dialog.getByRole('button', { name: 'Save', exact: true });
-    await app.evaluate(({ ipcMain }) => {
-      ipcMain.removeHandler('set-language');
-      ipcMain.handle(
-        'set-language',
-        () =>
-          new Promise<void>((resolve) => {
-            ipcMain.once('release-language', () => {
-              resolve();
-            });
-          }),
-      );
-    });
-    await save.click();
-    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
-    await window.keyboard.press('Escape');
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Connecting…' })).toBeDisabled();
-    await app.evaluate(({ ipcMain }) => {
-      ipcMain.emit('release-language');
-      ipcMain.removeHandler('set-language');
-      ipcMain.handle('set-language', () => undefined);
-    });
-    await expect(dialog.getByRole('alert')).toBeVisible();
-    await expect(editorPage.project).toHaveText('Project');
-    await dialog.getByLabel('Access token').fill('synthetic');
-    await save.click();
-    await expect(editorPage.project).toHaveText('Cloud project');
-    await settings();
-    await expect(dialog.getByText(/MCP cannot access/)).toBeVisible();
-    await expect(dialog.getByRole('radio')).toHaveCount(0);
-    await expect(dialog.getByLabel('Access token')).toHaveValue('');
-    await expect(dialog.getByRole('button', { name: /Export library/ })).toHaveCount(0);
-    await expectNoAccessibilityViolations(window);
-    await window.screenshot({ path: info.outputPath('library-switch.png') });
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await editorPage.editor.fill('Unsaved');
-    await settings();
-    await expect(dialog.getByLabel('Server URL')).toBeDisabled();
-  } finally {
-    server.close();
-  }
+  const dialog = await settings();
+  await dialog.getByLabel('Server URL').fill(server.url);
+  await dialog.getByLabel('Access token').fill('wrong');
+  const save = dialog.getByRole('button', { name: 'Save', exact: true });
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('set-language');
+    ipcMain.handle(
+      'set-language',
+      () =>
+        new Promise<void>((resolve) => {
+          ipcMain.once('release-language', () => {
+            resolve();
+          });
+        }),
+    );
+  });
+  await save.click();
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  await window.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Connecting…' })).toBeDisabled();
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.emit('release-language');
+    ipcMain.removeHandler('set-language');
+    ipcMain.handle('set-language', () => undefined);
+  });
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(editorPage.project).toHaveText('Project');
+  await dialog.getByLabel('Access token').fill(server.token);
+  await save.click();
+  await expect(editorPage.project).toHaveText('Default project');
+  await settings();
+  await expect(dialog.getByText(/MCP cannot access/)).toBeVisible();
+  await expect(dialog.getByRole('radio')).toHaveCount(0);
+  await expect(dialog.getByLabel('Access token')).toHaveValue('');
+  await expect(dialog.getByRole('button', { name: /Export library/ })).toHaveCount(0);
+  await expectNoAccessibilityViolations(window);
+  await window.screenshot({ path: info.outputPath('library-switch.png') });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await editorPage.editor.fill('Unsaved');
+  await settings();
+  await expect(dialog.getByLabel('Server URL')).toBeDisabled();
 });
 
 test('drops a staged Cloud switch when invalid CSS returns to another page', async ({

@@ -1,0 +1,270 @@
+[
+  [
+    {
+      "projects": [
+        {
+          "id": "alpha",
+          "name": "Alpha"
+        },
+        {
+          "id": "default",
+          "name": "Default project"
+        }
+      ],
+      "lastProjectId": "default",
+      "lastNoteId": null
+    },
+    {
+      "notes": [],
+      "folders": [],
+      "sort": "recent"
+    },
+    {
+      "id": "@0",
+      "name": "Group",
+      "parentId": null
+    },
+    {
+      "id": "@1",
+      "projectId": "alpha",
+      "notebookId": "alpha",
+      "title": "Test",
+      "revision": 1,
+      "updatedAt": 0,
+      "tags": ["Café", "Zürich"],
+      "markdown": "﻿---\r\n# keep\r\nproject_id: @2\r\nnote_id: @3\r\ntags: [Café, CAFÉ, 42, true, Zürich]\r\ntemplate: yes\r\n---\r\n\r\n# Heading\r\n**cobalt** 東京"
+    },
+    null,
+    null,
+    {
+      "notes": [
+        {
+          "id": "@1",
+          "projectId": "alpha",
+          "notebookId": "@0",
+          "title": "Test",
+          "revision": 1,
+          "updatedAt": 0,
+          "tags": ["Café", "Zürich"],
+          "isTemplate": true,
+          "excerpt": "cobalt 東京"
+        }
+      ],
+      "folders": [
+        {
+          "id": "@0",
+          "name": "Group",
+          "parentId": null
+        }
+      ],
+      "sort": "name"
+    },
+    {
+      "id": "@1",
+      "projectId": "alpha",
+      "notebookId": "@0",
+      "title": "Test",
+      "revision": 1,
+      "updatedAt": 0,
+      "tags": ["Café", "Zürich"],
+      "markdown": "﻿---\r\n# keep\r\nproject_id: @2\r\nnote_id: @3\r\ntags: [Café, CAFÉ, 42, true, Zürich]\r\ntemplate: yes\r\n---\r\n\r\n# Heading\r\n**cobalt** 東京"
+    },
+    {
+      "id": "@1",
+      "projectId": "alpha",
+      "notebookId": "@0",
+      "title": "Test",
+      "revision": 1,
+      "updatedAt": 0,
+      "tags": ["Café", "Zürich"],
+      "markdown": "﻿---\r\n# keep\r\nproject_id: @2\r\nnote_id: @3\r\ntags: [Café, CAFÉ, 42, true, Zürich]\r\ntemplate: yes\r\n---\r\n\r\n# Heading\r\n**cobalt** 東京"
+    },
+    null,
+    [
+      {
+        "id": "@1",
+        "projectId": "alpha",
+        "notebookId": "@0",
+        "title": "Test",
+        "revision": 1,
+        "updatedAt": 0,
+        "tags": ["Café", "Zürich"],
+        "project": "Alpha"
+      }
+    ],
+    "# Heading\r\n**cobalt** 東京",
+    [
+      {
+        "noteId": "@1"
+      }
+    ],
+    [
+      {
+        "title": "Test",
+        "text": "﻿---\r\n# keep\r\nproject_id: @2\r\nnote_id: @3\r\ntags: [Café, CAFÉ, 42, true, Zürich]\r\ntemplate: yes\r\n---\r\n\r\n# Heading\r\n**cobalt** 東京"
+      }
+    ],
+    [],
+    "@4",
+    {
+      "mime": "image/png",
+      "bytes": {
+        "type": "Buffer",
+        "data": [
+          137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8,
+          6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 1, 99, 96, 100, 98, 254,
+          15, 0, 1, 20, 1, 6, 36, 201, 37, 183, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130
+        ]
+      }
+    },
+    {
+      "id": "@5",
+      "projectId": "alpha",
+      "notebookId": "alpha",
+      "title": "Copy",
+      "revision": 1,
+      "updatedAt": 0,
+      "tags": [],
+      "markdown": "---\nproject_id: @2\nnote_id: @6\n---\n![escaped](attachment/@7)\n\n![pixel][a]\n\n[a]: <attachment/@7>\n\n`![alt](attachment/@4)`"
+    },
+    {
+      "mime": "image/png",
+      "bytes": {
+        "type": "Buffer",
+        "data": [
+          137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8,
+          6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 1, 99, 96, 100, 98, 254,
+          15, 0, 1, 20, 1, 6, 36, 201, 37, 183, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130
+        ]
+      }
+    },
+    {
+      "id": "@1",
+      "projectId": "alpha",
+      "notebookId": "@0",
+      "title": "Test",
+      "revision": 2,
+      "updatedAt": 0,
+      "tags": [],
+      "markdown": "---\nproject_id: @2\nnote_id: @3\n---\n---\ntags: [unclosed\n---\nnext"
+    },
+    [
+      {
+        "revision": 1,
+        "updatedAt": 0
+      }
+    ],
+    "﻿---\r\n# keep\r\nproject_id: @2\r\nnote_id: @3\r\ntags: [Café, CAFÉ, 42, true, Zürich]\r\ntemplate: yes\r\n---\r\n\r\n# Heading\r\n**cobalt** 東京",
+    true,
+    {
+      "id": "@8",
+      "projectId": "alpha",
+      "notebookId": "alpha",
+      "title": "Imported",
+      "revision": 1,
+      "updatedAt": 0,
+      "tags": [],
+      "markdown": "---\nproject_id: @2\nnote_id: @9\n---\nplain"
+    },
+    {
+      "notes": [
+        {
+          "id": "@8",
+          "projectId": "alpha",
+          "notebookId": "alpha",
+          "title": "Imported",
+          "revision": 1,
+          "updatedAt": 0,
+          "tags": [],
+          "isTemplate": false,
+          "excerpt": "plain"
+        },
+        {
+          "id": "@1",
+          "projectId": "alpha",
+          "notebookId": "@0",
+          "title": "Test",
+          "revision": 2,
+          "updatedAt": 0,
+          "tags": [],
+          "isTemplate": false,
+          "excerpt": "--- tags: [unclosed --- next"
+        },
+        {
+          "id": "@5",
+          "projectId": "alpha",
+          "notebookId": "alpha",
+          "title": "Copy",
+          "revision": 2,
+          "updatedAt": 0,
+          "tags": [],
+          "isTemplate": false,
+          "excerpt": "escaped ![pixel][a] [a]: <attachment/@7 alt",
+          "archived": true
+        }
+      ],
+      "folders": [
+        {
+          "id": "@0",
+          "name": "Group",
+          "parentId": null
+        }
+      ],
+      "sort": "name"
+    },
+    "[[\"alpha\", 10], [\"default\", 1]]",
+    {
+      "id": "@10",
+      "name": "Café"
+    },
+    [400, ""],
+    [
+      200,
+      {
+        "result": null
+      }
+    ],
+    [400, ""],
+    [400, ""],
+    [400, ""],
+    [409, ""]
+  ],
+  [
+    {
+      "id": "@5",
+      "project": "alpha",
+      "folder": null,
+      "title": "Copy",
+      "markdown": "---\nproject_id: @2\nnote_id: @6\n---\n![escaped](attachment/@7)\n\n![pixel][a]\n\n[a]: <attachment/@7>\n\n`![alt](attachment/@4)`",
+      "revision": 2,
+      "tags": [],
+      "template": false,
+      "archived": true,
+      "token_count": 24
+    },
+    {
+      "id": "@8",
+      "project": "alpha",
+      "folder": null,
+      "title": "Imported",
+      "markdown": "---\nproject_id: @2\nnote_id: @9\n---\nplain",
+      "revision": 1,
+      "tags": [],
+      "template": false,
+      "archived": false,
+      "token_count": 2
+    },
+    {
+      "id": "@1",
+      "project": "alpha",
+      "folder": "@0",
+      "title": "Test",
+      "markdown": "---\nproject_id: @2\nnote_id: @3\n---\n---\ntags: [unclosed\n---\nnext",
+      "revision": 2,
+      "tags": [],
+      "template": false,
+      "archived": false,
+      "token_count": 4
+    }
+  ]
+]

@@ -1,5 +1,3 @@
-import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { expect, test } from '../../fixtures';
 import { expectNoAccessibilityViolations } from '../../utils/accessibility';
 
@@ -70,14 +68,12 @@ test('creates separate notes and protects unsaved changes', async ({ window, edi
 });
 
 test('keeps the current note when creating a note is canceled or saving fails', async ({
-  app,
+  server,
   window,
-  dataDir,
   editorPage,
 }) => {
-  const invalidDirectory = join(dataDir, 'file');
-  await writeFile(invalidDirectory, 'not a directory');
-  await app.evaluate(({ app }, userData) => app.setPath('userData', userData), invalidDirectory);
+  await expect(editorPage.project).toHaveText('Default project');
+  await server.setWritesUnavailable(true);
   const editor = editorPage.editor;
   await editorPage.sidebarToggle.click();
   const newNote = editorPage.newNote;
@@ -145,7 +141,7 @@ test('a title stays with its saved note across close, cancelled navigation and a
   await expect(editorPage.project).toHaveText('Default project');
   await title.fill('Original');
   await title.press('ControlOrMeta+s');
-  await expect(window.getByText('Saved locally')).toBeVisible();
+  await expect(window.getByText('Saved to server')).toBeVisible();
   await title.fill('Edited title');
   await title.press('ControlOrMeta+n');
   const prompt = editorPage.unsavedDialog;
@@ -182,7 +178,7 @@ test('saving a pending title before New renames only the previous note', async (
   const title = window.getByRole('textbox', { name: 'Note title' });
   await title.fill('Old');
   await title.press('ControlOrMeta+s');
-  await expect(window.getByText('Saved locally')).toBeVisible();
+  await expect(window.getByText('Saved to server')).toBeVisible();
   await title.fill('Renamed');
   await title.press('ControlOrMeta+n');
   await editorPage.unsavedDialog.getByRole('button', { name: 'Save', exact: true }).click();

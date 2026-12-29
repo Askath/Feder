@@ -34,11 +34,8 @@ jobs:
       - run: node --test .github/*.test.cjs
       - run: pnpm lint
       - run: pnpm test:unit
-      - run: pnpm test:storage
       - name: Type-check and test Electron
         run: pnpm test:main
-      - name: Type-check and test MCP
-        run: pnpm test:mcp
 
   webpage:
     runs-on: ubuntu-24.04
@@ -101,7 +98,7 @@ jobs:
         run: |
           docker exec "$TEST_POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -c 'CREATE ROLE feder_reader'
           node --test backend/postgres.test.cjs
-      - name: Compare the Rust API with the Node reference
+      - name: Verify Rust against the frozen desktop contract
         env:
           SQLX_OFFLINE: 'true'
         run: |

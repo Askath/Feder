@@ -13,7 +13,7 @@ Set **Response language** and click **Save**. **Automatic** follows the language
 
 **Inline completion** has its own setting. Leave it **Off** to request AI help only when you open chat or Writing Tools.
 
-With a **Cloud** library, Apple project chat and Whole project completion fetch the project’s note list. Feder searches titles and short previews on your Mac. It can miss details farther down a note. Only the project ID goes to your library for this lookup. Feder does not send your questions, conversation, draft text or search terms. Current note completion and Writing Tools do not need this lookup.
+Apple project chat and Whole project completion fetch the project’s note list. Feder searches titles and short previews on your Mac. It can miss details farther down a note. Only the project ID goes to your library for this lookup. Feder does not send your questions, conversation, draft text or search terms. Current note completion and Writing Tools do not need this lookup.
 
 ## Ask this project
 

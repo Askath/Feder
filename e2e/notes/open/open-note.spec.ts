@@ -289,7 +289,7 @@ test('renames from the heading and restores the title in Recent and search', asy
     const explorer = window.getByRole('complementary', { name: 'Project explorer' });
     await expect(explorer.getByRole('button', { name: 'Revised title' })).toBeVisible();
     expect(await page.editor.innerText()).toBe(originalBody);
-    await expect(window.getByText('Saved locally')).toBeVisible();
+    await expect(window.getByText('Saved to server')).toBeVisible();
     await app.close();
 
     app = await launchElectron(dataDir);

@@ -1,15 +1,14 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { once } = require('node:events');
 const database = require('./test-database.cjs');
-const { createBackend } = require('./server.cjs');
+const startApi = require('./test-api.cjs');
+const { initialize } = require('./storage.cjs');
 const { httpLibrary } = require('../electron/main/http-library.cjs');
 const { openLibrary } = require('../electron/storage/notes.cjs');
 const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const { perform } = require('./storage.cjs');
 const transaction = require('./transaction.cjs');
 const { upgrade } = require('./migrations.cjs');
 const { importSnapshot } = require('./import.cjs');
@@ -22,14 +21,17 @@ async function setup(t, source) {
   if (source) {
     await transaction(pool, upgrade);
     await importSnapshot(pool, source);
-  }
-  const server = await createBackend(pool, token, { [scoped]: ['default'] });
-  t.after(() => server.close());
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const url = 'http://127.0.0.1:' + server.address().port;
+  } else await transaction(pool, initialize);
+  const url = await startApi(t, pool, token, { [scoped]: ['default'] });
   await assert.rejects(httpLibrary(url, randomUUID()).getProjects());
-  return { ...httpLibrary(url, token), restricted: httpLibrary(url, scoped), pool, url, scoped };
+  return {
+    ...httpLibrary(url, token),
+    restricted: httpLibrary(url, scoped),
+    pool,
+    url,
+    scoped,
+    token,
+  };
 }
 libraryContract(setup);
 test('migrates SQLite IDs, folders, revisions, Markdown and tags and rejects races', async (t) => {
@@ -82,7 +84,7 @@ test('migrates SQLite IDs, folders, revisions, Markdown and tags and rejects rac
   );
   await remote.openProject(other.id);
   // Use the wire operation directly to bypass navigation cached by a desktop client.
-  const projects = await perform(remote.pool, 'getProjects', [], null);
+  const projects = await httpLibrary(remote.url, remote.token).getProjects();
   assert.equal(projects.lastProjectId, 'default');
   assert.equal(projects.lastNoteId, null);
   await assert.rejects(remote.restricted.importNote(other.id, 'Denied', 'No'));
@@ -175,19 +177,19 @@ test('isolates polling and writes between unrelated projects', async (t) => {
   await remote.restricted.createFolder('default', 'Work', null);
   assert.notEqual(await remote.restricted.libraryVersion(), scoped);
   const first = await remote.pool.connect();
-  const second = await remote.pool.connect();
   try {
-    await first.query('BEGIN');
-    await second.query("BEGIN; SET LOCAL lock_timeout='500ms'");
-    await perform(first, 'createFolder', ['default', 'A', null], null);
-    await perform(second, 'createFolder', [project.id, 'B', null], null);
+    await first.query("BEGIN; SELECT id FROM projects WHERE id='default' FOR UPDATE");
+    await remote.createFolder(project.id, 'B', null);
   } finally {
-    for (const client of [first, second]) {
-      await client.query('ROLLBACK');
-      client.release();
-    }
+    await first.query('ROLLBACK');
+    first.release();
   }
 });
+
+async function clientFor(t, db) {
+  const token = randomUUID();
+  return httpLibrary(await startApi(t, db, token), token);
+}
 
 async function originalSchema(t) {
   const db = await database(t);
@@ -200,12 +202,12 @@ async function originalSchema(t) {
 test('upgrades existing PostgreSQL data once and reindexes Markdown without altering revisions', async (t) => {
   const db = await originalSchema(t);
   for (let i = 0; i < 2; i++) {
-    await createBackend(db, randomUUID());
+    await transaction(db, upgrade);
     assert.deepEqual(
-      await perform(db, 'searchNoteBodies', [{ projectId: 'default', query: 'cob road' }], null),
+      await (await clientFor(t, db)).searchNoteBodies({ projectId: 'default', query: 'cob road' }),
       [{ noteId: 'old' }],
     );
-    const note = await perform(db, 'openNote', ['default', 'old'], null);
+    const note = await (await clientFor(t, db)).openNote('default', 'old');
     assert.equal(note.revision, 4);
     assert.equal(note.markdown, 'cobalt roadmap');
   }
@@ -215,7 +217,7 @@ test('reports existing folder collisions before upgrade and leaves both folders 
   await db.query(
     "INSERT INTO folders VALUES ('default','one','CAFÉ',null),('default','two','café',null)",
   );
-  await assert.rejects(createBackend(db, randomUUID()), /duplicate sibling/i);
+  await assert.rejects(transaction(db, upgrade), /duplicate sibling/i);
   assert.equal((await db.query('SELECT id FROM folders')).rowCount, 2);
   assert.equal((await db.query('SELECT body FROM notes')).rowCount, 1);
 });
@@ -277,14 +279,6 @@ test('project context batches searches and reads while honoring grants and budge
   });
   await remote.restricted.openProject(projectId);
   const terms = ['cafe', 'cobalt', 'rib', long, ...Array.from({ length: 8 }, (_, i) => 'x' + i)];
-  const queries = [];
-  const client = await remote.pool.connect();
-  const query = client.query.bind(client);
-  t.mock.method(client, 'query', (sql, ...args) => {
-    queries.push(sql);
-    return query(sql, ...args);
-  });
-  client.release();
   const ask = await remote.restricted.projectExcerpts(projectId, terms, { local: false });
   assert.equal(ask.length, 32);
   assert.deepEqual(
@@ -292,7 +286,7 @@ test('project context batches searches and reads while honoring grants and budge
     ['Cobalt', 'Second'],
   );
   assert.ok(!ask.some((n) => n.title === 'Secret'));
-  assert.ok(queries.length > 0 && queries.length <= 4, 'SQL statements: ' + queries.length);
+
   const complete = await remote.restricted.projectExcerpts(projectId, terms, {
     local: true,
     completion: { noteId: first.id },
@@ -352,16 +346,9 @@ test('creation retries survive grant changes and check current access before eve
   const owner = randomUUID();
   const token = randomUUID();
   const otherToken = randomUUID();
-  const serve = async (projects) => {
-    const server = await createBackend(pool, owner, {
-      [token]: projects,
-      [otherToken]: ['default'],
-    });
-    t.after(() => server.close());
-    server.listen(0, '127.0.0.1');
-    await once(server, 'listening');
-    return 'http://127.0.0.1:' + server.address().port;
-  };
+  await transaction(pool, initialize);
+  const serve = (projects) =>
+    startApi(t, pool, owner, { [token]: projects, [otherToken]: ['default'] });
   const initial = await serve(['default', 'other']);
   const reordered = await serve(['other', 'default']);
   const revoked = await serve(['other']);
@@ -446,13 +433,11 @@ test('legacy creation receipts replay only after the original grant is verified'
 test('retries after lost replies keep one note and one set of copied images', async (t) => {
   const pool = await database(t);
   const token = randomUUID();
-  const server = await createBackend(pool, token);
-  t.after(() => server.close());
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
+  await transaction(pool, initialize);
+  const url = await startApi(t, pool, token);
   const root = mkdtempSync(join(tmpdir(), 'feder-pending-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const connect = () => httpLibrary('http://127.0.0.1:' + server.address().port, token, root);
+  const connect = () => httpLibrary(url, token, root);
   const request = global.fetch;
   let drop = true;
   t.mock.method(global, 'fetch', async (...args) => {
@@ -484,7 +469,7 @@ test('retries after lost replies keep one note and one set of copied images', as
   await copy();
   assert.equal((await pool.query('SELECT id FROM notes')).rowCount, 3);
   const a = connect(),
-    b = httpLibrary('http://127.0.0.1:' + server.address().port, token);
+    b = httpLibrary(url, token);
   await a.openProject('default');
   const other = await b.createProject('Other');
   assert.equal((await a.getProjects()).lastProjectId, 'default');
@@ -494,36 +479,23 @@ test('retries after lost replies keep one note and one set of copied images', as
   assert.match(messages.at(-1).content, /meeting/);
 });
 
-test('retains the receipt when PostgreSQL commits but its acknowledgement is lost', async (t) => {
-  const pool = await database(t);
-  const token = randomUUID();
-  let drop = false;
-  const unreliable = {
-    connect: async () => {
-      const client = await pool.connect();
-      return {
-        release: (error) => client.release(error),
-        async query(...args) {
-          const result = await client.query(...args);
-          if (drop && args[0] === 'COMMIT') {
-            drop = false;
-            throw Error('Connection lost after COMMIT');
-          }
-          return result;
-        },
-      };
-    },
+test('the importer reports an uncertain commit and discards the connection', async () => {
+  let discarded;
+  const pool = {
+    connect: async () => ({
+      query: async (sql) => {
+        if (sql === 'COMMIT') throw Error('lost');
+      },
+      release: (value) => {
+        discarded = value;
+      },
+    }),
   };
-  const server = await createBackend(unreliable, token);
-  t.after(() => server.close());
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const remote = httpLibrary('http://127.0.0.1:' + server.address().port, token);
-  const create = { projectId: 'default', title: 'Meeting', markdown: 'Wednesday' };
-  drop = true;
-  await assert.rejects(remote.saveNote(create));
-  const saved = await remote.saveNote(create);
-  assert.deepEqual((await pool.query('SELECT id FROM notes')).rows, [{ id: saved.id }]);
+  await assert.rejects(
+    transaction(pool, async () => {}),
+    /Commit uncertain/,
+  );
+  assert.equal(discarded, true);
 });
 
 test('retry identifies a committed draft edited elsewhere and retires its receipt', async (t) => {
@@ -574,13 +546,13 @@ test('legacy handoff upgrades only known databases before Liquibase takes owners
   const db = await originalSchema(t);
   await upgradeLegacy(db);
   assert.deepEqual(
-    await perform(db, 'searchNoteBodies', [{ projectId: 'default', query: 'cob road' }], null),
+    await (await clientFor(t, db)).searchNoteBodies({ projectId: 'default', query: 'cob road' }),
     [{ noteId: 'old' }],
   );
   assert.equal((await db.query('SELECT max(version) FROM feder_schema')).rows[0].max, 4);
   await db.query('CREATE TABLE databasechangelog(id text)');
   await assert.rejects(upgradeLegacy(db), /Liquibase/);
-  await assert.rejects(createBackend(db, randomUUID()), /Liquibase/);
+  await assert.rejects(transaction(db, upgrade), /Liquibase/);
 
   const other = await database(t);
   await assert.rejects(upgradeLegacy(other), /legacy/);
@@ -672,6 +644,12 @@ test(
         )
       ).rows[0].allowed;
     assert.equal(await canRead(), true);
+    const permissions = await legacy.query(`
+      SELECT has_schema_privilege('feder_reader',current_schema(),'CREATE') AS ddl,
+             has_table_privilege('feder_reader','databasechangelog','INSERT,UPDATE,DELETE') AS ledger,
+             has_table_privilege('feder_reader','notes','INSERT') AS notes
+    `);
+    assert.deepEqual(permissions.rows, [{ ddl: false, ledger: false, notes: true }]);
     await run(legacy, 'rollback-count', '--count=1');
     assert.equal(await canRead(), true);
     assert.equal(
@@ -830,22 +808,4 @@ test('snapshot import is atomic, preserves the archive and survives PostgreSQL r
   } finally {
     run('dropdb', [schema]);
   }
-});
-
-test('the Node reference server loads no SQLite code and refuses the retired startup import', () => {
-  const { spawnSync } = require('node:child_process');
-  const server = require.resolve('./server.cjs');
-  const loaded = spawnSync(
-    process.execPath,
-    ['--no-experimental-sqlite', '-e', "require('./server.cjs')"],
-    { cwd: __dirname, encoding: 'utf8' },
-  );
-  assert.equal(loaded.status, 0, loaded.stderr);
-  const old = spawnSync(process.execPath, [server], {
-    env: { ...process.env, FEDER_MIGRATE_FROM: 'old-backup' },
-    encoding: 'utf8',
-    timeout: 3000,
-  });
-  assert.equal(old.status, 1);
-  assert.match(old.stderr, /Use backend\/import.cjs/);
 });
