@@ -2,15 +2,13 @@
 const { recordSecurityEvent } = require('./security-events');
 const { translate: t } = require('./language');
 const { notify } = require('./ipc-router');
-const { openLibraryFolder, restoreLibraryFolder } = require('./library-folder');
+const { restoreLibraryFolder } = require('./library-folder');
 const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
 restoreLibraryFolder(app);
 const { startLogging, logApp } = require('./logs');
 const { enqueueImport, pickMarkdown } = require('./markdown-import');
 const {
   registerNoteHandlers,
-  closeLibrary,
-  resetLibrary,
   setNoteMenu,
   copyActiveIdentifiers,
   queueProjectMenu,
@@ -72,28 +70,6 @@ function showProjectDialog(command, focusedWindow) {
   queueProjectMenu(window, command);
 }
 
-function confirmLibraryReset() {
-  const answer = dialog.showMessageBoxSync({
-    type: 'warning',
-    message: t('Reset the entire note library?'),
-    detail: t(
-      'This permanently deletes all projects, folders, notes and unsaved edits. The Default project will be recreated with three starter notes and four templates. Editor preferences will be kept.',
-    ),
-    buttons: [t('Cancel'), t('Reset Library')],
-    defaultId: 0,
-    cancelId: 0,
-  });
-  if (answer !== 1) return;
-  try {
-    resetLibrary();
-  } catch {
-    recordSecurityEvent('operation-failed');
-    dialog.showErrorBox(t('Library reset failed'), t('Could not reset the note library.'));
-    return;
-  }
-  for (const window of BrowserWindow.getAllWindows()) window.reload();
-}
-
 function installMenu() {
   const previous = Menu.getApplicationMenu();
   Menu.setApplicationMenu(
@@ -145,11 +121,6 @@ function installMenu() {
             },
           },
           { type: 'separator' },
-          {
-            id: 'open-library-folder',
-            label: t('Open Database Folder'),
-            click: () => openLibraryFolder({ app, shell, dialog }),
-          },
           { role: 'close' },
         ],
       },
@@ -217,20 +188,6 @@ function installMenu() {
           },
         ],
       },
-      ...(!app.isPackaged && !process.env['FEDER_LIBRARY_URL']
-        ? [
-            {
-              label: t('Development'),
-              submenu: [
-                {
-                  id: 'reset-library',
-                  label: t('Reset Library…'),
-                  click: confirmLibraryReset,
-                },
-              ],
-            },
-          ]
-        : []),
     ]),
   );
   for (const id of ['move-note', 'copy-identifiers', 'ai-ask', 'ai-write']) {
@@ -251,4 +208,3 @@ app.on('window-all-closed', () => {
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
 });
-app.on('will-quit', closeLibrary);

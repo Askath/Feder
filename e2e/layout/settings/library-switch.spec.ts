@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { expect, test } from '../../fixtures';
 import { expectNoAccessibilityViolations } from '../../utils/accessibility';
 
-test('changes libraries only after a successful connection and returns to SQLite', async ({
+test('checks the server before switching and protects unsaved edits', async ({
   app,
   window,
   editorPage,
@@ -43,7 +43,7 @@ test('changes libraries only after a successful connection and returns to SQLite
       await dialog.getByRole('button', { name: 'Library', exact: true }).click();
       return dialog;
     };
-    await expect(editorPage.project).toHaveText('Default project');
+    await expect(editorPage.project).toHaveText('Project');
     // A library-only switch must still work when local preferences are read-only.
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('save-editor-preferences');
@@ -52,7 +52,6 @@ test('changes libraries only after a successful connection and returns to SQLite
       });
     });
     const dialog = await settings();
-    await dialog.getByRole('radio', { name: /Cloud/ }).check();
     await dialog.getByLabel('Server URL').fill('http://127.0.0.1:' + String(address.port));
     await dialog.getByLabel('Access token').fill('wrong');
     const save = dialog.getByRole('button', { name: 'Save', exact: true });
@@ -79,23 +78,21 @@ test('changes libraries only after a successful connection and returns to SQLite
       ipcMain.handle('set-language', () => undefined);
     });
     await expect(dialog.getByRole('alert')).toBeVisible();
-    await expect(editorPage.project).toHaveText('Default project');
+    await expect(editorPage.project).toHaveText('Project');
     await dialog.getByLabel('Access token').fill('synthetic');
     await save.click();
     await expect(editorPage.project).toHaveText('Cloud project');
     await settings();
-    await expect(dialog.getByText(/MCP uses local SQLite/)).toBeVisible();
-    await expect(dialog.getByRole('radio', { name: /Cloud/ })).toBeChecked();
+    await expect(dialog.getByText(/MCP cannot access/)).toBeVisible();
+    await expect(dialog.getByRole('radio')).toHaveCount(0);
     await expect(dialog.getByLabel('Access token')).toHaveValue('');
     await expect(dialog.getByRole('button', { name: /Export library/ })).toHaveCount(0);
     await expectNoAccessibilityViolations(window);
     await window.screenshot({ path: info.outputPath('library-switch.png') });
-    await dialog.getByRole('radio', { name: /Local/ }).check();
-    await save.click();
-    await expect(editorPage.project).toHaveText('Default project');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
     await editorPage.editor.fill('Unsaved');
     await settings();
-    await expect(dialog.getByRole('radio', { name: /Cloud/ })).toBeDisabled();
+    await expect(dialog.getByLabel('Server URL')).toBeDisabled();
   } finally {
     server.close();
   }
@@ -112,7 +109,7 @@ test('drops a staged Cloud switch when invalid CSS returns to another page', asy
       throw Error('Unexpected switch');
     });
   });
-  await expect(editorPage.project).toHaveText('Default project');
+  await expect(editorPage.project).toHaveText('Project');
   await editorPage.settings.click();
   const dialog = window.getByRole('dialog', { name: 'Settings' });
   await dialog.getByRole('button', { name: 'Custom CSS' }).click();
@@ -120,7 +117,6 @@ test('drops a staged Cloud switch when invalid CSS returns to another page', asy
   await stylesheet.fill('invalid');
   const library = dialog.getByRole('button', { name: 'Library', exact: true });
   await library.click();
-  await dialog.getByRole('radio', { name: /Cloud/ }).check();
   await dialog.getByLabel('Server URL').fill('https://cloud.example.org');
   await dialog.getByLabel('Access token').fill('synthetic');
   const save = dialog.getByRole('button', { name: 'Save', exact: true });
@@ -128,9 +124,10 @@ test('drops a staged Cloud switch when invalid CSS returns to another page', asy
   await expect(dialog.getByRole('alert')).toBeVisible();
   await stylesheet.fill('');
   await library.click();
-  await expect(dialog.getByRole('radio', { name: /Local/ })).toBeChecked();
+  await expect(dialog.getByLabel('Access token')).toHaveValue('');
+  await dialog.getByRole('button', { name: 'Theme', exact: true }).click();
   await expectNoAccessibilityViolations(window);
   await save.click();
   await expect(dialog).toBeHidden({ timeout: 3000 });
-  await expect(editorPage.project).toHaveText('Default project');
+  await expect(editorPage.project).toHaveText('Project');
 });

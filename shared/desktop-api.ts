@@ -131,7 +131,7 @@ export interface ProjectExchange {
   answer: string;
 }
 
-export type LibraryChoice = { remote: false } | { remote: true; url: string; token: string };
+export type LibraryChoice = { remote: true; url: string; token: string };
 export interface LibraryConnectionInfo {
   remote: boolean;
   url: string;
@@ -157,7 +157,6 @@ export interface DesktopAPI extends NoteLibrary {
   ) => Promise<string | { error: string }>;
   getLibraryConnection?: () => Promise<LibraryConnectionInfo>;
   switchLibrary?: (choice: LibraryChoice) => Promise<void>;
-  maintainLibrary?: (action: 'export' | 'restore' | 'remove') => Promise<boolean>;
   exportUserCSS?: (css: string) => Promise<void>;
   onDisableUserStyles?: (callback: () => void) => () => void;
   setLanguage?: (language: 'en' | 'de') => Promise<void>;

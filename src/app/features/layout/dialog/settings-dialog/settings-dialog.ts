@@ -117,26 +117,9 @@ export class SettingsDialog {
   protected readonly theme = signal('dark');
   private readonly settings = inject(EditorSettings);
   protected readonly session = inject(NoteSession);
-  private readonly working = signal(false);
-  protected async maintainLibrary(action: 'export' | 'restore' | 'remove'): Promise<void> {
-    if (this.saving() || this.importing() || this.session.dirty() || !this.api?.maintainLibrary)
-      return;
-    this.working.set(true);
-    this.error.set('');
-    try {
-      await this.api.maintainLibrary(action);
-    } catch {
-      this.error.set(
-        'Library operation failed. Check folder permissions, available space and backup contents.',
-      );
-    } finally {
-      this.working.set(false);
-    }
-  }
-
   protected readonly savingAI = signal(false);
   protected readonly saving = computed(
-    () => this.settings.saving() || this.savingAI() || this.working() || this.switching(),
+    () => this.settings.saving() || this.savingAI() || this.switching(),
   );
   protected readonly provider = signal('off');
   protected readonly ai = inject(AISettings);
@@ -337,11 +320,7 @@ export class SettingsDialog {
           if (!this.api?.switchLibrary) throw Error('Unavailable');
           await this.api.switchLibrary(choice);
         } catch {
-          this.error.set(
-            choice.remote
-              ? 'Could not connect. Check the Feder server URL and access token.'
-              : 'Could not open the local library.',
-          );
+          this.error.set('Could not connect. Check the Feder server URL and access token.');
         }
         return;
       }

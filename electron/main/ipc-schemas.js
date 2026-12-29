@@ -100,16 +100,12 @@ const requests = {
   ]),
   'get-library-connection': noArgs,
   'switch-library': z.tuple([
-    z.discriminatedUnion('remote', [
-      z.strictObject({ remote: z.literal(false) }),
-      z.strictObject({
-        remote: z.literal(true),
-        url: z.string().min(1).max(2048),
-        token: z.string().max(8192),
-      }),
-    ]),
+    z.strictObject({
+      remote: z.literal(true),
+      url: z.string().min(1).max(2048),
+      token: z.string().max(8192),
+    }),
   ]),
-  'maintain-library': z.tuple([z.enum(['export', 'restore', 'remove'])]),
   'set-language': z.tuple([z.enum(['de', 'en'])]),
   'get-editor-preferences': noArgs,
   'save-editor-preferences': z.tuple([preferences]),
@@ -157,7 +153,6 @@ const responses = {
     secure: z.boolean(),
   }),
   'switch-library': z.undefined(),
-  'maintain-library': z.boolean(),
   'export-user-css': z.undefined(),
   'set-language': z.undefined(),
   'get-editor-preferences': preferences,

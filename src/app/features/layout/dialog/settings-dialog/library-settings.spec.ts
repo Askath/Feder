@@ -24,6 +24,9 @@ it('requires a new token when the server address changes', async () => {
   const url = host.querySelector<HTMLInputElement>('input[type=url]');
   const token = host.querySelector<HTMLInputElement>('input[type=password]');
   if (!url || !token) throw Error('Missing fields');
+  expect(host.querySelector('input[type=radio]')).toBeNull();
+  expect(host.textContent).toContain('MCP cannot access this library yet.');
+  expect(host.textContent).not.toContain('SQLite');
   expect(token.value).toBe('');
   expect(token.required).toBe(false);
   url.value = 'https://other.example.org';

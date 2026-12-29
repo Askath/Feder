@@ -5,21 +5,29 @@ const { createAI } = require('./ai');
 const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu } = require('electron');
 const { open, writeFile, rename, rm } = require('node:fs/promises');
 const path = require('node:path');
-const { openLibrary, parseFrontMatter } = require('../storage/notes.cjs');
+const { parseFrontMatter } = require('../storage/markdown.cjs');
 const { validateImage, MAX_IMAGE_BYTES } = require('../storage/image-validation.cjs');
 const { readSelectedFile, readMarkdownFile, isMarkdown } = require('../storage/bounded-file.cjs');
 const { peekImport, takeImport, pickMarkdown } = require('./markdown-import');
 const { DialogRuns } = require('./dialog-runs');
-const { LibraryConnection } = require('./library-connection.cjs');
-const { LibrarySession } = require('./library-session');
+const { LibraryConnection, writeProfile } = require('./library-connection.cjs');
+const { responses } = require('./ipc-schemas');
 const { syncWindowBackground } = require('./window-background');
 
 const dialogs = new DialogRuns();
 /** @type {WeakMap<Electron.BrowserWindow, import('../../shared/desktop-api').ProjectCommand>} */
 const pendingProjectMenus = new WeakMap();
-const session = new LibrarySession((directory) =>
-  openLibrary(directory, { backgroundSearch: true }),
-);
+const preferencesFile = path.join(app.getPath('userData'), 'editor-preferences.json');
+
+function editorPreferences() {
+  try {
+    return responses['get-editor-preferences'].parse(
+      JSON.parse(require('node:fs').readFileSync(preferencesFile, 'utf8')),
+    );
+  } catch {
+    return /** @type {const} */ ({ fontFamily: 'default', fontSize: 14, theme: 'dark' });
+  }
+}
 
 const connection = new LibraryConnection(
   path.join(app.getPath('userData'), 'library-connection.json'),
@@ -27,20 +35,7 @@ const connection = new LibraryConnection(
   process.env,
 );
 function getLibrary() {
-  return connection.current() ?? localLibrary();
-}
-
-function localLibrary() {
-  return session.get(app.getPath('userData'));
-}
-
-function closeLibrary() {
-  session.close();
-}
-
-function resetLibrary() {
-  if (connection.remote) throw Error('Local libraries only');
-  localLibrary().resetLibrary();
+  return connection.current();
 }
 
 /** @typedef {Parameters<import('../../shared/desktop-api').DesktopAPI['setNoteMenu']>[0]} NoteMenu */
@@ -122,69 +117,8 @@ function registerNoteHandlers() {
       'pick-markdown': () => pickMarkdown(),
       'get-library-connection': () => connection.status(),
       'switch-library': async ({ window }, choice) => {
-        if (!choice.remote) localLibrary().getProjects();
         await connection.select(choice);
         window.webContents.reload();
-      },
-      'maintain-library': async ({ window }, action) => {
-        if (connection.remote) throw Error('Local libraries only');
-        const library = localLibrary();
-        if (action === 'remove') {
-          const { response } = await dialog.showMessageBox(window, {
-            type: 'warning',
-            message: t('Remove default notes and templates?'),
-            detail: t(
-              'Only unchanged starter notes and templates in the project root will be removed. Feder will reload.',
-            ),
-            buttons: [t('Cancel'), t('Remove')],
-            defaultId: 0,
-            cancelId: 0,
-          });
-          if (response !== 1) return false;
-          library.removeDefaults();
-          window.webContents.reload();
-          return true;
-        }
-        const exporting = action === 'export';
-        const { canceled, filePaths } = await dialog.showOpenDialog(window, {
-          title: exporting ? t('Choose backup destination') : t('Select a Feder backup folder'),
-          properties: ['openDirectory', 'createDirectory'],
-        });
-        if (canceled || !filePaths[0]) return false;
-        if (exporting) {
-          const folder = await library.exportLibrary(filePaths[0]);
-          await dialog.showMessageBox(window, {
-            message: t('Library exported'),
-            detail: path.basename(folder),
-          });
-          return false;
-        }
-        const { response } = await dialog.showMessageBox(window, {
-          type: 'warning',
-          message: t('Replace all projects from this backup?'),
-          detail: t(
-            'Only restore trusted Feder backups. A safety copy of your current library will be saved in the database folder. Feder will reload.',
-          ),
-          buttons: [t('Cancel'), t('Restore')],
-          defaultId: 0,
-          cancelId: 0,
-        });
-        if (response !== 1) return false;
-        const restored = await library.restoreLibrary(filePaths[0], async () => {
-          const answer = await dialog.showMessageBox(window, {
-            type: 'warning',
-            message: t('Restore with an incomplete safety copy?'),
-            detail: t(
-              'Some current attachments are missing. The safety copy contains the database, available attachments and missing-attachments.json. It cannot fully undo this restore.',
-            ),
-            buttons: [t('Cancel'), t('Restore anyway')],
-            defaultId: 0,
-            cancelId: 0,
-          });
-          return answer.response === 1;
-        });
-        if (restored) window.webContents.reload();
-        return restored;
       },
       'export-user-css': async ({ window: parent }, css) => {
         const { canceled, filePath } = await dialog.showSaveDialog(parent, {
@@ -277,17 +211,17 @@ function registerNoteHandlers() {
       'open-project': (_, projectId) => getLibrary().openProject(projectId),
       'set-language': (_, language) => require('./language').setLanguage(language),
       'get-editor-preferences': ({ window }) => {
-        const preferences = localLibrary().getEditorPreferences();
+        const preferences = editorPreferences();
         syncWindowBackground(window, preferences.theme);
         return preferences;
       },
       'save-editor-preferences': ({ window }, preferences) => {
-        localLibrary().saveEditorPreferences(preferences);
+        writeProfile(preferencesFile, preferences);
         syncWindowBackground(window, preferences.theme);
       },
       'get-projects': async () => ({
         ...(await getLibrary().getProjects()),
-        remote: connection.remote,
+        remote: true,
       }),
       'get-explorer': (_, projectId) => getLibrary().getExplorer(projectId),
       'list-templates': () => getLibrary().listTemplates(),
@@ -370,8 +304,6 @@ function registerNoteHandlers() {
 
 module.exports = {
   registerNoteHandlers,
-  closeLibrary,
-  resetLibrary,
   setNoteMenu,
   copyActiveIdentifiers,
   queueProjectMenu,

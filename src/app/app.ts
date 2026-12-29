@@ -565,7 +565,9 @@ export class App implements AfterViewInit {
     try {
       lastNoteId = await this.library.initialize();
     } catch {
-      this.error.set('Could not open the note library. Please restart the app to retry.');
+      this.library.error.set(
+        'Library unavailable. Check the server URL and access token in Settings > Library.',
+      );
     }
     if (isDestroyed()) return;
     if (this.notes?.libraryVersion) {
@@ -1009,7 +1011,9 @@ export class App implements AfterViewInit {
         if (!this.lifetime.destroyed) this.conflict.set({ createdId });
         return;
       }
-      this.error.set('Could not save the note. Please try again.');
+      this.error.set(
+        'Could not save the note. Keep Feder open, check the connection and try again.',
+      );
     } finally {
       this.operation = 'idle';
       if (copy && !this.lifetime.destroyed) editor.setEditable(true);
