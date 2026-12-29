@@ -140,7 +140,9 @@ const requests = {
   'pick-markdown': noArgs,
   'finish-import': z.tuple([id.optional()]),
   'show-note-context-menu': z.tuple([id, id]),
-  'set-move-note-enabled': z.tuple([z.boolean()]),
+  'set-note-menu': z.tuple([
+    z.strictObject({ projectId: id, noteId: id, archived: z.boolean() }).nullable(),
+  ]),
 };
 
 const responses = {
@@ -192,7 +194,7 @@ const responses = {
   'pick-markdown': z.undefined(),
   'finish-import': note.nullable(),
   'show-note-context-menu': z.undefined(),
-  'set-move-note-enabled': z.undefined(),
+  'set-note-menu': z.undefined(),
 };
 
 module.exports = { requests, responses };

@@ -43,11 +43,49 @@ function resetLibrary() {
   localLibrary().resetLibrary();
 }
 
-/** @param {boolean} enabled */
-function setMoveNoteEnabled(enabled) {
-  if (typeof enabled !== 'boolean') throw new Error('Invalid menu state');
-  const item = Menu.getApplicationMenu()?.getMenuItemById('move-note');
-  if (item) item.enabled = enabled;
+/** @typedef {Parameters<import('../../shared/desktop-api').DesktopAPI['setNoteMenu']>[0]} NoteMenu */
+/** @type {NoteMenu} */
+let activeNote = null;
+
+/** @param {NoteMenu} note */
+function setNoteMenu(note) {
+  activeNote = note;
+  const menu = Menu.getApplicationMenu();
+  const move = menu?.getMenuItemById('move-note');
+  const copy = menu?.getMenuItemById('copy-identifiers');
+  if (move) move.enabled = !!note && !note.archived;
+  if (copy) copy.enabled = !!note;
+}
+
+function copyActiveIdentifiers() {
+  const window = BrowserWindow.getFocusedWindow();
+  if (window && activeNote)
+    void copyIdentifiers(window, getLibrary(), activeNote.projectId, activeNote.noteId);
+}
+
+/** @param {Electron.BrowserWindow} window @param {ReturnType<typeof getLibrary>} library @param {string} projectId @param {string} noteId */
+async function copyIdentifiers(window, library, projectId, noteId) {
+  try {
+    if (window.isDestroyed() || getLibrary() !== library) return;
+    const saved = await library.readNote(projectId, noteId);
+    const header = saved && parseFrontMatter(saved.markdown);
+    const project = header?.get('project_id');
+    const id = header?.get('note_id');
+    if (
+      typeof project !== 'string' ||
+      typeof id !== 'string' ||
+      !/^p[a-f0-9]{12}$/.test(project) ||
+      !/^n[a-f0-9]{12}$/.test(id)
+    )
+      throw Error('Missing public IDs');
+    if (!window.isDestroyed() && getLibrary() === library) {
+      clipboard.writeText('project_id: ' + project + '\nnote_id: ' + id);
+      notify(window.webContents, 'identifiers-copied');
+    }
+  } catch {
+    if (!window.isDestroyed())
+      dialog.showErrorBox(t('Copy Note and Project IDs'), t('Could not copy note IDs.'));
+  }
 }
 
 /** @param {Electron.BrowserWindow} window @param {import('../../shared/desktop-api').ProjectCommand} command */
@@ -163,7 +201,7 @@ function registerNoteHandlers() {
         pendingProjectMenus.delete(window);
         return command ?? null;
       },
-      'set-move-note-enabled': (_, enabled) => setMoveNoteEnabled(enabled),
+      'set-note-menu': (_, note) => setNoteMenu(note),
       'show-note-context-menu': async ({ window }, projectId, noteId) => {
         const library = getLibrary();
         const note = (await library.getExplorer(projectId)).notes.find(
@@ -180,30 +218,7 @@ function registerNoteHandlers() {
           {
             id: 'context-copy-identifiers',
             label: t('Copy Note and Project IDs'),
-            click: async () => {
-              try {
-                if (window.isDestroyed() || getLibrary() !== library) return;
-                const saved = await library.readNote(projectId, noteId);
-                const header = saved && parseFrontMatter(saved.markdown);
-                const project = header?.get('project_id');
-                const id = header?.get('note_id');
-                if (
-                  typeof project !== 'string' ||
-                  typeof id !== 'string' ||
-                  !/^p[a-f0-9]{12}$/.test(project) ||
-                  !/^n[a-f0-9]{12}$/.test(id)
-                )
-                  throw Error('Missing public IDs');
-                if (!window.isDestroyed() && getLibrary() === library)
-                  clipboard.writeText('project_id: ' + project + '\nnote_id: ' + id);
-              } catch {
-                if (!window.isDestroyed())
-                  dialog.showErrorBox(
-                    t('Copy Note and Project IDs'),
-                    t('Could not copy note IDs.'),
-                  );
-              }
-            },
+            click: () => copyIdentifiers(window, library, projectId, noteId),
           },
         ];
         if (note.archived)
@@ -357,6 +372,7 @@ module.exports = {
   registerNoteHandlers,
   closeLibrary,
   resetLibrary,
-  setMoveNoteEnabled,
+  setNoteMenu,
+  copyActiveIdentifiers,
   queueProjectMenu,
 };

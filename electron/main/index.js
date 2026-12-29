@@ -5,17 +5,20 @@ const { notify } = require('./ipc-router');
 const { openLibraryFolder, restoreLibraryFolder } = require('./library-folder');
 const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
 restoreLibraryFolder(app);
+const { startLogging, logApp } = require('./logs');
 const { enqueueImport, pickMarkdown } = require('./markdown-import');
 const {
   registerNoteHandlers,
   closeLibrary,
   resetLibrary,
-  setMoveNoteEnabled,
+  setNoteMenu,
+  copyActiveIdentifiers,
   queueProjectMenu,
 } = require('./notes-ipc');
 const { createWindow } = require('./window');
 
 process.on('uncaughtException', () => {
+  logApp('uncaught-exception');
   recordSecurityEvent('operation-failed');
 });
 
@@ -24,6 +27,17 @@ const files = markdownArguments(process.argv, process.cwd());
 if (!app.requestSingleInstanceLock({ files })) {
   app.exit(0);
 }
+const logs = app.commandLine.hasSwitch('user-data-dir')
+  ? require('node:path').join(app.getPath('userData'), 'logs')
+  : app.getPath('logs');
+startLogging(logs, app.getVersion());
+app.on('render-process-gone', (_event, _contents, { reason, exitCode }) => {
+  logApp('render-process-gone', { reason, exitCode });
+});
+app.on('child-process-gone', (_event, { type, reason, exitCode }) => {
+  logApp('child-process-gone', { type, reason, exitCode });
+});
+app.on('will-quit', () => logApp('shutdown'));
 registerNoteHandlers();
 files.forEach(enqueueImport);
 app.on('second-instance', (_event, _argv, _directory, data) => {
@@ -116,6 +130,13 @@ function installMenu() {
             },
           },
           {
+            id: 'copy-identifiers',
+            label: t('Copy Note and Project IDs'),
+            accelerator: 'CommandOrControl+Shift+C',
+            enabled: false,
+            click: copyActiveIdentifiers,
+          },
+          {
             id: 'move-note',
             label: t('Move Note…'),
             enabled: false,
@@ -177,6 +198,25 @@ function installMenu() {
         ],
       },
       { role: 'windowMenu' },
+      {
+        role: 'help',
+        label: t('Help'),
+        submenu: [
+          {
+            id: 'open-logs-folder',
+            label: t('Open Logs Folder'),
+            click: async () => {
+              try {
+                await require('node:fs/promises').mkdir(logs, { recursive: true, mode: 0o700 });
+                if (await shell.openPath(logs)) throw new Error();
+              } catch {
+                logApp('open-logs-failed');
+                dialog.showErrorBox(t('Open Logs Folder'), t('Could not open logs folder.'));
+              }
+            },
+          },
+        ],
+      },
       ...(!app.isPackaged && !process.env['FEDER_LIBRARY_URL']
         ? [
             {
@@ -193,7 +233,7 @@ function installMenu() {
         : []),
     ]),
   );
-  for (const id of ['move-note', 'ai-ask', 'ai-write']) {
+  for (const id of ['move-note', 'copy-identifiers', 'ai-ask', 'ai-write']) {
     const item = Menu.getApplicationMenu()?.getMenuItemById(id);
     const old = previous?.getMenuItemById(id);
     if (item && old) item.enabled = old.enabled;
@@ -205,7 +245,7 @@ app.whenReady().then(() => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
 });
 app.on('window-all-closed', () => {
-  setMoveNoteEnabled(false);
+  setNoteMenu(null);
   if (process.platform !== 'darwin') app.quit();
 });
 app.on('activate', () => {

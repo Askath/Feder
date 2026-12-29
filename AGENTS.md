@@ -121,3 +121,7 @@ Write functional, maintainable, performant, and accessible code following Angula
 - Design services around a single responsibility
 - Prefer the `@Service` decorator over `@Injectable({providedIn: 'root'})` for new singleton services (Angular v22+)
 - Use the `inject()` function instead of constructor injection
+
+## Feder MCP
+
+Use the Feder project (`pa5227bf9b856`) by default for this repository.

@@ -96,7 +96,7 @@ test('AI payloads support streaming and reject mixed request modes and leaked cr
 test('cancellation, optional imports, settings and byte arrays retain their wire types', () => {
   requests['finish-import'].parse([undefined]);
   requests['save-editor-preferences'].parse([{ fontFamily: 'local:Example', fontSize: 14 }]);
-  assert.equal(requests['set-move-note-enabled'].safeParse(['false']).success, false);
+  assert.equal(requests['set-note-menu'].safeParse(['false']).success, false);
   for (const channel of [
     'place-image',
     'read-image',

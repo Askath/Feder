@@ -441,6 +441,18 @@ test('OpenRouter streams split UTF-8 SSE events and rejects interrupted edits', 
   const done = 'data: [DONE]\n\n';
   assert.equal(await ask(event('!', 'stop') + done, (text) => updates.push(text)), 'Für dich!');
   assert.deepEqual(updates, ['Für', 'Für dich', 'Für dich!']);
+  const stopped = event('!', 'stop');
+  const usage =
+    'data: {"choices":[{"delta":{},"finish_reason":null}],"usage":{"total_tokens":12}}\n\n';
+  assert.equal(await ask(stopped + usage + event('', 'stop') + done, () => {}), 'Für dich!');
+  await assert.rejects(
+    ask(stopped + event('extra') + done, () => {}),
+    { reason: 'data-after-stop' },
+  );
+  await assert.rejects(
+    ask(stopped + event('', 'length') + done, () => {}),
+    { reason: 'token-limit' },
+  );
   for (const end of [
     event('', 'length') + done,
     event('', 'stop'),
@@ -481,7 +493,7 @@ test('Apple long responses stream independently of inline completions', async ()
   assert.deepEqual(parts, ['Erste']);
 });
 
-test('OpenRouter inline streams filtered words while retaining the token limit', async (t) => {
+test('OpenRouter inline returns only the final filtered suggestion', async (t) => {
   const { mkdtemp, rm, writeFile } = require('node:fs/promises');
   const path = require('node:path');
   const dir = await mkdtemp(path.join(require('node:os').tmpdir(), 'feder-inline-'));
@@ -505,17 +517,8 @@ test('OpenRouter inline streams filtered words while retaining the token limit',
   let body;
   t.mock.method(globalThis, 'fetch', async (_, options) => {
     body = JSON.parse(options.body);
-    const chunks = ['Ich bin ', 'mü', 'de nach', ' dem', ' Tag.'];
-    const events = chunks.map(
-      (content, i) =>
-        'data: ' +
-        JSON.stringify({
-          choices: [{ delta: { content }, finish_reason: i === chunks.length - 1 ? 'stop' : null }],
-        }) +
-        '\n\n',
-    );
-    return new Response(events.join('') + 'data: [DONE]\n\n', {
-      headers: { 'Content-Type': 'text/event-stream' },
+    return Response.json({
+      choices: [{ finish_reason: 'stop', message: { content: 'Ich bin müde nach dem Tag.' } }],
     });
   });
   const updates = [];
@@ -523,10 +526,28 @@ test('OpenRouter inline streams filtered words while retaining the token limit',
     { ...settings, prefix: 'Ich bin mü', suffix: '' },
     (text) => updates.push(text),
   );
-  assert.equal(body.stream, true);
+  assert.equal(body.stream, undefined);
   assert.equal(body.max_tokens, 64);
-  assert.deepEqual(updates, ['de', 'de nach', 'de nach dem']);
+  assert.deepEqual(updates, []);
   assert.equal(result, 'de nach dem Tag.');
+
+  const { startLogging } = require('./logs');
+  startLogging(dir, '1.0');
+  globalThis.fetch.mock.mockImplementation(
+    async () => new Response('private response', { status: 429 }),
+  );
+  await handlers.completeInline({ ...settings, prefix: 'private draft', suffix: '' });
+  const read = (file) => require('node:fs').readFileSync(path.join(dir, file), 'utf8');
+  globalThis.fetch.mock.mockImplementation(async () =>
+    Response.json({ choices: [{ finish_reason: 'length', message: { content: 'private' } }] }),
+  );
+  await handlers.completeInline({ ...settings, prefix: 'private draft', suffix: '' });
+  const log = read('ai.log');
+  assert.match(log, /incomplete.*token-limit/);
+  assert.match(log, /inline.*openrouter.*gpt-4o-mini.*429/);
+  assert.doesNotMatch(log, /private|test|dGVzdA==/);
+  assert.match(read('application.log'), /startup/);
+  assert.doesNotMatch(read('application.log'), /openrouter/);
 });
 
 test('aborting during retrieval stops further searches and reads', async () => {
@@ -565,4 +586,21 @@ test('the final excerpt retains the full term when it just fits', () => {
   assert.equal(clipExcerpt('xxxxneedleyyyy', ['needle'], 6), 'needle');
   assert.equal(clipExcerpt('xxxxNeedleyyyy', ['needle'], 7), 'xNeedle');
   assert.equal(clipExcerpt('xxxxneedleyyyy', ['needle'], 3), 'nee');
+});
+
+test('inline diagnostics distinguish truncated, refused, empty and interrupted responses', async () => {
+  for (const [choice, reason] of [
+    [{ finish_reason: 'length' }, 'token-limit'],
+    [{ finish_reason: 'content_filter' }, 'content-filter'],
+    [{ finish_reason: 'stop', message: { refusal: 'private' } }, 'refusal'],
+    [{ finish_reason: 'stop', message: { content: '' } }, 'empty-response'],
+    [{ finish_reason: 'private' }, 'unexpected-finish'],
+    [{ message: { content: 'private' } }, 'missing-stop'],
+  ]) {
+    const fetcher = async () => Response.json({ choices: [choice] });
+    await assert.rejects(
+      complete('openrouter', 'test', [], fetcher, true, undefined, () => {}),
+      { reason },
+    );
+  }
 });

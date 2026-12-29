@@ -184,7 +184,7 @@ describe('App', () => {
       useValue: {
         isMac: false,
         getEditorPreferences: vi.fn(),
-        setMoveNoteEnabled: vi.fn().mockResolvedValue(undefined),
+        setNoteMenu: vi.fn().mockResolvedValue(undefined),
         getProjects: vi.fn().mockResolvedValue({
           projects: [{ id: 'default', name: 'Default project' }],
           lastProjectId: 'default',

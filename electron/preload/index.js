@@ -96,7 +96,8 @@ const api = {
   pickMarkdown: () => invoke('pick-markdown'),
   finishImport: (projectId) => invoke('finish-import', projectId),
   showNoteContextMenu: (projectId, noteId) => invoke('show-note-context-menu', projectId, noteId),
-  setMoveNoteEnabled: (enabled) => invoke('set-move-note-enabled', enabled),
+  setNoteMenu: (note) => invoke('set-note-menu', note),
+  onIdentifiersCopied: (callback) => subscribe('identifiers-copied', () => callback()),
   onNoteArchiveRequested: (callback) =>
     subscribe('note-archive-requested', (projectId, noteId, action) => {
       if (

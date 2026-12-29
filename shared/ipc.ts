@@ -42,7 +42,7 @@ interface Calls {
   'pick-markdown': API['pickMarkdown'];
   'finish-import': API['finishImport'];
   'show-note-context-menu': API['showNoteContextMenu'];
-  'set-move-note-enabled': API['setMoveNoteEnabled'];
+  'set-note-menu': API['setNoteMenu'];
 }
 
 export type Channel = keyof Calls;
@@ -59,6 +59,7 @@ export interface Notifications {
   'project-menu-available': [];
   'open-note-requested': [];
   'move-note-requested': [noteId?: string];
+  'identifiers-copied': [];
   'note-archive-requested': [
     projectId: string,
     noteId: string,

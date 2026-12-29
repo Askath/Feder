@@ -254,6 +254,18 @@ export class App implements AfterViewInit {
 
   protected readonly error = signal('');
   protected readonly warning = signal('');
+  protected readonly success = signal('');
+  private successTimer?: number;
+
+  private showSuccess(message: string): void {
+    if (this.lifetime.destroyed) return;
+    window.clearTimeout(this.successTimer);
+    this.success.set(message);
+    this.successTimer = window.setTimeout(() => {
+      this.success.set('');
+    }, 3500);
+  }
+
   protected readonly notices = [
     { label: 'Error', source: this.error },
     { label: 'Library error', source: this.library.error },
@@ -268,10 +280,13 @@ export class App implements AfterViewInit {
   protected readonly viewMode = signal<ViewMode>('split');
   protected readonly isMac = this.api?.isMac ?? false;
 
-  private readonly moveMenuState = effect(() => {
-    const enabled = this.session.id() !== undefined && !this.current()?.archived;
-    if (this.api?.setMoveNoteEnabled) {
-      void this.api.setMoveNoteEnabled(enabled).catch(() => {
+  private readonly noteMenuState = effect(() => {
+    const noteId = this.session.id();
+    const projectId = this.session.projectId();
+    const note =
+      noteId && projectId ? { projectId, noteId, archived: !!this.current()?.archived } : null;
+    if (this.api?.setNoteMenu) {
+      void this.api.setNoteMenu(note).catch(() => {
         this.warning.set('Could not update the File menu.');
       });
     }
@@ -473,6 +488,13 @@ export class App implements AfterViewInit {
   }
 
   private listenForNativeRequests(): void {
+    this.lifetime.onDestroy(() => {
+      window.clearTimeout(this.successTimer);
+    });
+    const stopCopy = this.api?.onIdentifiersCopied?.(() => {
+      this.showSuccess('Note and project IDs copied.');
+    });
+    if (stopCopy) this.lifetime.onDestroy(stopCopy);
     const unsubscribe = this.api?.onNoteArchiveRequested?.(
       (projectId, noteId, action) => void this.changeNoteArchive(projectId, noteId, action),
     );
@@ -514,6 +536,9 @@ export class App implements AfterViewInit {
     editor?.setEditable(false);
     try {
       if (await this.notes.changeNoteArchive(projectId, noteId, note.revision, action)) {
+        this.showSuccess(
+          { archive: 'Note archived.', restore: 'Note restored.', delete: 'Note deleted.' }[action],
+        );
         if (active && !this.lifetime.destroyed) {
           editor?.load();
           this.session.load(undefined);

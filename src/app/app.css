@@ -12,6 +12,11 @@
   app-region: drag;
 }
 
+.toast-success {
+  --notice-color: var(--raven-success);
+  --notice-fill: var(--raven-success-subtle);
+}
+
 .toast-error {
   --notice-color: var(--raven-danger);
 }

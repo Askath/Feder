@@ -80,3 +80,21 @@ test('restores window size after restarting', async ({ dataDir }) => {
     await app?.close();
   }
 });
+
+test('Help opens the folder containing the application log', async ({ app, dataDir }) => {
+  await app.firstWindow();
+  const folder = await app.evaluate(({ Menu, shell }) => {
+    const help = Menu.getApplicationMenu()?.items.find((item) => item.role === 'help');
+    const item = help?.submenu?.getMenuItemById('open-logs-folder');
+    if (!item) throw new Error('Missing logs menu item');
+    return new Promise<string>((resolve) => {
+      shell.openPath = (path) => {
+        resolve(path);
+        return Promise.resolve('');
+      };
+      (item.click as () => void)();
+    });
+  });
+  expect(await realpath(folder)).toBe(await realpath(join(dataDir, 'logs')));
+  expect(await readFile(join(folder, 'application.log'), 'utf8')).toContain('startup');
+});

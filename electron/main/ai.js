@@ -2,6 +2,8 @@ const { fillPrompt, inlineFill } = require('./inline-fill');
 const { readFile, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 
+const { logAI } = require('./logs');
+
 const providers = {
   openrouter: ['https://openrouter.ai/api/v1/chat/completions', 'openai/gpt-4o-mini'],
   openai: ['https://api.openai.com/v1/chat/completions', 'gpt-4o-mini'],
@@ -198,11 +200,23 @@ async function suggest(library, request, settings, local, remote, preview, signa
   return inlineFill(output, prefix, suffix, notes);
 }
 
+class IncompleteAnswer extends Error {
+  constructor(reason) {
+    super('The provider returned an incomplete answer. Try a shorter request.');
+    this.reason = reason;
+  }
+}
+
+function checkFinish(reason) {
+  if (reason === 'stop') return;
+  if (reason === 'length') throw new IncompleteAnswer('token-limit');
+  if (reason === 'content_filter') throw new IncompleteAnswer('content-filter');
+  if (reason === 'error') throw new IncompleteAnswer('provider-error');
+  throw new IncompleteAnswer(reason == null ? 'missing-stop' : 'unexpected-finish');
+}
+
 async function streamedAnswer(body, preview) {
-  const incomplete = new Error(
-    'The provider returned an incomplete answer. Try a shorter request.',
-  );
-  if (!body) throw incomplete;
+  if (!body) throw new IncompleteAnswer('missing-body');
   const input = require('node:stream').Readable.fromWeb(body);
   const lines = require('node:readline').createInterface({ input, crlfDelay: Infinity });
   let text = '';
@@ -213,20 +227,26 @@ async function streamedAnswer(body, preview) {
       if (!line.startsWith('data:')) continue;
       const data = line.slice(5).trim();
       if (data === '[DONE]') {
-        if (stopped && text.trim()) return text;
-        throw incomplete;
+        if (!stopped) throw new IncompleteAnswer('missing-stop');
+        if (!text.trim()) throw new IncompleteAnswer('empty-response');
+        return text;
       }
       const payload = JSON.parse(data);
       const choice = payload.choices?.[0];
-      if (payload.error || choice?.error || choice?.delta?.refusal) throw incomplete;
+      if (payload.error || choice?.error) throw new IncompleteAnswer('provider-error');
+      if (choice?.delta?.refusal) throw new IncompleteAnswer('refusal');
       if (!choice) continue;
-      if (stopped || (choice.finish_reason != null && choice.finish_reason !== 'stop'))
-        throw incomplete;
+      if (choice.finish_reason != null) checkFinish(choice.finish_reason);
       const part = choice.delta?.content;
-      if (part != null && typeof part !== 'string') throw incomplete;
+      if (part != null && typeof part !== 'string') throw new IncompleteAnswer('invalid-content');
+      // OpenRouter can include an empty choice in its final usage event.
+      if (stopped) {
+        if (part) throw new IncompleteAnswer('data-after-stop');
+        continue;
+      }
       if (part) {
         text += part;
-        if (text.length > 100000) throw incomplete;
+        if (text.length > 100000) throw new IncompleteAnswer('response-too-large');
         preview(text);
       }
       stopped = choice.finish_reason === 'stop';
@@ -235,11 +255,11 @@ async function streamedAnswer(body, preview) {
     lines.close();
     input.destroy();
   }
-  throw incomplete;
+  throw new IncompleteAnswer('missing-done');
 }
 
 async function complete(provider, key, messages, fetcher = fetch, inline = false, signal, preview) {
-  const stream = !!preview && (!inline || provider === 'openrouter');
+  const stream = !!preview && !inline;
   const [url, model] = providers[provider];
   const response = await fetcher(url, {
     method: 'POST',
@@ -257,21 +277,47 @@ async function complete(provider, key, messages, fetcher = fetch, inline = false
     }),
   });
   if (!response.ok)
-    throw new Error(
-      'AI request failed (' + response.status + '). Check your key and provider account.',
+    throw Object.assign(
+      new Error(
+        'AI request failed (' + response.status + '). Check your key and provider account.',
+      ),
+      { status: response.status },
     );
   if (stream && response.headers.get('content-type')?.includes('text/event-stream'))
     return streamedAnswer(response.body, preview);
-  const choice = (await response.json()).choices?.[0];
-  const content = choice?.message?.content;
-  if (
-    choice?.finish_reason !== 'stop' ||
-    typeof content !== 'string' ||
-    !content.trim() ||
-    choice.message.refusal
-  )
-    throw new Error('The provider returned an incomplete answer. Try a shorter request.');
+  const payload = await response.json();
+  const choice = payload.choices?.[0];
+  if (payload.error || choice?.error) throw new IncompleteAnswer('provider-error');
+  if (choice?.message?.refusal) throw new IncompleteAnswer('refusal');
+  checkFinish(choice?.finish_reason);
+  const content = choice.message?.content;
+  if (typeof content !== 'string') throw new IncompleteAnswer('invalid-content');
+  if (!content.trim()) throw new IncompleteAnswer('empty-response');
   return content;
+}
+
+// Never log arbitrary error messages, provider bodies or request data.
+function failureReason(error) {
+  if (error.name === 'TimeoutError') return 'timeout';
+  if (Number.isInteger(error.status)) return 'http';
+  if (error.message === 'fetch failed') return 'network';
+  if (error.message === 'No local response.') return 'no-local-response';
+  if (typeof error.message !== 'string') return 'failed';
+  if (error instanceof IncompleteAnswer) return 'incomplete';
+  if (error.message.startsWith('Secure storage unavailable.')) return 'secure-storage';
+  if (error.message.startsWith('Choose a provider')) return 'missing-provider';
+  return 'failed';
+}
+
+function report(mode, provider, result, error) {
+  const known = typeof provider === 'string' && Object.hasOwn(providers, provider);
+  logAI(mode, {
+    provider: known || provider === 'apple' ? provider : 'unknown',
+    model: known ? providers[provider][1] : undefined,
+    result: error ? failureReason(error) : result ? 'success' : 'empty',
+    reason: error instanceof IncompleteAnswer ? error.reason : undefined,
+    status: Number.isInteger(error?.status) ? error.status : undefined,
+  });
 }
 
 function createAI(
@@ -382,9 +428,11 @@ function createAI(
     pendingCompletion?.abort();
     pendingCompletion = new AbortController();
     const signal = AbortSignal.any([session.signal, pendingCompletion.signal]);
+    let source;
     try {
       const config = await load();
       const settings = preferences(config);
+      source = settings.engine === 'apple' ? 'apple' : config.provider;
       if (
         signal.aborted ||
         !settings.enabled ||
@@ -394,7 +442,7 @@ function createAI(
         request.scope !== settings.scope
       )
         return '';
-      return await suggest(
+      const result = await suggest(
         settings.scope === 'project' ? getLibrary() : null,
         request,
         settings,
@@ -408,8 +456,11 @@ function createAI(
         },
         signal,
       );
-    } catch {
+      if (!signal.aborted) report('inline', source, result);
+      return result;
+    } catch (error) {
       if (signal.aborted) return '';
+      report('inline', source, null, error);
       return { error: 'Inline completion unavailable. Check AI settings.' };
     }
   };
@@ -418,8 +469,11 @@ function createAI(
     const update = (text) => {
       if (!signal.aborted) preview?.(text);
     };
+    let source;
+    const mode = request.mode === 'ask' ? 'ask' : 'write';
     try {
       const config = await load();
+      source = config.provider;
       if (!preferences(config).enabled) return { error: 'AI is disabled.' };
       if (config.provider === 'off') return { error: 'Choose a provider in Settings → AI first.' };
       const local = config.provider === 'apple';
@@ -431,21 +485,27 @@ function createAI(
         signal,
       );
       signal.throwIfAborted();
+      let result;
       if (local) {
         try {
-          return await apple.generate(app, messages, signal, request.mode, update);
-        } catch {
+          result = await apple.generate(app, messages, signal, request.mode, update);
+        } catch (error) {
+          if (!signal.aborted) report(mode, source, null, error);
           return {
             error:
               'Apple could not respond on this Mac. Check Apple Intelligence or try a shorter request.',
           };
         }
+      } else {
+        result = await remote(config, messages, false, signal, update);
       }
-      return await remote(config, messages, false, signal, update);
+      if (!signal.aborted) report(mode, source, result);
+      return result;
     } catch (error) {
+      if (!signal.aborted) report(mode, source, null, error);
       return {
         error:
-          error.constructor === Error && !error.code
+          (error.constructor === Error || error instanceof IncompleteAnswer) && !error.code
             ? error.message
             : 'AI unavailable. Check your connection and settings.',
       };

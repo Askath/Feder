@@ -173,7 +173,10 @@ export interface DesktopAPI extends NoteLibrary {
   finishImport: (projectId?: string) => Promise<Note | null>;
   onImportAvailable: (callback: () => void) => () => void;
   showNoteContextMenu: (projectId: string, noteId: string) => Promise<void>;
-  setMoveNoteEnabled: (enabled: boolean) => Promise<void>;
+  setNoteMenu: (
+    note: { projectId: string; noteId: string; archived: boolean } | null,
+  ) => Promise<void>;
+  onIdentifiersCopied?: (callback: () => void) => () => void;
   onNoteArchiveRequested?: (
     callback: (projectId: string, noteId: string, action: NoteArchiveAction) => void,
   ) => () => void;

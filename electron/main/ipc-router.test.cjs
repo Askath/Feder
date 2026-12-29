@@ -21,7 +21,7 @@ function setup(operation) {
       'save-note': operation,
       'export-user-css': operation,
       'pick-markdown': operation,
-      'set-move-note-enabled': operation,
+      'set-note-menu': operation,
     },
     { 'ai-cancel': operation },
   );
@@ -67,11 +67,11 @@ test('passes window context and validated arguments and drops malformed one-way 
   const { event, parent, handles, events } = setup((context, ...args) => {
     calls.push([context.window, context.event, ...args]);
   });
-  await handles.get('set-move-note-enabled')(event, false);
+  await handles.get('set-note-menu')(event, null);
   events.get('ai-cancel')(event, 'extra');
   events.get('ai-cancel')(event);
   assert.deepEqual(calls, [
-    [parent, event, false],
+    [parent, event, null],
     [parent, event],
   ]);
 });

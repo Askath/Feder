@@ -294,20 +294,25 @@ test('copies public identifiers and archives, restores and deletes a note', asyn
     await row.click({ button: 'right' });
   }
   await choose('context-copy-identifiers');
+  const success = window.locator('.toast-success [role=status]');
+  await expect(success).toContainText('Note and project IDs copied.');
   await expect
     .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
     .toMatch(/^project_id: p[a-f0-9]{12}\nnote_id: n[a-f0-9]{12}$/);
   await choose('context-archive-note');
   await expect(row).toHaveCount(0);
+  await expect(success).toContainText('Note archived.');
   await window.getByRole('button', { name: /^Archive/ }).click();
   await expect(row).toBeVisible();
   await expectNoAccessibilityViolations(window);
   await window.screenshot({ path: testInfo.outputPath('archive.png') });
   await choose('context-restore-note');
   await expect(row).toHaveCount(0);
+  await expect(success).toContainText('Note restored.');
   await window.getByRole('button', { name: /^All notes/ }).click();
   await expect(row).toBeVisible();
   await choose('context-archive-note');
+  await expect(row).toHaveCount(0);
   await window.getByRole('button', { name: /^Archive/ }).click();
   await expect(row).toBeVisible();
   await app.evaluate(({ dialog }) => {
@@ -320,4 +325,32 @@ test('copies public identifiers and archives, restores and deletes a note', asyn
   });
   await choose('context-delete-note');
   await expect(row).toHaveCount(0);
+  await expect(success).toContainText('Note deleted.');
+});
+
+test('File copies both public IDs for the saved active note', async ({ app, editorPage }) => {
+  const enabled = () =>
+    app.evaluate(
+      ({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('copy-identifiers')?.enabled,
+    );
+  await expect(editorPage.editor).toBeVisible();
+  expect(await enabled()).toBe(false);
+  await saveNote(editorPage, 'Copy target');
+  await expect.poll(enabled).toBe(true);
+  const accelerator = await app.evaluate(({ Menu, clipboard }) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById('copy-identifiers');
+    if (!item) throw new Error('Missing copy action');
+    clipboard.clear();
+    (item.click as () => void)();
+    return item.accelerator;
+  });
+  expect(accelerator).toBe('CommandOrControl+Shift+C');
+  await expect
+    .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
+    .toMatch(/^project_id: p[a-f0-9]{12}\nnote_id: n[a-f0-9]{12}$/);
+  const toast = editorPage.editor.page().locator('.toast-success');
+  await expect(toast).toContainText('Note and project IDs copied.');
+  await expect(toast).toBeHidden({ timeout: 6000 });
+  await editorPage.newNote.click();
+  await expect.poll(enabled).toBe(false);
 });

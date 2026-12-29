@@ -28,6 +28,7 @@ test('subscriptions hide Electron events and return independent, void disposers'
   const { api, ipcRenderer } = loadBridge();
   for (const [method, channel, payload] of [
     ['onAIAction', 'ai-action', ['ask']],
+    ['onIdentifiersCopied', 'identifiers-copied', []],
     ['onNoteArchiveRequested', 'note-archive-requested', ['project', 'note', 'archive']],
     ['onMoveNoteRequested', 'move-note-requested', ['note']],
     ['onDisableUserStyles', 'disable-user-css', []],
