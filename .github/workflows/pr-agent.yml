@@ -15,7 +15,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Review with PR Agent
-        uses: the-pr-agent/pr-agent@7d2f080b63e2cd0d8f783491baac9e6b89b834e2
+        uses: docker://pragent/pr-agent@sha256:94c7134dc1d6addde4e3d62738d6076996e3cf0ef561fc5e15eb72d46667e2dd
         env:
           GITHUB_TOKEN: ${{ github.token }}
           OPENROUTER__KEY: ${{ secrets.OPENROUTER_API_KEY }}
