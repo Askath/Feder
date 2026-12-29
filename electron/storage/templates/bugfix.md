@@ -2,6 +2,7 @@
   title: Bug fix
   description: For a bug you've already found the root cause of and are ready to fix
   template: yes
+  show_template_in_explorer: bug_fix
 ---
 
 ## Actual Behavior

@@ -183,7 +183,8 @@ test('refreshes clean notes and offers to recover dirty edits', async ({
   const latest = await read();
   expect(latest.markdown).toContain('Developer requirement');
   await write(latest.revision, latest.markdown + '\n\n# Progress');
-  await expect(editor).toContainText('Progress');
+  await expect(editor.locator('.cm-remote-addition')).toContainText('Progress');
+  await expectNoAccessibilityViolations(window);
   await expect(
     window
       .getByRole('region', { name: 'Markdown preview' })

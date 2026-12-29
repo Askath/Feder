@@ -10,7 +10,12 @@ function write(file, event, details) {
     const path = join(directory, file);
     if (fs.statSync(path, { throwIfNoEntry: false })?.size >= 1024 * 1024)
       fs.renameSync(path, path + '.1');
-    const line = JSON.stringify({ time: new Date().toISOString(), event, ...details });
+    const now = new Date();
+    const offset = -now.getTimezoneOffset();
+    const clock = new Date(now.getTime() + offset * 60000).toISOString().slice(0, -1);
+    const zone = new Date(Math.abs(offset) * 60000).toISOString().slice(11, 16);
+    const localTime = clock.replace('T', ' ') + (offset < 0 ? '-' : '+') + zone;
+    const line = JSON.stringify({ time: now.toISOString(), localTime, event, ...details });
     fs.appendFileSync(path, line + '\n', { mode: 0o600 });
   } catch {
     // Diagnostics must never interrupt an operation.

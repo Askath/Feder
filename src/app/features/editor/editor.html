@@ -31,6 +31,7 @@
   <app-preview
     class="reading"
     #previewHost
+    (noteRequested)="noteRequested.emit($event)"
     [style.flex-grow]="100 - editorWidth()"
     tabindex="0"
     [markdown]="previewMarkdown()"
