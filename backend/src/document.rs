@@ -46,6 +46,15 @@ pub fn excerpt(prefix: &str) -> String {
 fn parse(yaml: &str) -> Option<Value> {
     serde_yaml_ng::from_str(yaml).ok()
 }
+pub fn template_label(prefix: &str) -> Option<String> {
+    if !prefix.contains("show_template_in_explorer") {
+        return None;
+    }
+    let doc = parse(&HEADER.captures(prefix)?[1])?;
+    let label = doc["show_template_in_explorer"].as_str()?.trim();
+    (!label.is_empty()).then(|| label.to_owned())
+}
+
 pub fn metadata(markdown: &str) -> (Vec<String>, bool) {
     let Some(doc) = HEADER.captures(markdown).and_then(|c| parse(&c[1])) else {
         return Default::default();
@@ -70,21 +79,39 @@ pub fn identity(markdown: &str, project: &str, note: &str) -> String {
     } else {
         "\n"
     };
-    if let Some(yaml) = HEADER.captures(markdown).and_then(|c| c.get(1))
-        && let Some(updated) = patch(yaml.as_str(), project, note, newline)
-    {
-        let mut result = markdown.to_owned();
-        result.replace_range(yaml.range(), &updated);
-        return result;
-    }
     let (bom, rest) = markdown.split_at(if markdown.starts_with('\u{feff}') {
         3
     } else {
         0
     });
-    format!(
-        "{bom}---{newline}project_id: {project}{newline}note_id: {note}{newline}---{newline}{rest}"
-    )
+    let generated =
+        format!("---{newline}project_id: {project}{newline}note_id: {note}{newline}---{newline}");
+    let wrapped = rest.strip_prefix(&generated);
+    static BLANK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A(?:[ \t]*\r?\n)+").unwrap());
+    let candidate = BLANK.replace(wrapped.unwrap_or(rest), "");
+    if let Some(yaml) = HEADER.captures(&candidate).and_then(|c| c.get(1)) {
+        if candidate.len() != rest.len() {
+            let doc = parse(yaml.as_str()).unwrap_or_default();
+            if wrapped.is_some()
+                && (doc["project_id"].as_str() != Some(project)
+                    || doc["note_id"].as_str() != Some(note))
+            {
+                return markdown.to_owned();
+            }
+            if !doc.as_mapping().is_some_and(|map| !map.is_empty()) {
+                return format!("{bom}{generated}{rest}");
+            }
+        }
+        if let Some(updated) = patch(yaml.as_str(), project, note, newline) {
+            let mut result = candidate.to_string();
+            result.replace_range(yaml.range(), &updated);
+            return format!("{bom}{result}");
+        }
+    }
+    if wrapped.is_some() {
+        return markdown.to_owned();
+    }
+    format!("{bom}{generated}{rest}")
 }
 
 // Use parser spans to edit only root identity values. Never reserialize user YAML.

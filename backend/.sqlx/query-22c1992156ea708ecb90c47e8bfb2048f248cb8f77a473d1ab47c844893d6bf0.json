@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT json_build_object('id',id,'projectId',project,'notebookId',coalesce(folder,project),\n  'title',title,'revision',revision,'updatedAt',updated_at,'tags',tags,\n  'project',(SELECT name FROM projects WHERE id=notes.project)) AS \"summary!\",left(markdown,512) AS \"excerpt!\"\nFROM notes WHERE template AND NOT archived AND ($1::text[] IS NULL OR project=ANY($1))\nORDER BY title\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "summary!",
+        "type_info": "Json"
+      },
+      {
+        "ordinal": 1,
+        "name": "excerpt!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "22c1992156ea708ecb90c47e8bfb2048f248cb8f77a473d1ab47c844893d6bf0"
+}

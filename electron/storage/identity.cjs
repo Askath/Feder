@@ -11,21 +11,33 @@ function generateId(prefix) {
 function withIdentity(markdown, projectId, noteId) {
   const newline = markdown.includes('\r\n') ? '\r\n' : '\n';
   const fields = { project_id: projectId, note_id: noteId };
-  const header = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)(?<=\n)---[ \t]*(?=\r?\n|$)/.exec(markdown);
   const lines = Object.entries(fields).map(([key, id]) => key + ': ' + id);
+  const bom = markdown.startsWith('\uFEFF') ? '\uFEFF' : '';
+  const generated = ['---', ...lines, '---', ''].join(newline);
+  // A deleted header can leave blank lines before the real YAML. Only unwrap
+  // an existing generated header if the next mapping identifies the same note.
+  const wrapped = markdown.startsWith(bom + generated);
+  const offset = bom.length + (wrapped ? generated.length : 0);
+  const candidate = markdown.slice(offset).replace(/^(?:[ \t]*\r?\n)+/, '');
+  const header = /^---[ \t]*\r?\n([\s\S]*?)(?<=\n)---[ \t]*(?=\r?\n|$)/.exec(candidate);
   function prepend() {
-    const bom = markdown.startsWith('\uFEFF') ? '\uFEFF' : '';
-    return bom + ['---', ...lines, '---', markdown.slice(bom.length)].join(newline);
+    return wrapped ? markdown : bom + generated + markdown.slice(bom.length);
   }
   if (!header) return prepend();
   const yaml = header[1];
-  const start = markdown.indexOf('\n') + 1;
   const doc = parseDocument(yaml, { keepSourceTokens: true });
   const map = doc.contents;
   if (doc.errors.length || (map && !isMap(map))) {
     // Preserve malformed YAML or a non-mapping thematic break verbatim as body.
     return prepend();
   }
+  if (wrapped && (doc.get('project_id') !== projectId || doc.get('note_id') !== noteId))
+    return markdown;
+  if (candidate.length !== markdown.length - bom.length) {
+    if (!map?.items.length) return prepend();
+    markdown = bom + candidate;
+  }
+  const start = markdown.indexOf('\n') + 1;
   const missing = [];
   const edits = [];
   const reserved = Object.keys(fields).map((key) => doc.get(key, true));

@@ -1,6 +1,7 @@
+import { parseFederLink } from '../notes/feder-link';
 import { translate } from '../../language';
 import { resolveTheme } from '../../themes/themes';
-import rehypeSanitize from 'rehype-sanitize';
+import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import rehypeStringify from 'rehype-stringify';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
@@ -11,7 +12,12 @@ const markdownToHtml = unified()
   .use(remarkParse)
   .use(remarkGfm)
   .use(remarkRehype)
-  .use(rehypeSanitize);
+  .use(rehypeSanitize, {
+    protocols: {
+      ...defaultSchema.protocols,
+      href: [...(defaultSchema.protocols?.['href'] ?? []), 'feder'],
+    },
+  });
 
 const decoratePreview: Plugin<[], ReturnType<typeof markdownToHtml.runSync>> = () => (tree) => {
   for (const node of tree.children) {
@@ -26,6 +32,13 @@ type HtmlNode = ReturnType<typeof markdownToHtml.runSync>['children'][number];
 
 function decorateElement(node: HtmlNode): void {
   if (node.type !== 'element') return;
+  if (
+    node.tagName === 'a' &&
+    /^feder:/i.test(node.properties.href ?? '') &&
+    !parseFederLink(node.properties.href ?? '')
+  ) {
+    delete node.properties.href;
+  }
   if (node.tagName === 'img') {
     const src = node.properties.src ?? '';
     if (!/^https?:\/\//i.test(src)) {

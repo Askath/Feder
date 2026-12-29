@@ -25,6 +25,19 @@ fn revision(v: &Value) -> bool {
         .is_some_and(|n| (1..=9_007_199_254_740_991).contains(&n))
 }
 impl Request {
+    pub fn public_link(&self) -> bool {
+        fn public(value: &Value, prefix: char) -> bool {
+            value.as_str().is_some_and(|s| {
+                s.len() == 13
+                    && s.starts_with(prefix)
+                    && s[1..]
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            })
+        }
+        self.method == "openNote" && public(&self.args[0], 'p') && public(&self.args[1], 'n')
+    }
+
     pub fn project(&self) -> &str {
         self.args
             .first()
@@ -110,6 +123,7 @@ impl Request {
             let denied = match self.method.as_str() {
                 "getProjects" | "libraryVersion" | "listTemplates" | "readTemplate" => false,
                 "createProject" => true,
+                "openNote" if self.public_link() => false, // Link lookup checks the resolved project grant.
                 _ => !scope.iter().any(|p| p == self.project()),
             };
             if denied {

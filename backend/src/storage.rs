@@ -35,6 +35,13 @@ pub async fn note(db: &mut PgConnection, p: &str, id: &str) -> Result<Value, App
     )
 }
 
+fn template_label(mut summary: Value, prefix: &str) -> Value {
+    if let Some(label) = document::template_label(prefix) {
+        summary["templateType"] = json!(label);
+    }
+    summary
+}
+
 pub async fn perform(
     db: &mut PgConnection,
     r: &Request,
@@ -62,9 +69,12 @@ pub async fn perform(
                 .await?
         ),
         "listTemplates" => Value::Array(
-            sqlx::query_file_scalar!("queries/notes/templates.sql", allowed)
+            sqlx::query_file!("queries/notes/templates.sql", allowed)
                 .fetch_all(db)
-                .await?,
+                .await?
+                .into_iter()
+                .map(|row| template_label(row.summary, &row.excerpt))
+                .collect(),
         ),
         "readTemplate" => {
             let markdown = sqlx::query_file_scalar!("queries/notes/template.sql", p, allowed)
@@ -91,7 +101,7 @@ pub async fn perform(
             let notes: Vec<_> = rows
                 .into_iter()
                 .map(|row| {
-                    let mut summary = row.summary;
+                    let mut summary = template_label(row.summary, &row.excerpt);
                     if row.archived {
                         summary["archived"] = json!(true)
                     }
@@ -112,6 +122,12 @@ pub async fn perform(
                 .fetch_one(&mut *db)
                 .await?;
             search::bodies(db, p, text(&args[0]["query"])?).await?
+        }
+        "openNote" if r.public_link() => {
+            let link = sqlx::query_file!("queries/notes/link.sql", p, text(&args[1])?, allowed)
+                .fetch_one(&mut *db)
+                .await?;
+            note(db, &link.project, &link.id).await?
         }
         "openNote" => note(db, p, text(&args[1])?).await?,
         "changedNote" => {

@@ -6,7 +6,7 @@ import type { NoteSummary, ProjectAction } from '../../notes.types';
 export type EditorAction =
   | { kind: 'new' }
   | { kind: 'temporary' }
-  | { kind: 'open'; noteId: string; projectId?: string }
+  | { kind: 'open'; noteId: string; projectId?: string; fromLink?: boolean }
   | { kind: 'import'; projectId: string }
   | ProjectAction;
 

@@ -42,6 +42,7 @@ export interface NoteSummary {
   title: string;
   revision: number;
   excerpt?: string;
+  templateType?: string;
   isTemplate?: boolean;
   archived?: boolean;
   project?: string;

@@ -463,6 +463,52 @@ const starterTitles = [
   'Refactoring plan',
 ];
 
+test('shows template types on starter templates and ordinary notes', (t) => {
+  const library = openLibrary(directory(t));
+  t.after(() => library.close());
+  assert.deepEqual(
+    library.listTemplates().map((note) => note.templateType),
+    ['bug_fix', 'code_exploration', 'implementation_plan', 'refactoring_plan'],
+  );
+  const { id } = library.createProject('Labels');
+  library.importNote(id, 'Typed', '---\nshow_template_in_explorer: code_exploration\n---\nBody');
+  library.importNote(id, 'Invalid', '---\nshow_template_in_explorer: [no]\n---\nBody');
+  library.importNote(id, 'Plain', 'show_template_in_explorer: hidden');
+  const notes = library.getExplorer(id).notes;
+  assert.deepEqual(
+    notes
+      .filter((note) => note.templateType)
+      .map((note) => [note.title, note.templateType, note.excerpt]),
+    [['Typed', 'code_exploration', 'Body']],
+  );
+});
+
+test('adds labels to untouched older starters only once', (t) => {
+  const root = directory(t);
+  let library = openLibrary(root);
+  library.close();
+  const db = new DatabaseSync(join(root, 'notes.sqlite'));
+  db.exec(`
+    DELETE FROM settings WHERE key='starter-template-labels';
+    UPDATE notes SET markdown=replace(markdown, '  show_template_in_explorer: bug_fix' || char(10), '')
+      WHERE id='template-bugfix';
+    UPDATE notes SET revision=2, markdown='---' || char(10) || '  template: yes' || char(10) || '---'
+      WHERE id='template-refactor';
+  `);
+  db.close();
+  library = openLibrary(root);
+  library.close();
+  library = openLibrary(root);
+  t.after(() => library.close());
+  const bug = library.readNote('default', 'template-bugfix');
+  assert.equal(bug.revision, 2);
+  assert.match(bug.markdown, /show_template_in_explorer: bug_fix/);
+  assert.doesNotMatch(
+    library.readNote('default', 'template-refactor').markdown,
+    /show_template_in_explorer/,
+  );
+});
+
 test('the plan template explains lifecycle tags without becoming a draft task', (t) => {
   const library = openLibrary(directory(t));
   t.after(() => library.close());
@@ -1444,4 +1490,24 @@ test('an attachment must still belong to the authorized project and note when co
   );
   assert.deepEqual(desktop.readNote('default', id), current);
   assert.deepEqual(readdirSync(join(root, 'attachments')), []);
+});
+
+test('saving after deleting a duplicate header reuses the remaining front matter', () => {
+  const { withIdentity } = require('./identity.cjs');
+  const save = (text) => withIdentity(text, 'p123456789abc', 'n123456789abc');
+  for (const eol of ['\n', '\r\n']) {
+    const ids = ['project_id: p123456789abc', 'note_id: n123456789abc'];
+    const header = ['---', ...ids, '---', ''].join(eol);
+    const note = ['---', ...ids, 'tags: postgres', '---', '', 'Body'].join(eol);
+    assert.equal(save(eol + note), note);
+    assert.equal(save(header + eol + note), note);
+    assert.equal(save(' ' + eol + note.replace(ids.join(eol) + eol, '')), note);
+    assert.equal(save(note), note);
+    const body = eol + '---' + eol + 'ordinary text' + eol + '---';
+    assert.equal(save(body), header + body);
+    assert.equal(
+      save(header + eol + note.replace('n123456789abc', 'n000000000000')),
+      header + eol + note.replace('n123456789abc', 'n000000000000'),
+    );
+  }
 });
