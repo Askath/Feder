@@ -29,7 +29,17 @@ See `docs/spec/architecture.md` for the target architecture. The app is macOS-fi
 
 ## Build, Test, and Development Commands
 
-Use pnpm, as configured in `angular.json` and `pnpm-lock.yaml`.
+Use the root `justfile` as the entry point for pnpm commands. Keep recipes in sync with the project scripts.
+
+- `just setup` installs the locked desktop, backend and website dependencies.
+- `just check` runs `just lint` and `just build`.
+- `just test --include=src/app/app.spec.ts` runs a focused Angular test file.
+- `just test-main` checks Electron types and runs main process tests.
+- `just test-postgres` requires `TEST_DATABASE_URL` pointing to a disposable database.
+- `just fmt <files>` formats selected files. Preserve vendored skill files unchanged.
+- `just run` builds and launches Electron.
+
+Underlying pnpm commands follow.
 
 - `pnpm install`: install dependencies.
 - `pnpm start`: start the Angular development server.
@@ -122,6 +132,19 @@ Write functional, maintainable, performant, and accessible code following Angula
 - Prefer the `@Service` decorator over `@Injectable({providedIn: 'root'})` for new singleton services (Angular v22+)
 - Use the `inject()` function instead of constructor injection
 
-## Feder MCP
+## Feder planning and approval
 
-Use the Feder project (`pa5227bf9b856`) by default for this repository.
+Use Feder project `pa5227bf9b856` for requirements, decisions and plans. Read the relevant notes first.
+
+- For each implementation task, including fixes, refactors and tests, use `fill-out-template` and the Feder Implementation plan template. If the project or template is unavailable, report the blocker.
+- Verify the scope, files, phases and checks against the checkout. Save the draft and share it for explicit approval. A task request, status tag or resolved decision alone does not approve the plan.
+- Before approval, limit work to read-only investigation and planning. Explicitly requested tooling setup is separate. Do not scaffold product features, run product migrations or make implementation commits.
+- Record the approved revision and scope. On resume, reread the plan and confirm the current request authorizes continuation. Seek renewed approval for scope changes.
+- Update the same note with revision checks after each phase. Record checks, failures and deviations. Mark complete only after all approved phases and checks pass.
+
+## Workflow conventions
+
+- Keep Angular and Electron for the desktop. Use Raven components and theme tokens with Tailwind. The planned PostgreSQL API uses Rust and Axum by developer choice.
+- Use CodeGraph for callers and dependencies, context-mode for large outputs and Projectmem for technical issues and verified fixes.
+- Reuse existing code and keep changes focused. Preserve unrelated work. Keep credentials, personal paths and library data out of Git.
+- Review the diff before committing. Respect branch protections and push only when authorized.
