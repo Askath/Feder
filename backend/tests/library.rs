@@ -20,11 +20,11 @@ async fn fixture() -> Router {
         .connect(&std::env::var("TEST_DATABASE_URL").expect("use a disposable PostgreSQL database"))
         .await
         .unwrap();
-    sqlx::query("CREATE TEMP TABLE projects (id text, name text)")
+    sqlx::query("CREATE TEMP TABLE projects (id text, name text, public_id text)")
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO projects VALUES ('default','Default project'),('alpha','Alpha')")
+    sqlx::query("INSERT INTO projects VALUES ('default','Default project','p000000000001'),('alpha','Alpha','p000000000002')")
         .execute(&pool)
         .await
         .unwrap();

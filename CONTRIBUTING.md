@@ -121,5 +121,6 @@ Read [security reporting](SECURITY.md) and [desktop security](docs/spec/security
 ## MCP integration
 
 The [standalone MCP repository](https://github.com/Askath/Feder-MCP) owns the server,
-contract tests, skills and examples. [PostgreSQL support](https://github.com/Askath/Feder-MCP/issues/9)
-is pending. Desktop concurrency tests use a second authenticated HTTP client.
+contract tests, skills and examples. Run its integration tests with
+`FEDER_CHECKOUT` set to this checkout and the disposable PostgreSQL test environment
+configured. See the [MCP guide](docs/site/mcp.md) for client setup.

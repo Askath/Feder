@@ -510,3 +510,28 @@ if (!proxy) {
     assert.deepEqual(await client.searchNoteBodies({ projectId, query: long }), []);
   });
 }
+
+if (!proxy)
+  test('MCP public IDs, project isolation and atomic edits', async (t) => {
+    const pool = await seed(t),
+      origin = await rust(t, pool);
+    const call = (method, ...args) => request(origin, method, args);
+    assert.deepEqual(await call('publicProjects'), [
+      200,
+      { result: [{ ...alpha, publicId: 'p000000000001' }] },
+    ]);
+    assert.equal((await call('publicExplorer', 'default'))[0], 400);
+    const api = httpLibrary(origin, scoped);
+    const n = await api.saveNote({ projectId: 'alpha', title: 'MCP', markdown: 'first' });
+    const row = (await call('publicExplorer', 'alpha'))[1].result.notes[0];
+    assert.ok(n.markdown.includes(row.publicId));
+    const folder = await api.createFolder('alpha', 'Move', null);
+    const move = ['moveNote', 'alpha', n.id, folder.id, 1, null];
+    assert.equal((await call(...move))[0], 200);
+    assert.equal((await call(...move))[0], 409);
+    const image = ['appendImage', 'alpha', n.id, pixel.toString('base64'), 1, 'Alt'];
+    assert.equal((await call(...image))[0], 200);
+    assert.equal((await call(...image))[0], 409);
+    assert.equal((await pool.query('SELECT id FROM images')).rowCount, 1);
+    assert.match((await api.openNote('alpha', n.id)).markdown, /!\[Alt\]\(attachment\//);
+  });

@@ -26,7 +26,7 @@ test('missing credentials leave settings accessible without creating a SQLite li
   await settings.getByRole('button', { name: 'Library', exact: true }).click();
   await expect(settings.getByLabel('Server URL')).toHaveValue('http://127.0.0.1:3131');
   await expect(settings.getByLabel('Access token')).toHaveAttribute('required', '');
-  await expect(settings.getByText(/MCP cannot access/)).toBeVisible();
+  await expect(settings.getByText(/Configure Feder-MCP separately/)).toBeVisible();
   await expectNoAccessibilityViolations(window);
   await window.screenshot({ path: test.info().outputPath('recovery.png') });
 });

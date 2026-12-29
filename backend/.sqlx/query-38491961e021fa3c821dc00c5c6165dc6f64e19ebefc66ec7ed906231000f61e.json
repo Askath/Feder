@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT public_id,title,markdown,revision,updated_at,archived\nFROM notes WHERE project=$1 AND id=$2 FOR UPDATE\n",
+  "query": "SELECT public_id,title,markdown,revision,updated_at,archived,folder\nFROM notes WHERE project=$1 AND id=$2 FOR UPDATE\n",
   "describe": {
     "columns": [
       {
@@ -32,6 +32,11 @@
         "ordinal": 5,
         "name": "archived",
         "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "folder",
+        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -46,8 +51,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "2f9809b39c54c5eb1e542aa99ad7fee043089ce49bb1e8a39f9fd195e7212fed"
+  "hash": "38491961e021fa3c821dc00c5c6165dc6f64e19ebefc66ec7ed906231000f61e"
 }
