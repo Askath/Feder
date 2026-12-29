@@ -9,7 +9,7 @@ const workflow = (name) => readFileSync(join(directory, name), 'utf8');
 test('pin all external actions and keep release environments out of PRs', () => {
   for (const name of readdirSync(directory)) {
     const source = workflow(name);
-    for (const [, action] of source.matchAll(/uses:\s*(\S+)/g))
+    for (const [, action] of source.matchAll(/\buses:\s*(\S+)/g))
       assert.match(action, /@[a-f0-9]{40}$/);
     if (parse(source).on.pull_request !== undefined || 'pull_request' in parse(source).on)
       assert.doesNotMatch(source, /secrets\.|environment:/);

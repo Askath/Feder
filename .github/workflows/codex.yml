@@ -1,0 +1,39 @@
+name: Publish Codex review status
+
+on:
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  pull-requests: read
+  statuses: write
+
+jobs:
+  review:
+    if: >-
+      github.event.issue.pull_request &&
+      github.event.comment.user.id == 199175422 &&
+      github.event.sender.id == 199175422 &&
+      startsWith(github.event.comment.body, '<!-- codex-pull-request-review-summary -->')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Report the Codex connector's review on the reviewed commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.issue.number }}
+          BODY: ${{ github.event.comment.body }}
+          URL: ${{ github.event.comment.html_url }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          state=$(jq -Rrn --arg head "$head" '
+            inputs | capture("^<!-- codex-review-state:v1 (?<data>.*) -->$")
+            | .data | fromjson | .code_review | select(.commit_sha == $head)
+            | if .status == "completed" then
+                if .has_unresolved_findings == false then "success" else "failure" end
+              elif .status == "failed" then "error"
+              else "pending" end
+          ' <<< "$BODY")
+          [[ -n "$state" ]] || exit 0
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$head" -f context="Codex review" \
+            -f state="$state" -f target_url="$URL"
