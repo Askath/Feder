@@ -837,19 +837,28 @@ export class App implements AfterViewInit {
     this.openRequested.set('templates');
   }
 
-  protected applyTemplate({ id, body }: { id: string; body: string }): void {
+  protected applyTemplate({
+    id,
+    body,
+    templateType,
+  }: {
+    id: string;
+    body: string;
+    templateType?: string;
+  }): void {
     if (this.viewMode() === 'preview') this.viewMode.set('split');
     const editor = this.editor();
     const range = this.templateRange;
-    // Only initialize a blank plan. Never insert a second YAML block into an existing note.
-    if (editor && id === 'template-implementation-plan') {
-      const text = editor.markdown;
-      if (!text || (range?.from === 0 && range.to === text.length)) {
+    const text = editor?.markdown;
+    if (text === '' || (range?.from === 0 && range.to === text?.length)) {
+      const fields = [];
+      if (templateType) fields.push('show_template_in_explorer: ' + JSON.stringify(templateType));
+      if (id === 'template-implementation-plan') {
+        fields.push('tags: ["status:draft"]');
         // Previously seeded templates can still contain the original state line.
-        body =
-          '---\ntags: ["status:draft"]\n---\n\n' +
-          body.replace(/^## Status\n\nState: draft$/m, '## Status');
+        body = body.replace(/^## Status\n\nState: draft$/m, '## Status');
       }
+      if (fields.length) body = ['---', ...fields, '---', '', body].join('\n');
     }
     editor?.insertMarkdown(body, range);
     void this.offerFileRequest();
@@ -925,9 +934,9 @@ export class App implements AfterViewInit {
         const projectId = action.projectId ?? this.library.projectId();
         if (!this.notes || !projectId) throw new Error('Project not found');
         note = await this.notes.openNote(projectId, action.noteId);
-        if (projectId !== this.library.projectId()) {
-          await this.library.switchProject({ kind: 'open-project', projectId });
-          this.section.set('templates');
+        if (note.projectId !== this.library.projectId()) {
+          await this.library.switchProject({ kind: 'open-project', projectId: note.projectId });
+          this.section.set(action.fromLink ? 'all' : 'templates');
         }
       }
       if (this.lifetime.destroyed) return;

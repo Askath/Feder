@@ -93,6 +93,14 @@ it('maps the existing cursor through remote edits without marking the editor dir
   component.applySavedMarkdown('new begin middle end', applySavedMarkdown);
   expect(view.state.selection.main.anchor).toBe(16);
   expect(component.markdown).toBe('new begin middle end');
+  const added = () => host.querySelector('.cm-remote-addition')?.textContent;
+  expect(added()).toBe('new ');
+  component.applySavedMarkdown('new begin middle end again', applySavedMarkdown);
+  expect(added()).toBe(' again');
+  component.applySavedMarkdown('new begin middle end', applySavedMarkdown);
+  expect(added()).toBeUndefined();
+  component.applySavedMarkdown('local begin middle end', applyLocalSave);
+  expect(added()).toBeUndefined();
   expect(edited).not.toHaveBeenCalled();
   fixture.destroy();
 });
