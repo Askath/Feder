@@ -39,15 +39,24 @@ const methods = [
   'addImage',
   'readImage',
 ];
-function httpLibrary(url, token, directory = undefined) {
-  const endpoint = new URL('/library', url);
-  const profile = cloudProfile(endpoint.origin, directory);
+function serverOrigin(value) {
+  const url = new URL(value);
   if (
-    !token ||
-    (endpoint.protocol !== 'https:' &&
-      !(endpoint.protocol === 'http:' && endpoint.hostname === '127.0.0.1'))
+    (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1')) ||
+    url.username ||
+    url.password ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash
   )
-    throw Error('Use HTTPS or loopback with a token');
+    throw Error('Invalid server address');
+  return url.origin;
+}
+
+function httpLibrary(url, token, directory = undefined) {
+  if (!token) throw Error('Missing library token');
+  const endpoint = new URL('/library', serverOrigin(url));
+  const profile = cloudProfile(endpoint.origin, directory);
   const pending = pendingWrites(directory, endpoint.origin, token);
   async function send(method, args, signal, operationId) {
     const response = await fetch(endpoint, {
@@ -127,4 +136,4 @@ function httpLibrary(url, token, directory = undefined) {
     importNote: (projectId, title, markdown) => library.importNote({ projectId, title, markdown }),
   };
 }
-module.exports = { httpLibrary, methods, creates };
+module.exports = { httpLibrary, methods, creates, serverOrigin };

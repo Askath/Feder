@@ -1,22 +1,8 @@
-const { join, dirname } = require('node:path');
+const { dirname } = require('node:path');
 const { readFileSync, writeFileSync, renameSync, rmSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');
-const { httpLibrary } = require('./http-library.cjs');
+const { httpLibrary, serverOrigin } = require('./http-library.cjs');
 const { responses } = require('./ipc-schemas.js');
-
-function serverOrigin(value) {
-  const url = new URL(value);
-  if (
-    (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1')) ||
-    url.username ||
-    url.password ||
-    url.pathname !== '/' ||
-    url.search ||
-    url.hash
-  )
-    throw Error('Invalid server address');
-  return url.origin;
-}
 
 // Only the main process can resolve saved credentials. Pin them to one origin.
 class LibraryConnection {
@@ -27,26 +13,28 @@ class LibraryConnection {
     this.connect = connect;
     this.client = undefined;
     this.sessionToken = '';
+    this.config = {
+      remote: true,
+      url: env.FEDER_LIBRARY_URL ?? 'http://127.0.0.1:3131',
+      encrypted: '',
+    };
     try {
       const saved = JSON.parse(readFileSync(file, 'utf8'));
-      if (typeof saved.remote !== 'boolean' || typeof saved.url !== 'string')
-        throw Error('Invalid connection');
-      this.config = saved;
-    } catch (error) {
-      // Never silently send writes to SQLite when the selected profile cannot be opened.
-      this.config = {
-        remote: error.code !== 'ENOENT' || !!env.FEDER_LIBRARY_URL,
-        url: env.FEDER_LIBRARY_URL ?? '',
-      };
+      if (saved.remote === true && typeof saved.url === 'string') {
+        this.announced = true;
+        if (saved.url) this.config = saved;
+      }
+    } catch {
+      // A missing or unreadable profile can be repaired from Settings.
     }
   }
-  // The keyring fallback and environment-only mode have no persistent
-  // remote flag. Publish only the PID so MCP can detect a live cloud session.
-  announce(remote = this.remote) {
-    const marker = join(dirname(this.file), 'cloud-session.json');
-    if (remote) writeFileSync(marker, JSON.stringify({ pid: process.pid }), { mode: 0o600 });
-    else rmSync(marker, { force: true });
+
+  announce() {
+    // MCP rechecks this flag even after the desktop exits. An empty URL
+    // leaves environment-only configuration free to change between launches.
+    if (!this.announced) writeProfile(this.file, { remote: true, url: '' });
   }
+
   secure() {
     try {
       return (
@@ -92,14 +80,12 @@ class LibraryConnection {
     }
     return this.envToken(origin);
   }
-  get remote() {
-    return this.config.remote;
-  }
   current() {
-    if (!this.remote) return undefined;
     if (!this.client) {
       const origin = serverOrigin(this.config.url);
-      this.client = this.connect(origin, this.credential(origin), dirname(this.file));
+      const token = this.credential(origin);
+      if (!token) throw Error('Missing library token');
+      this.client = this.connect(origin, token, dirname(this.file));
     }
     return this.client;
   }
@@ -107,45 +93,26 @@ class LibraryConnection {
     if (this.busy) throw Error('Already switching');
     this.busy = true;
     try {
-      let next = { ...this.config, remote: false };
-      let candidate;
-      let sessionToken = this.sessionToken;
-      if (choice.remote) {
-        const origin = serverOrigin(choice.url);
-        const token = choice.token.trim() || this.credential(origin);
-        if (!token) throw Error('Missing token');
-        candidate = this.connect(origin, token, dirname(this.file));
-        const projects = responses['get-projects'].parse(await candidate.getProjects());
-        if (!projects.projects.some((p) => p.id === projects.lastProjectId))
-          throw Error('No accessible project');
-        next = { remote: true, url: origin };
-        sessionToken = '';
-        if (token !== this.envToken(origin)) {
-          if (this.secure()) {
-            next.encrypted = this.vault
-              .encryptString(JSON.stringify({ origin, token }))
-              .toString('base64');
-          } else {
-            sessionToken = token;
-          }
+      if (!choice.remote) throw Error('A server is required');
+      const origin = serverOrigin(choice.url);
+      const token = choice.token.trim() || this.credential(origin);
+      if (!token) throw Error('Missing token');
+      const candidate = this.connect(origin, token, dirname(this.file));
+      const projects = responses['get-projects'].parse(await candidate.getProjects());
+      if (!projects.projects.some((p) => p.id === projects.lastProjectId))
+        throw Error('No accessible project');
+      const next = { remote: true, url: origin };
+      let sessionToken = '';
+      if (token !== this.envToken(origin)) {
+        if (this.secure()) {
+          next.encrypted = this.vault
+            .encryptString(JSON.stringify({ origin, token }))
+            .toString('base64');
+        } else {
+          sessionToken = token;
         }
       }
-      const temp = this.file + '.' + randomUUID();
-      try {
-        writeFileSync(temp, JSON.stringify(sessionToken ? { ...next, remote: false } : next), {
-          mode: 0o600,
-          flag: 'wx',
-        });
-        this.announce(next.remote);
-        try {
-          renameSync(temp, this.file);
-        } catch (error) {
-          this.announce();
-          throw error;
-        }
-      } finally {
-        rmSync(temp, { force: true });
-      }
+      writeProfile(this.file, next);
       this.config = next;
       this.client = candidate;
       this.sessionToken = sessionToken;
@@ -154,4 +121,14 @@ class LibraryConnection {
     }
   }
 }
-module.exports = { LibraryConnection };
+function writeProfile(file, data) {
+  const temp = file + '.' + randomUUID();
+  try {
+    writeFileSync(temp, JSON.stringify(data), { mode: 0o600, flag: 'wx' });
+    renameSync(temp, file);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+module.exports = { LibraryConnection, writeProfile };

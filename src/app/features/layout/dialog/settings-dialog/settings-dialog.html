@@ -407,7 +407,6 @@
           <app-library-settings
             [disabled]="saving() || !!importing()"
             (changed)="choice.set($event)"
-            (maintain)="maintainLibrary($event)"
           />
         }
       } @else if (page() === 'keys') {
