@@ -170,4 +170,4 @@ async function restoreLibrary(db, directory, folder, options) {
     snapshot.close();
   }
 }
-module.exports = { exportLibrary, restoreLibrary, nextRevision };
+module.exports = { validateBackup, exportLibrary, restoreLibrary, nextRevision };

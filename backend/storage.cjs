@@ -1,6 +1,3 @@
-const { readFileSync, constants } = require('node:fs');
-const { join } = require('node:path');
-const { DatabaseSync } = require('node:sqlite');
 const { randomUUID, randomBytes } = require('node:crypto');
 const { indexBody, searchBodies } = require('./search.cjs');
 const { upgrade, folderKey } = require('./migrations.cjs');
@@ -10,7 +7,7 @@ const {
   parseTags,
   markdownBody,
   explorerExcerpt,
-} = require('../electron/storage/notes.cjs');
+} = require('../electron/storage/markdown.cjs');
 const { attachmentDestinations } = require('../electron/storage/attachment-markdown.cjs');
 const publicId = (prefix) => prefix + randomBytes(6).toString('hex');
 const fields =
@@ -43,62 +40,13 @@ async function insert(db, n) {
   return note;
 }
 
-async function initialize(db, source) {
+async function initialize(db) {
   await upgrade(db);
-  if ((await db.query('SELECT 1 FROM projects LIMIT 1')).rowCount) {
-    if (source) throw Error('Migrate only into an empty database');
-    return;
-  }
-  if (!source) {
+  if (!(await db.query('SELECT 1 FROM projects LIMIT 1')).rowCount) {
     await db.query(
       "INSERT INTO projects(id,name,public_id) VALUES('default','Default project',$1)",
       [publicId('p')],
     );
-    return;
-  }
-  const sqlite = new DatabaseSync(join(source, 'notes.sqlite'), { readOnly: true });
-  try {
-    sqlite.exec('BEGIN');
-    const rows = (table) => sqlite.prepare('SELECT * FROM ' + table).iterate();
-    const setting = (key) =>
-      sqlite.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value;
-    if (sqlite.prepare('PRAGMA user_version').get().user_version !== 1)
-      throw Error('Unsupported schema');
-    for (const p of rows('projects'))
-      await db.query('INSERT INTO projects(id,public_id,name,sort) VALUES($1,$2,$3,$4)', [
-        p.id,
-        p.public_id,
-        p.name,
-        setting('explorer-sort:' + p.id) ?? 'recent',
-      ]);
-    for (const f of rows('notebooks'))
-      if (f.project_id !== f.id)
-        await db.query(
-          'INSERT INTO folders(project,id,name,parent,name_key) VALUES($1,$2,$3,$4,$5)',
-          [f.project_id, f.id, f.name, f.parent_id, folderKey(f.name)],
-        );
-    for (const n of rows('notes')) await insert(db, n);
-    if (sqlite.prepare("SELECT 1 FROM sqlite_schema WHERE name='note_history'").get())
-      for (const h of rows('note_history'))
-        await db.query('INSERT INTO history VALUES($1,$2,$3,$4)', [
-          h.note_id,
-          h.revision,
-          h.updated_at,
-          h.markdown,
-        ]);
-    for (const i of rows('images')) {
-      if (!/^[a-f0-9-]{36}$/.test(i.id)) throw Error('Invalid image');
-      await db.query('INSERT INTO images VALUES($1,$2,$3,$4)', [
-        i.id,
-        i.note_id,
-        i.mime,
-        readFileSync(join(source, 'attachments', i.id), {
-          flag: constants.O_RDONLY | constants.O_NOFOLLOW,
-        }),
-      ]);
-    }
-  } finally {
-    sqlite.close();
   }
 }
 
@@ -371,4 +319,4 @@ async function perform(db, method, args, allowed) {
       throw Error('Unavailable');
   }
 }
-module.exports = { initialize, perform };
+module.exports = { initialize, insert, perform };

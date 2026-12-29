@@ -13,34 +13,9 @@ const { mkdir, readFile, unlink, writeFile } = require('node:fs/promises');
 const { constants, rmSync, readdirSync, readFileSync } = require('node:fs');
 const { extname, join, parse } = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
-const { isScalar, isSeq, parseDocument } = require('yaml');
+const { parseFrontMatter, parseTags, markdownBody, explorerExcerpt } = require('./markdown.cjs');
 const schemaVersion = 1;
 const sampleNotes = require('./sample-notes.cjs');
-
-function parseFrontMatter(markdown) {
-  const frontMatter = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)(?<=\n)---[ \t]*(?=\r?\n|$)/.exec(markdown);
-  if (!frontMatter) return;
-  const document = parseDocument(frontMatter[1]);
-  if (!document.errors.length) return document;
-}
-
-function parseTags(document) {
-  if (!document) return [];
-  const field = document.get('tags', true);
-  const values = isSeq(field)
-    ? field.items.filter(isScalar).map(({ value }) => value)
-    : isScalar(field) && typeof field.value === 'string'
-      ? field.value.split(',')
-      : [];
-  const tags = new Map();
-  for (const value of values) {
-    if (typeof value !== 'string') continue;
-    const name = value.trim().normalize('NFC');
-    const key = name.toLowerCase();
-    if (name && !tags.has(key)) tags.set(key, name);
-  }
-  return [...tags.values()];
-}
 
 const defaultProjectId = 'default';
 const editorFontFamilies = new Set(['default', 'menlo', 'consolas', 'courier-new']);
@@ -72,25 +47,6 @@ const tagColumn = `(SELECT json_group_array(name ORDER BY position)
 
 function decodeTags(note) {
   return { ...note, tags: JSON.parse(note.tags) };
-}
-
-function markdownBody(markdown) {
-  const frontMatter = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?(?<=\n)---[ \t]*(?:\r?\n|$)/.exec(markdown);
-  return frontMatter ? markdown.slice(frontMatter[0].length).replace(/^\r?\n/, '') : markdown;
-}
-
-function explorerExcerpt(prefix) {
-  const body = markdownBody(prefix);
-  // A long header can outlast the 512-character SQL prefix. Omit the
-  // excerpt rather than displaying metadata or fetching the entire note.
-  if (body === prefix && /^\uFEFF?---[ \t]*(?:\r?\n|$)/.test(prefix)) return '';
-  return body
-    .replace(/^# .+?(?:\r?\n|$)/, '')
-    .replace(/!?\[([^\]]*)\]\([^)]+\)/g, '$1')
-    .replace(/[*#_`>]+/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 144);
 }
 
 // Bundled templates and legacy migration keep their original size compatibility.

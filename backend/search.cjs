@@ -1,4 +1,4 @@
-const { markdownBody } = require('../electron/storage/notes.cjs');
+const { markdownBody } = require('../electron/storage/markdown.cjs');
 
 function terms(text) {
   return (

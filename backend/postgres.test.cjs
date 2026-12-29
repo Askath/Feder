@@ -10,13 +10,20 @@ const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { perform } = require('./storage.cjs');
+const transaction = require('./transaction.cjs');
+const { upgrade } = require('./migrations.cjs');
+const { importSnapshot } = require('./import.cjs');
 const libraryContract = require('../electron/storage/library-contract.test.cjs');
 
 async function setup(t, source) {
   const pool = await database(t);
   const token = randomUUID();
   const scoped = randomUUID();
-  const server = await createBackend(pool, token, source, { [scoped]: ['default'] });
+  if (source) {
+    await transaction(pool, upgrade);
+    await importSnapshot(pool, source);
+  }
+  const server = await createBackend(pool, token, { [scoped]: ['default'] });
   t.after(() => server.close());
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -341,7 +348,7 @@ test('creation retries survive grant changes and check current access before eve
   const token = randomUUID();
   const otherToken = randomUUID();
   const serve = async (projects) => {
-    const server = await createBackend(pool, owner, undefined, {
+    const server = await createBackend(pool, owner, {
       [token]: projects,
       [otherToken]: ['default'],
     });
@@ -675,3 +682,152 @@ test(
     assert.deepEqual(await ledger(invalid), []);
   },
 );
+
+test('snapshot import is atomic, preserves the archive and survives PostgreSQL restore', async (t) => {
+  const { DatabaseSync } = require('node:sqlite');
+  const { readFileSync, writeFileSync } = require('node:fs');
+  const root = mkdtempSync(join(tmpdir(), 'feder-snapshot-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const source = openLibrary(root);
+  const { id: projectId } = source.createProject('Research');
+  source.setExplorerSort(projectId, 'name');
+  const parent = source.createFolder(projectId, 'Parent', null);
+  const child = source.createFolder(projectId, 'Child', parent.id);
+  const first = source.saveNote({ projectId, title: 'Draft', markdown: 'First version' });
+  source.moveNote(projectId, first.id, child.id);
+  const saved = source.saveNote({
+    projectId,
+    noteId: first.id,
+    expectedRevision: first.revision,
+    markdown: '---\ntags: [Study, Café]\n---\n# Second version\r\n',
+  });
+  const image = require('pngjs').PNG.sync.write({
+    width: 1,
+    height: 1,
+    data: Buffer.from([1, 2, 3, 255]),
+  });
+  const imageId = await source.addImage(projectId, saved.id, image, 'image/png');
+  await source.changeNoteArchive(projectId, saved.id, saved.revision, 'archive');
+  const folder = await source.exportLibrary(root);
+  source.close();
+  const file = join(folder, 'notes.sqlite');
+  const original = readFileSync(file);
+  const snapshot = new DatabaseSync(file, { readOnly: true });
+  t.after(() => snapshot.close());
+  const rows = (sql) =>
+    snapshot
+      .prepare(sql)
+      .all()
+      .map((row) => ({ ...row }));
+  const compare = async (db) => {
+    const query = async (sql) => (await db.query(sql)).rows;
+    assert.deepEqual(
+      await query('SELECT id,public_id,name FROM projects ORDER BY id'),
+      rows('SELECT id,public_id,name FROM projects ORDER BY id'),
+    );
+    assert.equal(
+      (await db.query('SELECT sort FROM projects WHERE id=$1', [projectId])).rows[0].sort,
+      'name',
+    );
+    assert.deepEqual(
+      await query('SELECT id,project,name,parent FROM folders ORDER BY id'),
+      rows(
+        'SELECT id,project_id AS project,name,parent_id AS parent FROM notebooks WHERE id<>project_id ORDER BY id',
+      ),
+    );
+    assert.deepEqual(
+      await query(
+        'SELECT id,public_id,project,folder,title,markdown,revision,created_at::float8,updated_at::float8,tags,archived FROM notes ORDER BY id',
+      ),
+      rows(
+        'SELECT id,public_id,project_id AS project,nullif(notebook_id,project_id) AS folder,title,markdown,revision,created_at,updated_at,archived FROM notes ORDER BY id',
+      ).map((n) => ({
+        ...n,
+        archived: Boolean(n.archived),
+        tags: snapshot
+          .prepare('SELECT name FROM note_tags WHERE note_id=? ORDER BY position')
+          .all(n.id)
+          .map((t) => t.name),
+      })),
+    );
+    assert.deepEqual(
+      await query(
+        'SELECT note,revision,updated_at::float8,markdown FROM history ORDER BY note,revision',
+      ),
+      rows(
+        'SELECT note_id AS note,revision,updated_at,markdown FROM note_history ORDER BY note_id,revision',
+      ),
+    );
+    assert.deepEqual(await query('SELECT * FROM images'), [
+      { id: imageId, note: saved.id, mime: 'image/png', bytes: image },
+    ]);
+  };
+  const db = await database(t);
+  await transaction(db, upgrade);
+  const attachment = join(folder, 'attachments', imageId);
+  rmSync(attachment);
+  await assert.rejects(importSnapshot(db, folder), /attachment/i);
+  writeFileSync(attachment, 'not a PNG');
+  await assert.rejects(importSnapshot(db, folder), /image|PNG/i);
+  writeFileSync(attachment, image);
+  await db.query('ALTER TABLE images ADD CONSTRAINT fail_import CHECK(false)');
+  await assert.rejects(importSnapshot(db, folder), /fail_import/);
+  assert.equal((await db.query('SELECT * FROM projects')).rowCount, 0);
+  await db.query('ALTER TABLE images DROP CONSTRAINT fail_import');
+  await db.query("INSERT INTO creation_receipts(id,fingerprint) VALUES($1,'existing')", [
+    randomUUID(),
+  ]);
+  await assert.rejects(importSnapshot(db, folder), /empty/);
+  await db.query('DELETE FROM creation_receipts');
+  const results = await Promise.allSettled([
+    importSnapshot(db, folder),
+    importSnapshot(db, folder),
+  ]);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.match(results.find((r) => r.status === 'rejected').reason.message, /empty/);
+  await compare(db);
+  assert.deepEqual(readFileSync(file), original);
+  if (!process.env.TEST_POSTGRES_CONTAINER) return;
+  const { execFileSync } = require('node:child_process');
+  const { Pool } = require('pg');
+  const url = new URL(process.env.TEST_DATABASE_URL);
+  const schema = (await db.query('SELECT current_schema()')).rows[0].current_schema;
+  const run = (command, args, input) =>
+    execFileSync(
+      'docker',
+      ['exec', '-i', process.env.TEST_POSTGRES_CONTAINER, command, '-U', url.username, ...args],
+      { input },
+    );
+  const dump = run('pg_dump', ['-Fc', '-n', schema, url.pathname.slice(1)]);
+  run('createdb', [schema]);
+  try {
+    run('pg_restore', ['--exit-on-error', '-d', schema], dump);
+    url.pathname = '/' + schema;
+    const restored = new Pool({ connectionString: url.href, options: '-c search_path=' + schema });
+    try {
+      await compare(restored);
+    } finally {
+      await restored.end();
+    }
+  } finally {
+    run('dropdb', [schema]);
+  }
+});
+
+test('the Node reference server loads no SQLite code and refuses the retired startup import', () => {
+  const { spawnSync } = require('node:child_process');
+  const server = require.resolve('./server.cjs');
+  const loaded = spawnSync(
+    process.execPath,
+    ['--no-experimental-sqlite', '-e', "require('./server.cjs')"],
+    { cwd: __dirname, encoding: 'utf8' },
+  );
+  assert.equal(loaded.status, 0, loaded.stderr);
+  const old = spawnSync(process.execPath, [server], {
+    env: { ...process.env, FEDER_MIGRATE_FROM: 'old-backup' },
+    encoding: 'utf8',
+    timeout: 3000,
+  });
+  assert.equal(old.status, 1);
+  assert.match(old.stderr, /Use backend\/import.cjs/);
+});
