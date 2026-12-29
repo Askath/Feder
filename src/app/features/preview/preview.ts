@@ -1,9 +1,10 @@
+import { parseFederLink } from '../notes/feder-link';
 import { locale, translate } from '../../language';
 import { NoteSession } from '../notes/note-session';
 import { NOTE_LIBRARY } from '../../electron-api';
 import { PreviewZoom } from './preview-zoom';
 import { renderMarkdown } from './render-markdown';
-import { Component, effect, inject, input, signal } from '@angular/core';
+import { Component, effect, inject, input, output, signal } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 
 @Component({
@@ -12,6 +13,7 @@ import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
     class: 'block min-h-0 min-w-0 flex-1 overflow-auto',
     role: 'region',
     '[attr.aria-label]': "t('Markdown preview')",
+    '(click)': 'followLink($event)',
     '(wheel)': 'onWheel($event)',
     '(keydown)': 'onKeydown($event)',
   },
@@ -19,6 +21,17 @@ import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
   styleUrl: './preview.css',
 })
 export class Preview {
+  readonly noteRequested = output<{ projectId: string; noteId: string }>();
+
+  protected followLink(event: MouseEvent): void {
+    if (!(event.target instanceof Element)) return;
+    const href = event.target.closest('a')?.getAttribute('href');
+    const match = href && parseFederLink(href);
+    if (!match) return;
+    event.preventDefault();
+    this.noteRequested.emit(match);
+  }
+
   protected readonly t = translate;
   private readonly sanitizer = inject(DomSanitizer);
   readonly zoom = inject(PreviewZoom);

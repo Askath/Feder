@@ -934,9 +934,9 @@ export class App implements AfterViewInit {
         const projectId = action.projectId ?? this.library.projectId();
         if (!this.notes || !projectId) throw new Error('Project not found');
         note = await this.notes.openNote(projectId, action.noteId);
-        if (projectId !== this.library.projectId()) {
-          await this.library.switchProject({ kind: 'open-project', projectId });
-          this.section.set('templates');
+        if (note.projectId !== this.library.projectId()) {
+          await this.library.switchProject({ kind: 'open-project', projectId: note.projectId });
+          this.section.set(action.fromLink ? 'all' : 'templates');
         }
       }
       if (this.lifetime.destroyed) return;

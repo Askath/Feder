@@ -1049,6 +1049,10 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       return String(version.markdown);
     },
     openNote(projectId, id) {
+      if (/^p[a-f0-9]{12}$/.test(projectId) && /^n[a-f0-9]{12}$/.test(id)) {
+        projectId = ids.resolveProject(projectId);
+        id = ids.resolveNote(projectId, id);
+      }
       const note = readNote(projectId, id);
       setSetting(`last-note:${projectId}`, note.id);
       return note;
