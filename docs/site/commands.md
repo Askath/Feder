@@ -66,6 +66,8 @@ To insert a copy in the current note, press **⌘T** (**Ctrl+T** on Windows or L
 
 ![Add template picker showing the Agenda template from the Planning project](/assets/guide/templates.png)
 
-Feder inserts the body without the template’s YAML front matter. In a blank note, the built-in **Implementation plan** adds `tags: ["status:draft"]` to the new note. In an existing note, keep your current tags and add the plan status yourself or use [the planning skill](mcp.md#plan-and-resume-work-with-feder).
+Feder inserts the body without the template’s YAML front matter. In a blank note, each built-in **Implementation plan** or **Codebase exploration** adds `tags: ["status:draft"]` to the new note. In an existing note, keep your current tags and add the status yourself or use [the planning skill](mcp.md#plan-and-resume-work-with-feder).
+
+Replace `status:draft` with `status:in-progress` when work starts and `status:done` when you save verified results. Track code changes in a separate Implementation plan.
 
 Feder copies the body at the cursor. It replaces the selection or slash command and leaves the source note unchanged. Press **Esc** to cancel or **⌘Z** to undo.

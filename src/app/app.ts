@@ -855,8 +855,10 @@ export class App implements AfterViewInit {
     if (text === '' || (range?.from === 0 && range.to === text?.length)) {
       const fields = [];
       if (templateType) fields.push('show_template_in_explorer: ' + JSON.stringify(templateType));
-      if (id === 'template-implementation-plan') {
+      if (id === 'template-implementation-plan' || id === 'template-code-exploration') {
         fields.push('tags: ["status:draft"]');
+      }
+      if (id === 'template-implementation-plan') {
         // Previously seeded templates can still contain the original state line.
         body = body.replace(/^## Status\n\nState: draft$/m, '## Status');
       }

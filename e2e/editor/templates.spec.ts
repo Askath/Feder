@@ -206,3 +206,13 @@ test('offers all four starter templates on first launch', async ({ editorPage, w
   await card.screenshot({ path: info.outputPath('plan-card.png') });
   await window.screenshot({ path: info.outputPath('plan-status.png') });
 });
+
+test('starts a blank Codebase exploration as a draft', async ({ editorPage, window }) => {
+  await editorPage.editor.press('ControlOrMeta+t');
+  const picker = window.getByRole('dialog', { name: 'Add template' });
+  await picker.getByRole('option', { name: /Codebase exploration/ }).click();
+  await editorPage.editor.press('ControlOrMeta+Home');
+  await expect(editorPage.editor).toContainText('tags: ["status:draft"]');
+  await expect(editorPage.editor).toContainText('show_template_in_explorer: "code_exploration"');
+  await expect(editorPage.editor).not.toContainText('template: yes');
+});

@@ -512,9 +512,13 @@ test('adds labels to untouched older starters only once', (t) => {
 test('the plan template explains lifecycle tags without becoming a draft task', (t) => {
   const library = openLibrary(directory(t));
   t.after(() => library.close());
+  const exploration = library.readTemplate('template-code-exploration');
+  for (const state of ['draft', 'in-progress', 'done'])
+    assert.ok(exploration.includes('status:' + state), state);
+  assert.deepEqual(library.readNote('default', 'template-code-exploration').tags, []);
   const id = 'template-implementation-plan';
   const body = library.readTemplate(id);
-  for (const state of ['draft', 'active', 'paused', 'abandoned', 'completed'])
+  for (const state of ['draft', 'in-progress', 'paused', 'abandoned', 'done'])
     assert.ok(body.includes('status:' + state), state);
   assert.doesNotMatch(body, /^State:/m);
   assert.match(body, /## Status[\s\S]*Approval and agreed scope/);

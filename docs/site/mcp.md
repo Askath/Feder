@@ -251,10 +251,17 @@ Save the returned reference. Review and save your edits in Feder before approvin
 the work. In a later session, pass the same reference with “Resume” to continue
 from the first unfinished phase.
 
+Track Codebase exploration separately from implementation. Use `create_note` with
+`workflow` set to `code_exploration` or `implementation_plan` and supply the Markdown
+body without YAML. Feder adds `status:draft`. Use `patch_note` to replace the YAML
+tag with `status:in-progress` before work starts and `status:done` when saving
+verified findings or the final outcome. Always use a separate approved Implementation
+plan for code changes. Completing research leaves the plan unchanged.
+
 Each plan has one status tag in its YAML. For example, a paused task might have
 `tags: [search, "status:paused"]`. Search for `#status:paused` in Feder or use
 `search_library` with `"tag": "status:paused"`. The skill replaces the status tag
-as work moves through draft, active, paused, abandoned or completed. The **Status**
+as work moves through draft, in progress, paused, abandoned or done. The **Status**
 section keeps approval, phase checks, blockers and next steps. A tag alone never
 authorizes work.
 

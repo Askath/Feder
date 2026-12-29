@@ -27,6 +27,9 @@
 
 > # !Instructions
 >
+> Start with `status:draft` in YAML tags. Replace it with `status:in-progress` before investigating.
+> Save `status:done` with the verified findings. Link a separate Implementation plan for any code changes.
+>
 > ## Exploration Steps
 >
 > 1. **Pin the source** — exact repo, branch/ref, and commit; verify file paths/line numbers against the current tree, not memory.
