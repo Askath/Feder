@@ -211,6 +211,9 @@ test('starts a blank Codebase exploration as a draft', async ({ editorPage, wind
   await editorPage.editor.press('ControlOrMeta+t');
   const picker = window.getByRole('dialog', { name: 'Add template' });
   await picker.getByRole('option', { name: /Codebase exploration/ }).click();
+  await expect(window.getByRole('region', { name: 'Markdown preview' })).toContainText(
+    'status:draft',
+  );
   await editorPage.editor.press('ControlOrMeta+Home');
   await expect(editorPage.editor).toContainText('tags: ["status:draft"]');
   await expect(editorPage.editor).toContainText('show_template_in_explorer: "code_exploration"');
