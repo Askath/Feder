@@ -46,3 +46,7 @@ prepare-sql:
 
 check-sql:
     cd backend && DATABASE_URL="${TEST_DATABASE_URL:?}" cargo sqlx prepare --check -- --locked
+
+# Only for the empty local Compose test library.
+seed-proxy:
+    docker compose exec -T db psql -v ON_ERROR_STOP=1 -U postgres -d feder < deploy/fixture.sql

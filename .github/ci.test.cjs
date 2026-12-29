@@ -38,6 +38,10 @@ test('backend contracts have an isolated PostgreSQL service and their own depend
   assert.match(runs, /--dir backend --ignore-workspace audit/);
   assert.match(runs, /node --test backend\/postgres.test.cjs/);
   assert.match(postgres.env.TEST_DATABASE_URL, /127\.0\.0\.1/);
+  const contracts = postgres.steps.find((step) =>
+    step.run?.includes('node --test backend/postgres.test.cjs'),
+  );
+  assert.equal(contracts.env?.TEST_POSTGRES_CONTAINER, '${{ job.services.db.id }}');
   const config = parse(readFileSync(join(__dirname, 'dependabot.yml'), 'utf8'));
   assert.ok(config.updates.some((update) => update.directory === '/backend'));
 });

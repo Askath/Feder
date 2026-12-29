@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.33.xsd">
+
+  <!-- Never interpret a partial or unrecognized library as a new installation. -->
+  <preConditions onFail="HALT" onError="HALT">
+    <dbms type="postgresql"/>
+    <or>
+      <and>
+        <not><changeSetExecuted id="baseline-v4" author="feder" changeLogFile="db/changelog.xml"/></not>
+        <sqlCheck expectedResult="0">
+          SELECT count(*) FROM pg_class
+          WHERE relnamespace = current_schema()::regnamespace
+            AND relkind IN ('r','p','v','m','f')
+            AND relname NOT IN ('databasechangelog','databasechangeloglock')
+        </sqlCheck>
+      </and>
+      <and>
+        <tableExists tableName="feder_schema"/>
+        <sqlCheck expectedResult="4">SELECT max(version) FROM feder_schema</sqlCheck>
+        <!-- PostgreSQL 17 catalog signature produced by the original v4 runner.
+             Compare column types, defaults, nullability, constraints and valid indexes.
+             Exclude schema names so restored copies can be checked in isolation. -->
+        <sqlCheck expectedResult="3417e1031092a6a14a5ac9e00eef8227"><![CDATA[
+          WITH tables AS (
+            SELECT oid, relname FROM pg_class
+            WHERE relnamespace = current_schema()::regnamespace
+              AND relkind IN ('r','p','v','m','f')
+              AND relname NOT IN ('databasechangelog','databasechangeloglock')
+          ), definitions AS (
+            SELECT relname, concat_ws(':', attname, format_type(atttypid, atttypmod),
+              attnotnull, attcollation::regcollation::text, pg_get_expr(adbin, adrelid)) AS definition
+            FROM tables t JOIN pg_attribute a ON attrelid = t.oid
+            LEFT JOIN pg_attrdef ON adrelid = t.oid AND adnum = attnum
+            WHERE attnum > 0 AND NOT attisdropped
+            UNION ALL
+            SELECT relname, pg_get_constraintdef(c.oid)
+            FROM tables t JOIN pg_constraint c ON conrelid = t.oid
+            UNION ALL
+            SELECT relname, replace(pg_get_indexdef(indexrelid), ' ON ' || quote_ident(current_schema()) || '.', ' ON ')
+            FROM tables t JOIN pg_index ON indrelid = t.oid WHERE indisvalid
+          )
+          SELECT md5(string_agg(relname || ':' || definition, E'\n' ORDER BY relname COLLATE "C", definition COLLATE "C"))
+          FROM definitions
+        ]]></sqlCheck>
+      </and>
+    </or>
+  </preConditions>
+
+  <changeSet id="baseline-v4" author="feder">
+    <preConditions onFail="MARK_RAN" onError="HALT">
+      <not><tableExists tableName="feder_schema"/></not>
+    </preConditions>
+    <sql>CREATE TABLE feder_schema(version integer PRIMARY KEY)</sql>
+    <sqlFile path="001-library.sql" relativeToChangelogFile="false" splitStatements="false"/>
+    <sql>ALTER TABLE folders ADD COLUMN name_key text COLLATE "C"</sql>
+    <sqlFile path="002-search.sql" relativeToChangelogFile="false" splitStatements="false"/>
+    <sql>INSERT INTO feder_schema VALUES (2)</sql>
+    <sqlFile path="003-receipts.sql" relativeToChangelogFile="false" splitStatements="false"/>
+    <sqlFile path="004-archive.sql" relativeToChangelogFile="false" splitStatements="false"/>
+    <rollback>
+      <sql splitStatements="false">DO $$ BEGIN RAISE EXCEPTION 'Restore a verified backup to revert the v4 baseline'; END $$</sql>
+    </rollback>
+  </changeSet>
+</databaseChangeLog>
