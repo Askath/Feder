@@ -463,6 +463,52 @@ const starterTitles = [
   'Refactoring plan',
 ];
 
+test('shows template types on starter templates and ordinary notes', (t) => {
+  const library = openLibrary(directory(t));
+  t.after(() => library.close());
+  assert.deepEqual(
+    library.listTemplates().map((note) => note.templateType),
+    ['bug_fix', 'code_exploration', 'implementation_plan', 'refactoring_plan'],
+  );
+  const { id } = library.createProject('Labels');
+  library.importNote(id, 'Typed', '---\nshow_template_in_explorer: code_exploration\n---\nBody');
+  library.importNote(id, 'Invalid', '---\nshow_template_in_explorer: [no]\n---\nBody');
+  library.importNote(id, 'Plain', 'show_template_in_explorer: hidden');
+  const notes = library.getExplorer(id).notes;
+  assert.deepEqual(
+    notes
+      .filter((note) => note.templateType)
+      .map((note) => [note.title, note.templateType, note.excerpt]),
+    [['Typed', 'code_exploration', 'Body']],
+  );
+});
+
+test('adds labels to untouched older starters only once', (t) => {
+  const root = directory(t);
+  let library = openLibrary(root);
+  library.close();
+  const db = new DatabaseSync(join(root, 'notes.sqlite'));
+  db.exec(`
+    DELETE FROM settings WHERE key='starter-template-labels';
+    UPDATE notes SET markdown=replace(markdown, '  show_template_in_explorer: bug_fix' || char(10), '')
+      WHERE id='template-bugfix';
+    UPDATE notes SET revision=2, markdown='---' || char(10) || '  template: yes' || char(10) || '---'
+      WHERE id='template-refactor';
+  `);
+  db.close();
+  library = openLibrary(root);
+  library.close();
+  library = openLibrary(root);
+  t.after(() => library.close());
+  const bug = library.readNote('default', 'template-bugfix');
+  assert.equal(bug.revision, 2);
+  assert.match(bug.markdown, /show_template_in_explorer: bug_fix/);
+  assert.doesNotMatch(
+    library.readNote('default', 'template-refactor').markdown,
+    /show_template_in_explorer/,
+  );
+});
+
 test('the plan template explains lifecycle tags without becoming a draft task', (t) => {
   const library = openLibrary(directory(t));
   t.after(() => library.close());
