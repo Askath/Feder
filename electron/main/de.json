@@ -3,7 +3,7 @@
   "Use the local Feder server or an HTTPS server. Save checks the connection and reloads Feder.": "Nutze den lokalen Feder-Server oder einen HTTPS-Server. Beim Speichern wird die Verbindung geprüft und Feder neu geladen.",
   "Connection recovery": "Verbindung wiederherstellen",
   "If the server is offline, keep Feder open. Check the server and network, then retry saving your edits.": "Lass Feder geöffnet, wenn der Server offline ist. Prüfe Server und Netzwerk und speichere deine Änderungen erneut.",
-  "MCP cannot access this library yet.": "MCP kann noch nicht auf diese Bibliothek zugreifen.",
+  "Configure Feder-MCP separately with a server URL and access token.": "Richte Feder-MCP separat mit einer Server-URL und einem Zugriffstoken ein.",
   "Feder workspace": "Feder-Arbeitsbereich",
   "Library": "Bibliothek",
   "Note title": "Notiztitel",

@@ -55,7 +55,7 @@ test('checks the server before switching and protects unsaved edits', async ({
   await save.click();
   await expect(editorPage.project).toHaveText('Default project');
   await settings();
-  await expect(dialog.getByText(/MCP cannot access/)).toBeVisible();
+  await expect(dialog.getByText(/Configure Feder-MCP separately/)).toBeVisible();
   await expect(dialog.getByRole('radio')).toHaveCount(0);
   await expect(dialog.getByLabel('Access token')).toHaveValue('');
   await expect(dialog.getByRole('button', { name: /Export library/ })).toHaveCount(0);

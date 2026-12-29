@@ -30,4 +30,4 @@ Right-click an archived note to **Restore Note** or **Delete Note Permanently**.
 
 ## Copy identifiers for an AI agent
 
-Right-click a saved note and choose **Copy Note and Project IDs**. The public `project_id` and `note_id` identify the note. Feder-MCP cannot access server libraries yet.
+Right-click a saved note and choose **Copy Note and Project IDs**. The public `project_id` and `note_id` identify the note. Use these IDs with [Feder-MCP](mcp.md) to access the same note.

@@ -14,7 +14,6 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use serde::Serialize;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::{collections::HashMap, sync::Arc};
@@ -128,12 +127,6 @@ impl FromRef<AppState> for PgPool {
     }
 }
 
-#[derive(Serialize)]
-struct Project {
-    id: String,
-    name: String,
-}
-
 async fn library(
     State(pool): State<PgPool>,
     axum::Extension(Scope(projects)): axum::Extension<Scope>,
@@ -156,7 +149,7 @@ async fn library(
         let excerpts = search::context(&pool, &request).await?;
         return Ok(Json(json!({"result":excerpts})));
     }
-    let upload = if request.method == "addImage" {
+    let upload = if matches!(request.method.as_str(), "addImage" | "appendImage") {
         Some(
             images::decode(
                 request.args[2]
