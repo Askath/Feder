@@ -7,6 +7,7 @@ const {
   parseTags,
   markdownBody,
   explorerExcerpt,
+  explorerTemplate,
 } = require('../electron/storage/markdown.cjs');
 const { attachmentDestinations } = require('../electron/storage/attachment-markdown.cjs');
 const publicId = (prefix) => prefix + randomBytes(6).toString('hex');
@@ -82,10 +83,12 @@ async function perform(db, method, args, allowed) {
     };
   }
   if (method === 'listTemplates')
-    return query(
-      `SELECT ${fields},(SELECT name FROM projects WHERE id=notes.project) AS project FROM notes WHERE template AND NOT archived AND ($1::text[] IS NULL OR project=ANY($1)) ORDER BY title`,
-      allowed,
-    );
+    return (
+      await query(
+        `SELECT ${fields},left(markdown,512) AS prefix,(SELECT name FROM projects WHERE id=notes.project) AS project FROM notes WHERE template AND NOT archived AND ($1::text[] IS NULL OR project=ANY($1)) ORDER BY title`,
+        allowed,
+      )
+    ).map(({ prefix, ...row }) => ({ ...row, ...explorerTemplate(prefix) }));
   if (method === 'readTemplate')
     return markdownBody(
       (
@@ -103,6 +106,16 @@ async function perform(db, method, args, allowed) {
       randomUUID(),
       a.trim().normalize('NFC'),
       publicId('p'),
+    );
+  }
+  if (method === 'openNote' && /^p[a-f0-9]{12}$/.test(a) && /^n[a-f0-9]{12}$/.test(b)) {
+    return one(
+      `SELECT ${fields},markdown FROM notes WHERE public_id=$2
+       AND project=(SELECT id FROM projects WHERE public_id=$1)
+       AND ($3::text[] IS NULL OR project=ANY($3))`,
+      a,
+      b,
+      allowed,
     );
   }
   if (allowed && !allowed.includes(project)) throw Error('Unavailable');
@@ -135,6 +148,7 @@ async function perform(db, method, args, allowed) {
         notes: rows.map(({ archived, ...row }) => ({
           ...row,
           ...(archived ? { archived: true } : {}),
+          ...explorerTemplate(row.excerpt),
           excerpt: explorerExcerpt(row.excerpt),
         })),
         folders: await query(

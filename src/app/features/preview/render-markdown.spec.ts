@@ -48,3 +48,12 @@ describe('renderMarkdown Mermaid integration', () => {
     expect(svg?.querySelector('[href^="javascript:"]')).toBeNull();
   });
 });
+
+it('keeps only exact Feder note links in Markdown', async () => {
+  const url = 'feder://pa5227bf9b856/n4e8729c3ff7b';
+  const html = await renderMarkdown(`- [Findings](${url})\n- [Invalid](${url}/extra)`, 'dark');
+  const preview = new DOMParser().parseFromString(html, 'text/html');
+  expect(
+    Array.from(preview.querySelectorAll('a[href]'), (link) => link.getAttribute('href')),
+  ).toEqual([url]);
+});

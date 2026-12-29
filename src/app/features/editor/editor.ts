@@ -1,3 +1,5 @@
+import { parseFederLink } from '../notes/feder-link';
+import { syntaxTree } from '@codemirror/language';
 import { locale, translate } from '../../language';
 import { dispatchWithIdentity, savedIdentity } from './identity-history';
 import { inlineCompletion } from './inline-completion';
@@ -20,8 +22,8 @@ import {
 } from '@angular/core';
 import { markdown } from '@codemirror/lang-markdown';
 import type { applySavedMarkdown } from './saved-markdown';
-import { Compartment, EditorState } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { Compartment, EditorState, StateField } from '@codemirror/state';
+import { Decoration, type DecorationSet, EditorView } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { slashCommands } from './slash-commands';
 import type { ViewMode } from '../layout/view-switcher/view-switcher';
@@ -35,12 +37,19 @@ import { defaultEditorPreferences, fontName } from './editor-preferences';
   imports: [Preview],
   templateUrl: './editor.html',
   styleUrl: './editor.css',
-  host: { class: 'flex min-h-0 min-w-0 flex-1', '[class.ai-enabled]': 'ai.current().enabled' },
+  host: {
+    '(window:keydown)': 'updateLinkCursor($event)',
+    '(window:keyup)': 'updateLinkCursor($event)',
+    '(window:blur)': 'clearLinkCursor()',
+    class: 'flex min-h-0 min-w-0 flex-1',
+    '[class.ai-enabled]': 'ai.current().enabled',
+  },
 })
 export class Editor implements AfterViewInit, OnDestroy {
   protected readonly t = translate;
   readonly preferences = input(defaultEditorPreferences);
   readonly viewMode = model<ViewMode>('split');
+  readonly noteRequested = output<{ projectId: string; noteId: string }>();
   readonly edited = output();
   readonly saveRequested = output();
   readonly projectId = input<string>();
@@ -127,6 +136,36 @@ export class Editor implements AfterViewInit, OnDestroy {
     return family ? JSON.stringify(family) + ', monospace' : 'JetBrains Mono, monospace';
   });
   private editor?: EditorView;
+  private hover?: MouseEvent;
+
+  private linkModifier(event: MouseEvent | KeyboardEvent): boolean {
+    return this.api?.isMac ? event.metaKey : event.ctrlKey;
+  }
+
+  private linkAt(view: EditorView, event: MouseEvent) {
+    const pos = view.posAtCoords(event);
+    if (pos === null) return null;
+    let node = syntaxTree(view.state).resolveInner(pos, 1);
+    while (node.parent && node.name !== 'Link') node = node.parent;
+    const url = node.getChild('URL');
+    if (node.name !== 'Link' || !url) return null;
+    const href = view.state.sliceDoc(url.from, url.to);
+    return /^https?:\/\//i.test(href) && URL.canParse(href) ? href : parseFederLink(href);
+  }
+
+  protected updateLinkCursor(event: MouseEvent | KeyboardEvent): void {
+    if (!this.editor || !this.hover) return;
+    if (event instanceof KeyboardEvent && event.key !== (this.api?.isMac ? 'Meta' : 'Control'))
+      return;
+    const active = this.linkModifier(event) && !!this.linkAt(this.editor, this.hover);
+    this.editor.contentDOM.classList.toggle('over-feder-link', active);
+  }
+
+  protected clearLinkCursor(): void {
+    this.hover = undefined;
+    this.editor?.contentDOM.classList.remove('over-feder-link');
+  }
+
   private previewTimer?: ReturnType<typeof setTimeout>;
   private scrollFrame?: number;
   private resizeObserver?: ResizeObserver;
@@ -443,10 +482,28 @@ export class Editor implements AfterViewInit, OnDestroy {
           this.writingRequested.emit();
         }),
         selectionTools,
+        remoteAdditions,
         this.keyBindings.of(this.vimExtension ?? []),
         basicSetup,
         savedIdentity,
         markdown(),
+        EditorView.domEventHandlers({
+          mousemove: (event) => {
+            this.hover = event;
+            this.updateLinkCursor(event);
+          },
+          mouseleave: () => {
+            this.clearLinkCursor();
+          },
+          click: (event, view) => {
+            if (event.button !== 0 || !this.linkModifier(event)) return false;
+            const target = this.linkAt(view, event);
+            if (!target) return false;
+            if (typeof target === 'string') window.open(target, '_blank', 'noopener,noreferrer');
+            else this.noteRequested.emit(target);
+            return true;
+          },
+        }),
         slashCommands((from, to) => {
           this.templateRequested.emit({ from, to });
         }),
@@ -482,3 +539,20 @@ export class Editor implements AfterViewInit, OnDestroy {
     this.editor?.destroy();
   }
 }
+
+const addition = Decoration.mark({ class: 'cm-remote-addition' });
+const remoteAdditions = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(marks, transaction) {
+    if (!transaction.docChanged) return marks;
+    if (!transaction.isUserEvent('saved.remote') || !transaction.startState.doc.length)
+      return Decoration.none;
+
+    const ranges: ReturnType<typeof addition.range>[] = [];
+    transaction.changes.iterChangedRanges((_from, _to, start, end) => {
+      if (start < end) ranges.push(addition.range(start, end));
+    });
+    return Decoration.set(ranges);
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});

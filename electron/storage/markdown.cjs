@@ -30,6 +30,12 @@ function markdownBody(markdown) {
   return frontMatter ? markdown.slice(frontMatter[0].length).replace(/^\r?\n/, '') : markdown;
 }
 
+function explorerTemplate(prefix) {
+  if (!prefix.includes('show_template_in_explorer')) return {};
+  const value = parseFrontMatter(prefix)?.get('show_template_in_explorer');
+  return typeof value === 'string' && value.trim() ? { templateType: value.trim() } : {};
+}
+
 function explorerExcerpt(prefix) {
   const body = markdownBody(prefix);
   // A long header can outlast the 512-character SQL prefix. Omit the
@@ -44,4 +50,4 @@ function explorerExcerpt(prefix) {
     .slice(0, 144);
 }
 
-module.exports = { parseFrontMatter, parseTags, markdownBody, explorerExcerpt };
+module.exports = { parseFrontMatter, parseTags, markdownBody, explorerExcerpt, explorerTemplate };
