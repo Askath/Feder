@@ -73,7 +73,7 @@ function unsafeHistory(
   return false;
 }
 
-export function applySavedMarkdown(view: EditorView, markdownText: string): void {
+export function applySavedMarkdown(view: EditorView, markdownText: string, remote = true): void {
   const before = view.state.doc.toString();
   const after = view.state.toText(markdownText).toString();
   if (before === after) return;
@@ -96,7 +96,7 @@ export function applySavedMarkdown(view: EditorView, markdownText: string): void
   const reset = historyField.init(() => emptyHistory);
   view.dispatch({
     changes,
-    userEvent: 'saved',
+    userEvent: remote ? 'saved.remote' : 'saved',
     annotations: Transaction.addToHistory.of(false),
     effects: unsafe
       ? historyReset.get(view.state)
@@ -113,7 +113,7 @@ export function applyLocalSave(view: EditorView, markdownText: string): void {
   // This insertion belongs before even a whole-document edit at offset zero.
   // Keep the conservative overlap checks for remote and in-place changes.
   if (!after.endsWith(before)) {
-    applySavedMarkdown(view, markdownText);
+    applySavedMarkdown(view, markdownText, false);
     return;
   }
   if (after === before) return;

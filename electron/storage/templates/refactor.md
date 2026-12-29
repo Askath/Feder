@@ -3,6 +3,7 @@
   description: For restructuring existing code without changing its observable
     behavior — verify equivalence, don't just trust it
   template: yes
+  show_template_in_explorer: refactoring_plan
 ---
 
 ## Requirements

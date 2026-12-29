@@ -13,7 +13,13 @@ const { mkdir, readFile, unlink, writeFile } = require('node:fs/promises');
 const { constants, rmSync, readdirSync, readFileSync } = require('node:fs');
 const { extname, join, parse } = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
-const { parseFrontMatter, parseTags, markdownBody, explorerExcerpt } = require('./markdown.cjs');
+const {
+  parseFrontMatter,
+  parseTags,
+  markdownBody,
+  explorerExcerpt,
+  explorerTemplate,
+} = require('./markdown.cjs');
 const schemaVersion = 1;
 const sampleNotes = require('./sample-notes.cjs');
 
@@ -215,6 +221,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
         ...decodeTags(row),
         ...(archived ? { archived: true } : {}),
         isTemplate: Boolean(row.isTemplate),
+        ...explorerTemplate(row.excerpt),
         excerpt: explorerExcerpt(row.excerpt),
       }));
   }
@@ -269,6 +276,27 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
         });
       }
       setSetting('starter-templates-seeded', 'true');
+    }
+    if (!getSetting('starter-template-labels')) {
+      for (const file of starterTemplates()) {
+        const id = 'template-' + parse(file).name;
+        const revision = starterRevision(id);
+        const note = db
+          .prepare("SELECT markdown FROM notes WHERE project_id='default' AND id=? AND revision=?")
+          .get(id, revision);
+        if (!note || parseFrontMatter(note.markdown)?.has('show_template_in_explorer')) continue;
+        const type = explorerTemplate(
+          readMarkdown(join(__dirname, 'templates', file)),
+        ).templateType;
+        const markdown = note.markdown.replace(
+          /^  template: yes$/m,
+          '$&\n  show_template_in_explorer: ' + type,
+        );
+        if (markdown === note.markdown) continue;
+        db.prepare('UPDATE notes SET markdown=?, revision=revision+1 WHERE id=?').run(markdown, id);
+        setSetting('starter-revision:' + id, String(revision + 1));
+      }
+      setSetting('starter-template-labels', 'true');
     }
     if (!notes.length) return;
     const { oldest } = db
@@ -804,7 +832,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       return db
         .prepare(
           `
-        SELECT ${noteColumns}, ${tagColumn},
+        SELECT ${noteColumns}, ${tagColumn}, substr(markdown, 1, 512) AS prefix,
           (SELECT name FROM projects WHERE id = notes.project_id) AS project
         FROM notes JOIN note_templates ON note_id = notes.id
         WHERE NOT archived
@@ -812,7 +840,7 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       `,
         )
         .all()
-        .map(decodeTags);
+        .map(({ prefix, ...row }) => ({ ...decodeTags(row), ...explorerTemplate(prefix) }));
     },
     readTemplate: (id) => readTemplateNote(id).markdown,
     readTemplateNote,
@@ -977,6 +1005,10 @@ function openLibrary(directory, { backgroundSearch = false, generateId, readOnly
       return String(version.markdown);
     },
     openNote(projectId, id) {
+      if (/^p[a-f0-9]{12}$/.test(projectId) && /^n[a-f0-9]{12}$/.test(id)) {
+        projectId = ids.resolveProject(projectId);
+        id = ids.resolveNote(projectId, id);
+      }
       const note = readNote(projectId, id);
       setSetting(`last-note:${projectId}`, note.id);
       return note;
@@ -1004,4 +1036,5 @@ module.exports = {
   parseTags,
   markdownBody,
   explorerExcerpt,
+  explorerTemplate,
 };

@@ -527,7 +527,8 @@ test('OpenRouter inline returns only the final filtered suggestion', async (t) =
     (text) => updates.push(text),
   );
   assert.equal(body.stream, undefined);
-  assert.equal(body.max_tokens, 64);
+  assert.equal(body.max_tokens, 128);
+  assert.deepEqual(body.stop, ['\n']);
   assert.deepEqual(updates, []);
   assert.equal(result, 'de nach dem Tag.');
 
@@ -541,8 +542,23 @@ test('OpenRouter inline returns only the final filtered suggestion', async (t) =
   globalThis.fetch.mock.mockImplementation(async () =>
     Response.json({ choices: [{ finish_reason: 'length', message: { content: 'private' } }] }),
   );
-  await handlers.completeInline({ ...settings, prefix: 'private draft', suffix: '' });
+  const capped = await handlers.completeInline({
+    ...settings,
+    prefix: 'private draft',
+    suffix: '',
+  });
+  assert.equal(capped, '');
   const log = read('ai.log');
+  const entries = log
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  for (const entry of [...entries, JSON.parse(read('application.log'))]) {
+    assert.match(entry.localTime, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}[+-]\d\d:\d\d$/);
+    assert.equal(new Date(entry.localTime.replace(' ', 'T')).toISOString(), entry.time);
+  }
+  for (const entry of entries)
+    assert.ok(Number.isInteger(entry.durationMs) && entry.durationMs >= 0);
   assert.match(log, /incomplete.*token-limit/);
   assert.match(log, /inline.*openrouter.*gpt-4o-mini.*429/);
   assert.doesNotMatch(log, /private|test|dGVzdA==/);

@@ -17,17 +17,45 @@ test('pull requests run with read-only repository access and no persisted creden
   }
 });
 
-test('desktop checks gate Electron on the fast suites and provide a large virtual display', () => {
-  const { checks, desktop } = workflow().jobs;
+test('PR tests run headless on Linux', () => {
+  const { checks, webpage } = workflow().jobs;
   const commands = checks.steps.map((step) => step.run).join('\n');
   for (const suite of ['lint', 'test:unit', 'test:storage', 'test:main', 'test:mcp']) {
     assert.ok(commands.includes('pnpm ' + suite), 'missing ' + suite);
   }
-  assert.equal(desktop.needs, 'checks');
-  const linux = desktop.steps.find((step) => step.if === "runner.os == 'Linux'");
-  assert.match(linux.run, /xvfb-run .*1920x1080x24.*pnpm test:e2e/);
-  const mac = desktop.steps.find((step) => step.if === "runner.os == 'macOS'");
-  assert.match(mac.run, /pnpm test:e2e .*e2e\/layout\/window/);
+  for (const job of Object.values(workflow().jobs)) {
+    assert.match(job['runs-on'], /^ubuntu-/);
+    assert.doesNotMatch(JSON.stringify(job.steps), /test:e2e|xvfb-run|install-electron/);
+  }
+  assert.ok(webpage.steps.some((step) => step.run === 'pnpm test'));
+});
+
+test('Codex reports only the current head and blocks unresolved findings', () => {
+  const { execFileSync } = require('node:child_process');
+  const review = parse(readFileSync(join(__dirname, 'workflows/codex.yml'), 'utf8'));
+  const job = review.jobs.review;
+  assert.match(job.if, /github.event.comment.user.id == 199175422/);
+  assert.deepEqual(review.permissions, { 'pull-requests': 'read', statuses: 'write' });
+  const run = job.steps[0].run;
+  function status(commit_sha, has_unresolved_findings) {
+    const state = { code_review: { commit_sha, status: 'completed', has_unresolved_findings } };
+    return execFileSync(
+      'bash',
+      ['-ec', 'gh() { if [[ $2 == */pulls/* ]]; then echo head; else echo "$@"; fi; }\n' + run],
+      {
+        env: {
+          ...process.env,
+          BODY: '<!-- codex-review-state:v1 ' + JSON.stringify(state) + ' -->',
+          PR: '1',
+          GITHUB_REPOSITORY: 'owner/repo',
+        },
+        encoding: 'utf8',
+      },
+    );
+  }
+  assert.equal(status('old', false), '');
+  assert.match(status('head', true), /statuses\/head .*state=failure/);
+  assert.match(status('head', false), /statuses\/head .*state=success/);
 });
 
 test('backend contracts have an isolated PostgreSQL service and their own dependency checks', () => {
@@ -51,4 +79,50 @@ test('Pages deployment preserves the built .nojekyll marker in the uploaded arti
   const upload = docs.steps.find((step) => step.uses?.startsWith('actions/upload-pages-artifact@'));
   assert.equal(upload.with.path, 'pages-site/');
   assert.equal(upload.with['include-hidden-files'], true);
+});
+
+test('Review resolved checks every thread page and only publishes changes', () => {
+  const { execFileSync } = require('node:child_process');
+  const review = parse(readFileSync(join(__dirname, 'workflows/review-resolved.yml'), 'utf8'));
+  assert.ok(review.on.schedule.length);
+  assert.ok(review.on.workflow_run.workflows.includes('PR Agent'));
+  const [step] = review.jobs.refresh.steps;
+  const mock = `
+    gh() {
+      case "$2" in
+        graphql) echo "$PAGES" ;;
+        */statuses/head) echo "$@" ;;
+        */statuses) echo "$PREVIOUS" ;;
+        *) exit 1 ;;
+      esac
+    }
+  `;
+  function run(pages, previous = '') {
+    const PAGES = JSON.stringify(
+      pages.map((flags) => ({
+        data: {
+          repository: {
+            pullRequest: {
+              headRefOid: 'head',
+              reviewThreads: { nodes: flags.map((isResolved) => ({ isResolved })) },
+            },
+          },
+        },
+      })),
+    );
+    return execFileSync('bash', ['-eo', 'pipefail', '-c', mock + step.run], {
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_REPOSITORY: 'Askath/Feder',
+        PR: '134',
+        PAGES,
+        PREVIOUS: previous,
+      },
+      encoding: 'utf8',
+    });
+  }
+  assert.match(run([[]]), /state=success/);
+  assert.match(run([[true], [false]], 'success'), /state=failure/);
+  assert.match(run([[true, true]], 'failure'), /state=success/);
+  assert.equal(run([[false, false]], 'failure'), '');
 });

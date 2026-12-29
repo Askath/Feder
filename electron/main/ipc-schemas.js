@@ -15,6 +15,7 @@ const summary = z.strictObject({
   updatedAt: z.int(),
   tags: z.array(z.string()),
   excerpt: z.string().optional(),
+  templateType: z.string().optional(),
   isTemplate: z.boolean().optional(),
   archived: z.boolean().optional(),
   project: z.string().optional(),

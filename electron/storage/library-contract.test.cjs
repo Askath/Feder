@@ -2,6 +2,17 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
 module.exports = function libraryContract(createLibrary) {
+  test('opens Feder links only in the owning project', async (t) => {
+    const library = await createLibrary(t);
+    const { id: projectId } = await library.createProject('Linked');
+    const note = await library.saveNote({ projectId, title: 'Target', markdown: 'Body' });
+    const project = /project_id: (p[a-f0-9]{12})/.exec(note.markdown)[1];
+    const id = /note_id: (n[a-f0-9]{12})/.exec(note.markdown)[1];
+    assert.equal((await library.openNote(project, id)).id, note.id);
+    await assert.rejects(async () => library.openNote('p000000000000', id));
+    if (library.restricted) await assert.rejects(library.restricted.openNote(project, id));
+  });
+
   test('archives, restores and permanently deletes only archived notes in the owning project', async (t) => {
     const library = await createLibrary(t);
     const { id: projectId } = await library.createProject('Archive lifecycle');

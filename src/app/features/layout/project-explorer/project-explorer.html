@@ -230,6 +230,12 @@
                 @if (pinned().has(note.id)) {
                   <span class="sr-only">{{ t('Pinned') }}</span>
                 }
+                @if (note.templateType) {
+                  <span
+                    class="block overflow-hidden text-ellipsis whitespace-nowrap text-(--tag-teal-text) text-[12px] first-letter:uppercase"
+                    >{{ note.templateType.replaceAll('_', ' ') }}</span
+                  >
+                }
                 @if (note.project) {
                   <span class="block truncate text-muted text-[12px]">{{ note.project }}</span>
                 }
