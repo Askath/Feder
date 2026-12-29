@@ -95,4 +95,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --dir backend install --frozen-lockfile --ignore-workspace
       - run: pnpm --dir backend --ignore-workspace audit --prod --audit-level high
-      - run: node --test backend/postgres.test.cjs
+      - name: Test PostgreSQL contracts and Liquibase handoff
+        env:
+          TEST_POSTGRES_CONTAINER: ${{ job.services.db.id }}
+        run: |
+          docker exec "$TEST_POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -c 'CREATE ROLE feder_reader'
+          node --test backend/postgres.test.cjs

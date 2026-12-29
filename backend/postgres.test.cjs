@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { once } = require('node:events');
-const { Pool } = require('pg');
+const database = require('./test-database.cjs');
 const { createBackend } = require('./server.cjs');
 const { httpLibrary } = require('../electron/main/http-library.cjs');
 const { openLibrary } = require('../electron/storage/notes.cjs');
@@ -11,21 +11,6 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { perform } = require('./storage.cjs');
 const libraryContract = require('../electron/storage/library-contract.test.cjs');
-
-async function database(t) {
-  if (!process.env.TEST_DATABASE_URL) throw Error('Provide a disposable TEST_DATABASE_URL');
-  const schema = 'test_' + randomUUID().replaceAll('-', '');
-  const pool = new Pool({
-    connectionString: process.env.TEST_DATABASE_URL,
-    options: '-c search_path=' + schema,
-  });
-  await pool.query('CREATE SCHEMA ' + schema);
-  t.after(async () => {
-    await pool.query('DROP SCHEMA ' + schema + ' CASCADE');
-    await pool.end();
-  });
-  return pool;
-}
 
 async function setup(t, source) {
   const pool = await database(t);
@@ -576,3 +561,122 @@ test('the last partial AI excerpt retains the matching passage', async (t) => {
   );
   assert.ok(results.every(({ text }) => text.includes('cobalt')));
 });
+
+test('legacy handoff upgrades only known databases before Liquibase takes ownership', async (t) => {
+  const { upgradeLegacy } = require('./migrations.cjs');
+  const db = await originalSchema(t);
+  await upgradeLegacy(db);
+  assert.deepEqual(
+    await perform(db, 'searchNoteBodies', [{ projectId: 'default', query: 'cob road' }], null),
+    [{ noteId: 'old' }],
+  );
+  assert.equal((await db.query('SELECT max(version) FROM feder_schema')).rows[0].max, 4);
+  await db.query('CREATE TABLE databasechangelog(id text)');
+  await assert.rejects(upgradeLegacy(db), /Liquibase/);
+  await assert.rejects(createBackend(db, randomUUID()), /Liquibase/);
+
+  const other = await database(t);
+  await assert.rejects(upgradeLegacy(other), /legacy/);
+  await other.query('CREATE TABLE unrelated(id text)');
+  await assert.rejects(upgradeLegacy(other), /legacy/);
+  assert.equal((await other.query("SELECT to_regclass('projects') AS name")).rows[0].name, null);
+});
+
+// CI shares the disposable PostgreSQL container’s network with the JDBC client.
+test(
+  'Liquibase accepts fresh and upgraded libraries, rejects drift and rolls back only the grant',
+  { skip: !process.env.TEST_POSTGRES_CONTAINER },
+  async (t) => {
+    const { execFileSync } = require('node:child_process');
+    const { upgradeLegacy } = require('./migrations.cjs');
+    const { services } = JSON.parse(
+      execFileSync('docker', ['compose', 'config', '--no-interpolate', '--format', 'json'], {
+        cwd: __dirname,
+      }),
+    );
+    const run = async (db, ...args) => {
+      const schema = (await db.query('SELECT current_schema()')).rows[0].current_schema;
+      const url = new URL(process.env.TEST_DATABASE_URL);
+      execFileSync(
+        'docker',
+        [
+          'run',
+          '--rm',
+          '--network',
+          'container:' + process.env.TEST_POSTGRES_CONTAINER,
+          '-v',
+          __dirname + ':/liquibase/changelog:ro',
+          '-e',
+          'LIQUIBASE_COMMAND_PASSWORD',
+          services.liquibase.image,
+          '--search-path=/liquibase/changelog',
+          '--changelog-file=db/local.yaml',
+          '--username=' + url.username,
+          '--url=jdbc:postgresql://localhost:5432' + url.pathname + '?currentSchema=' + schema,
+          '--default-schema-name=' + schema,
+          ...args,
+        ],
+        { env: { ...process.env, LIQUIBASE_COMMAND_PASSWORD: url.password }, stdio: 'pipe' },
+      );
+    };
+    const ledger = async (db) =>
+      (await db.query('SELECT id,exectype FROM databasechangelog ORDER BY orderexecuted')).rows;
+    const fresh = await database(t);
+    await run(fresh, 'update');
+    await run(fresh, 'update');
+    assert.deepEqual(await ledger(fresh), [
+      { id: 'baseline-v4', exectype: 'EXECUTED' },
+      { id: 'local-reader', exectype: 'EXECUTED' },
+    ]);
+    // Liquibase includes the original file path in each changeset's identity.
+    assert.deepEqual(
+      (await fresh.query('SELECT filename FROM databasechangelog ORDER BY orderexecuted')).rows,
+      [{ filename: 'db/changelog.xml' }, { filename: 'db/local.xml' }],
+    );
+    assert.equal((await fresh.query('SELECT * FROM projects')).rowCount, 0);
+
+    const lost = await database(t);
+    await run(lost, 'update');
+    await lost.query(
+      'DROP TABLE projects,folders,notes,images,history,note_search,long_words,creation_receipts,feder_schema',
+    );
+    await assert.rejects(run(lost, 'update'), /precondition/i);
+
+    await fresh.query('DROP INDEX project_names');
+    await assert.rejects(run(fresh, 'update'), /precondition/i);
+
+    const legacy = await originalSchema(t);
+    await upgradeLegacy(legacy);
+    await run(legacy, 'update');
+    assert.deepEqual(await ledger(legacy), [
+      { id: 'baseline-v4', exectype: 'MARK_RAN' },
+      { id: 'local-reader', exectype: 'EXECUTED' },
+    ]);
+    const canRead = async () =>
+      (
+        await legacy.query(
+          "SELECT has_column_privilege('feder_reader','projects','id','SELECT') AS allowed",
+        )
+      ).rows[0].allowed;
+    assert.equal(await canRead(), true);
+    await run(legacy, 'rollback-count', '--count=1');
+    assert.equal(await canRead(), false);
+    await assert.rejects(run(legacy, 'rollback-count', '--count=1'), /Restore a verified backup/);
+    await run(legacy, 'update');
+    assert.equal(await canRead(), true);
+    assert.deepEqual((await legacy.query('SELECT markdown, revision FROM notes')).rows, [
+      { markdown: 'cobalt roadmap', revision: 4 },
+    ]);
+
+    const invalid = await originalSchema(t);
+    await upgradeLegacy(invalid);
+    await invalid.query('INSERT INTO feder_schema VALUES(99)');
+    await assert.rejects(run(invalid, 'update'), /precondition/i);
+    assert.deepEqual(await ledger(invalid), []);
+    await invalid.query(
+      'DELETE FROM feder_schema WHERE version=99; ALTER TABLE notes DROP COLUMN archived',
+    );
+    await assert.rejects(run(invalid, 'update'), /precondition/i);
+    assert.deepEqual(await ledger(invalid), []);
+  },
+);

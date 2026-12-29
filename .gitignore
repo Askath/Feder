@@ -62,3 +62,6 @@ Thumbs.db
 
 # Pinned standalone MCP integration fixture
 /.mcp-tests/
+
+/backend/target/
+/.env

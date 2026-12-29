@@ -1,0 +1,57 @@
+# Local development stack. Only nginx is reachable from the host.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: feder
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a random hex password}
+      FEDER_DB_PASSWORD: ${FEDER_DB_PASSWORD:?Set a random hex password for the reader}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/reader.sql:/docker-entrypoint-initdb.d/reader.sql:ro
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'feder']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  liquibase:
+    image: liquibase/liquibase:4.33.0@sha256:e116c935ba22b59a22165207f65c268e363269de30bb1fedacff3755c2abaa8c
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      LIQUIBASE_COMMAND_URL: jdbc:postgresql://db:5432/feder
+      LIQUIBASE_COMMAND_USERNAME: postgres
+      LIQUIBASE_COMMAND_PASSWORD: ${POSTGRES_PASSWORD:?}
+      LIQUIBASE_COMMAND_CHANGELOG_FILE: db/local.yaml
+      LIQUIBASE_SEARCH_PATH: /liquibase/changelog
+    volumes:
+      - ./backend/db:/liquibase/changelog/db:ro
+      - ./backend/001-library.sql:/liquibase/changelog/001-library.sql:ro
+      - ./backend/002-search.sql:/liquibase/changelog/002-search.sql:ro
+      - ./backend/003-receipts.sql:/liquibase/changelog/003-receipts.sql:ro
+      - ./backend/004-archive.sql:/liquibase/changelog/004-archive.sql:ro
+    command: update
+
+  api:
+    build: ./backend
+    depends_on:
+      liquibase:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgres://feder_reader:${FEDER_DB_PASSWORD:?}@db/feder
+      FEDER_BIND: 0.0.0.0:3131
+      FEDER_TOKEN: ${FEDER_TOKEN:?Set a random owner token}
+      FEDER_GRANTS: '{"${FEDER_SCOPED_TOKEN:?Set a random scoped token}":["alpha"]}'
+
+  nginx:
+    image: nginx:alpine
+    depends_on: [api]
+    ports:
+      - '127.0.0.1:3131:3131'
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  pgdata:
