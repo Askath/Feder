@@ -65,6 +65,8 @@ test('backend contracts have an isolated PostgreSQL service and their own depend
   assert.match(runs, /--dir backend install --frozen-lockfile/);
   assert.match(runs, /--dir backend --ignore-workspace audit/);
   assert.match(runs, /node --test backend\/postgres.test.cjs/);
+  assert.match(runs, /cargo test --locked --manifest-path backend\/Cargo.toml/);
+  assert.match(runs, /node --test backend\/contract.test.cjs/);
   assert.match(postgres.env.TEST_DATABASE_URL, /127\.0\.0\.1/);
   const contracts = postgres.steps.find((step) =>
     step.run?.includes('node --test backend/postgres.test.cjs'),

@@ -13,6 +13,30 @@ module.exports = function libraryContract(createLibrary) {
     if (library.restricted) await assert.rejects(library.restricted.openNote(project, id));
   });
 
+  test('keeps one header and exposes template labels in both lists', async (t) => {
+    const library = await createLibrary(t);
+    const projectId = 'default';
+    const note = await library.saveNote({
+      projectId,
+      title: 'Label',
+      markdown: '\n---\ntemplate: yes\nshow_template_in_explorer: plan\n---\nBody',
+    });
+    assert.equal(note.markdown.split('---').length, 3);
+    const header = note.markdown.split('template: yes')[0] + '---\n';
+    const updated = await library.saveNote({
+      projectId,
+      noteId: note.id,
+      expectedRevision: note.revision,
+      markdown: header + '\n' + note.markdown,
+    });
+    assert.equal(updated.markdown, note.markdown);
+    for (const rows of [
+      (await library.getExplorer(projectId)).notes,
+      await library.listTemplates(),
+    ])
+      assert.equal(rows.find((row) => row.id === note.id).templateType, 'plan');
+  });
+
   test('archives, restores and permanently deletes only archived notes in the owning project', async (t) => {
     const library = await createLibrary(t);
     const { id: projectId } = await library.createProject('Archive lifecycle');

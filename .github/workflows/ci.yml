@@ -101,3 +101,9 @@ jobs:
         run: |
           docker exec "$TEST_POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -c 'CREATE ROLE feder_reader'
           node --test backend/postgres.test.cjs
+      - name: Compare the Rust API with the Node reference
+        env:
+          SQLX_OFFLINE: 'true'
+        run: |
+          cargo test --locked --manifest-path backend/Cargo.toml
+          node --test backend/contract.test.cjs

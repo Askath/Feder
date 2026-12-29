@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(json_agg(json_build_array(id,version) ORDER BY id)::text,'[]') AS \"version!\"\nFROM projects WHERE $1::text[] IS NULL OR id=ANY($1)\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "version!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "28c3d1ddbbca36cee3620ec20b706983a4b024c65f617858396f38837c3a6003"
+}

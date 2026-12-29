@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE creation_receipts SET resource=$2 WHERE id=$1::text::uuid\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "22f70ffa6cf0e5ad4314e6265cbecebeb6b5bf4883d9190dd382671fb9110ec0"
+}

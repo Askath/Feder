@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO creation_receipts(id,fingerprint) VALUES ($1::text::uuid,$2) ON CONFLICT DO NOTHING\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "73d7730da878a0ee49538b09504032b376a3363874fdc7873f4211d6a6321723"
+}

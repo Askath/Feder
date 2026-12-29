@@ -1,3 +1,10 @@
+mod document;
+mod images;
+mod receipts;
+mod request;
+mod search;
+mod storage;
+
 use axum::{
     Json, Router,
     body::Bytes,
@@ -52,12 +59,18 @@ enum AppError {
     Invalid,
     Forbidden,
     TooLarge,
+    Conflict,
+    Changed(String),
     Unavailable,
 }
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         match self {
+            Self::Conflict => StatusCode::CONFLICT,
+            Self::Changed(id) => {
+                return (StatusCode::CONFLICT, Json(json!({"createdId":id}))).into_response();
+            }
             Self::Invalid => StatusCode::BAD_REQUEST,
             Self::Forbidden => StatusCode::FORBIDDEN,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
@@ -124,6 +137,7 @@ struct Project {
 async fn library(
     State(pool): State<PgPool>,
     axum::Extension(Scope(projects)): axum::Extension<Scope>,
+    headers: axum::http::HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, AppError> {
     let bytes = body.map_err(|e| {
@@ -134,26 +148,67 @@ async fn library(
         }
     })?;
     // The existing client contract also accepts JSON without a Content-Type header.
-    let request: Value = serde_json::from_slice(&bytes).map_err(|_| AppError::Invalid)?;
-    if request["method"] != "getProjects"
-        || request["args"] != json!([])
-        || request.get("operationId").is_some()
-    {
-        return Err(AppError::Invalid);
+    let request: request::Request =
+        serde_json::from_slice(&bytes).map_err(|_| AppError::Invalid)?;
+    let allowed = projects.as_deref();
+    request.validate(allowed)?;
+    if request.method == "projectExcerpts" {
+        let excerpts = search::context(&pool, &request).await?;
+        return Ok(Json(json!({"result":excerpts})));
     }
-    let projects = sqlx::query_file_as!(Project, "queries/projects/list.sql", projects.as_deref())
-        .fetch_all(&pool)
-        .await
-        .map_err(|_| {
-            eprintln!("getProjects query failed");
-            AppError::Unavailable
-        })?;
-    let last = projects
-        .iter()
-        .find(|p| p.id == "default")
-        .or_else(|| projects.first())
-        .ok_or(AppError::Invalid)?;
-    Ok(Json(
-        json!({"result":{"projects":projects,"lastProjectId":last.id,"lastNoteId":null}}),
-    ))
+    let upload = if request.method == "addImage" {
+        Some(
+            images::decode(
+                request.args[2]
+                    .as_str()
+                    .ok_or(AppError::Invalid)?
+                    .to_owned(),
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
+    let mut tx = pool.begin().await?;
+    if let Some(key) = &request.operation_id {
+        let token = headers[header::AUTHORIZATION]
+            .to_str()
+            .map_err(|_| AppError::Forbidden)?
+            .strip_prefix("Bearer ")
+            .ok_or(AppError::Forbidden)?;
+        if let Some(result) =
+            receipts::claim(&mut tx, key, token, allowed, &request, upload.as_ref()).await?
+        {
+            tx.commit().await?;
+            return Ok(Json(json!({"result":result})));
+        }
+    }
+    let result = storage::perform(&mut tx, &request, allowed, upload).await?;
+    if let Some(key) = &request.operation_id {
+        let value = result.as_ref().ok_or(AppError::Unavailable)?;
+        let resource = value
+            .as_str()
+            .or_else(|| value["id"].as_str())
+            .ok_or(AppError::Unavailable)?;
+        sqlx::query_file!("queries/receipts/resource.sql", key, resource)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(Json(match result {
+        Some(v) => json!({"result":v}),
+        None => json!({}),
+    }))
+}
+
+impl From<sqlx::Error> for AppError {
+    fn from(error: sqlx::Error) -> Self {
+        match error {
+            sqlx::Error::RowNotFound => Self::Invalid,
+            sqlx::Error::Database(e) if e.code().is_some_and(|c| c.starts_with("23")) => {
+                Self::Invalid
+            }
+            _ => Self::Unavailable,
+        }
+    }
 }

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notes SET archived=$3,revision=revision+1 WHERE project=$1 AND id=$2\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b85c441b82f6c953e4e27bc6d0f1184bca9367ad03c2081a36c77809bf414492"
+}
