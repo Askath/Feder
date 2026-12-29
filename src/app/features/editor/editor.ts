@@ -22,8 +22,8 @@ import {
 } from '@angular/core';
 import { markdown } from '@codemirror/lang-markdown';
 import type { applySavedMarkdown } from './saved-markdown';
-import { Compartment, EditorState, StateField } from '@codemirror/state';
-import { Decoration, type DecorationSet, EditorView } from '@codemirror/view';
+import { Compartment, EditorState, type Range, StateField } from '@codemirror/state';
+import { Decoration, EditorView } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { slashCommands } from './slash-commands';
 import type { ViewMode } from '../layout/view-switcher/view-switcher';
@@ -173,6 +173,7 @@ export class Editor implements AfterViewInit, OnDestroy {
   private readonly pendingScroll = new WeakMap<HTMLElement, number>();
   private lastScrollSource: 'editor' | 'preview' = 'editor';
   protected readonly previewMarkdown = signal('');
+  protected readonly previewAdditions = signal<readonly Range<Decoration>[]>([]);
   readonly words = computed(() => this.previewMarkdown().match(/\S+/g)?.length ?? 0);
   private readonly cursor = signal({ line: 1, column: 1 });
   private readonly numbers = computed(() => new Intl.NumberFormat(locale()));
@@ -346,6 +347,7 @@ export class Editor implements AfterViewInit, OnDestroy {
     clearTimeout(this.previewTimer);
     this.previewTimer = undefined;
     this.cursor.set({ line: 1, column: 1 });
+    this.previewAdditions.set([]);
     this.previewMarkdown.set(markdownText);
     this.editor.scrollDOM.scrollTop = 0;
     const preview = this.previewHost()?.nativeElement;
@@ -522,6 +524,7 @@ export class Editor implements AfterViewInit, OnDestroy {
               this.edited.emit();
             this.previewTimer ??= setTimeout(() => {
               this.previewTimer = undefined;
+              this.previewAdditions.set(this.editor?.state.field(remoteAdditions) ?? []);
               this.previewMarkdown.set(this.markdown);
             }, 200);
           }
@@ -541,18 +544,17 @@ export class Editor implements AfterViewInit, OnDestroy {
 }
 
 const addition = Decoration.mark({ class: 'cm-remote-addition' });
-const remoteAdditions = StateField.define<DecorationSet>({
-  create: () => Decoration.none,
+const remoteAdditions = StateField.define<readonly Range<Decoration>[]>({
+  create: () => [],
   update(marks, transaction) {
     if (!transaction.docChanged) return marks;
-    if (!transaction.isUserEvent('saved.remote') || !transaction.startState.doc.length)
-      return Decoration.none;
+    if (!transaction.isUserEvent('saved.remote') || !transaction.startState.doc.length) return [];
 
-    const ranges: ReturnType<typeof addition.range>[] = [];
+    const ranges: Range<Decoration>[] = [];
     transaction.changes.iterChangedRanges((_from, _to, start, end) => {
       if (start < end) ranges.push(addition.range(start, end));
     });
-    return Decoration.set(ranges);
+    return ranges;
   },
-  provide: (field) => EditorView.decorations.from(field),
+  provide: (field) => EditorView.decorations.from(field, (ranges) => Decoration.set(ranges)),
 });

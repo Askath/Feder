@@ -183,7 +183,15 @@ test('refreshes clean notes and offers to recover dirty edits', async ({
   const latest = await read();
   expect(latest.markdown).toContain('Developer requirement');
   await write(latest.revision, latest.markdown + '\n\n# Progress');
-  await expect(editor.locator('.cm-remote-addition')).toContainText('Progress');
+  const addition = editor.locator('.cm-remote-addition');
+  await expect(addition).toContainText('Progress');
+  await expect(addition).toHaveCSS('box-shadow', 'none');
+  const highlight = window.locator('app-preview .remote-addition');
+  await expect(highlight).toHaveText('Progress');
+  const color = await addition.evaluate((node) => getComputedStyle(node).backgroundColor);
+  expect(color).not.toBe('rgba(0, 0, 0, 0)');
+  await expect(highlight).toHaveCSS('background-color', color);
+  await window.screenshot({ path: test.info().outputPath('remote-addition.png') });
   await expectNoAccessibilityViolations(window);
   await expect(
     window

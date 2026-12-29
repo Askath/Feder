@@ -35,6 +35,7 @@
     [style.flex-grow]="100 - editorWidth()"
     tabindex="0"
     [markdown]="previewMarkdown()"
+    [additions]="previewAdditions()"
     [theme]="preferences().theme ?? 'dark'"
     [style.display]="viewMode() === 'editor' ? 'none' : null"
   />
