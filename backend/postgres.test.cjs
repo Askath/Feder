@@ -605,7 +605,7 @@ test(
           'LIQUIBASE_COMMAND_PASSWORD',
           services.liquibase.image,
           '--search-path=/liquibase/changelog',
-          '--changelog-file=db/local.xml',
+          '--changelog-file=db/local.yaml',
           '--username=' + url.username,
           '--url=jdbc:postgresql://localhost:5432' + url.pathname + '?currentSchema=' + schema,
           '--default-schema-name=' + schema,
@@ -623,6 +623,11 @@ test(
       { id: 'baseline-v4', exectype: 'EXECUTED' },
       { id: 'local-reader', exectype: 'EXECUTED' },
     ]);
+    // Liquibase includes the original file path in each changeset's identity.
+    assert.deepEqual(
+      (await fresh.query('SELECT filename FROM databasechangelog ORDER BY orderexecuted')).rows,
+      [{ filename: 'db/changelog.xml' }, { filename: 'db/local.xml' }],
+    );
     assert.equal((await fresh.query('SELECT * FROM projects')).rowCount, 0);
 
     const lost = await database(t);

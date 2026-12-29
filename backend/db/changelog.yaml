@@ -1,0 +1,83 @@
+databaseChangeLog:
+  - preConditions:
+      - onFail: HALT
+      - onError: HALT
+      - dbms:
+          type: postgresql
+      - or:
+          - and:
+              - not:
+                  - changeSetExecuted:
+                      id: baseline-v4
+                      author: feder
+                      changeLogFile: db/changelog.xml
+              - sqlCheck:
+                  expectedResult: '0'
+                  sql: |-
+                    SELECT count(*) FROM pg_class
+                    WHERE relnamespace = current_schema()::regnamespace
+                      AND relkind IN ('r','p','v','m','f')
+                      AND relname NOT IN ('databasechangelog','databasechangeloglock')
+          - and:
+              - tableExists:
+                  tableName: feder_schema
+              - sqlCheck:
+                  expectedResult: '4'
+                  sql: SELECT max(version) FROM feder_schema
+              # PostgreSQL 17 catalog signature from the original v4 runner.
+              # Compare columns, defaults, constraints and valid indexes across restored schemas.
+              - sqlCheck:
+                  expectedResult: '3417e1031092a6a14a5ac9e00eef8227'
+                  sql: |-
+                    WITH tables AS (
+                      SELECT oid, relname FROM pg_class
+                      WHERE relnamespace = current_schema()::regnamespace
+                        AND relkind IN ('r','p','v','m','f')
+                        AND relname NOT IN ('databasechangelog','databasechangeloglock')
+                    ), definitions AS (
+                      SELECT relname, concat_ws(':', attname, format_type(atttypid, atttypmod),
+                        attnotnull, attcollation::regcollation::text, pg_get_expr(adbin, adrelid)) AS definition
+                      FROM tables t JOIN pg_attribute a ON attrelid = t.oid
+                      LEFT JOIN pg_attrdef ON adrelid = t.oid AND adnum = attnum
+                      WHERE attnum > 0 AND NOT attisdropped
+                      UNION ALL
+                      SELECT relname, pg_get_constraintdef(c.oid)
+                      FROM tables t JOIN pg_constraint c ON conrelid = t.oid
+                      UNION ALL
+                      SELECT relname, replace(pg_get_indexdef(indexrelid), ' ON ' || quote_ident(current_schema()) || '.', ' ON ')
+                      FROM tables t JOIN pg_index ON indrelid = t.oid WHERE indisvalid
+                    )
+                    SELECT md5(string_agg(relname || ':' || definition, E'\n' ORDER BY relname COLLATE "C", definition COLLATE "C"))
+                    FROM definitions
+
+  - changeSet:
+      id: baseline-v4
+      author: feder
+      # Preserve the identity recorded by the original XML changelog.
+      logicalFilePath: db/changelog.xml
+      preConditions:
+        - onFail: MARK_RAN
+        - onError: HALT
+        - not:
+            - tableExists:
+                tableName: feder_schema
+      changes:
+        - sql: CREATE TABLE feder_schema(version integer PRIMARY KEY)
+        - sqlFile:
+            path: 001-library.sql
+            splitStatements: false
+        - sql: ALTER TABLE folders ADD COLUMN name_key text COLLATE "C"
+        - sqlFile:
+            path: 002-search.sql
+            splitStatements: false
+        - sql: INSERT INTO feder_schema VALUES (2)
+        - sqlFile:
+            path: 003-receipts.sql
+            splitStatements: false
+        - sqlFile:
+            path: 004-archive.sql
+            splitStatements: false
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DO $$ BEGIN RAISE EXCEPTION 'Restore a verified backup to revert the v4 baseline'; END $$

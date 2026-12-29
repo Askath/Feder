@@ -24,7 +24,7 @@ services:
       LIQUIBASE_COMMAND_URL: jdbc:postgresql://db:5432/feder
       LIQUIBASE_COMMAND_USERNAME: postgres
       LIQUIBASE_COMMAND_PASSWORD: ${POSTGRES_PASSWORD:?}
-      LIQUIBASE_COMMAND_CHANGELOG_FILE: db/local.xml
+      LIQUIBASE_COMMAND_CHANGELOG_FILE: db/local.yaml
       LIQUIBASE_SEARCH_PATH: /liquibase/changelog
     volumes:
       - ./backend/db:/liquibase/changelog/db:ro
