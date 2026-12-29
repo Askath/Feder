@@ -12,7 +12,10 @@ test('pin all external actions and keep release environments out of PRs', () => 
     for (const [, action] of source.matchAll(/\buses:\s*(\S+)/g))
       assert.match(action, /@[a-f0-9]{40}$/);
     if (parse(source).on.pull_request !== undefined || 'pull_request' in parse(source).on)
-      assert.doesNotMatch(source, /secrets\.|environment:/);
+      assert.doesNotMatch(
+        name === 'pr-agent.yml' ? source.replace('${{ secrets.OPENROUTER_API_KEY }}', '') : source,
+        /secrets\.|environment:/,
+      );
   }
   assert.match(workflow('ci.yml'), /pnpm audit --prod --audit-level high/);
 });
@@ -45,4 +48,17 @@ test('macOS release requires no Apple certificate or notarization credentials', 
     /secrets\.|vars\.APPLE_|notarytool submit|stapler |spctl --assess|forceCodeSigning=true/,
   );
   assert.match(source, /not notarized/);
+});
+
+test('PR Agent reviews same-repository opens and pushes through OpenRouter', () => {
+  const agent = parse(workflow('pr-agent.yml'));
+  const job = agent.jobs.pr_agent_job;
+  assert.deepEqual(agent.on.pull_request.types, ['opened', 'synchronize']);
+  assert.match(job.if, /github.event.pull_request.head.repo.full_name == github.repository/);
+  assert.equal(job.steps.length, 1);
+  const [{ uses, env }] = job.steps;
+  assert.ok(uses.startsWith('the-pr-agent/pr-agent@'));
+  assert.equal(env.OPENROUTER__KEY, '${{ secrets.OPENROUTER_API_KEY }}');
+  assert.match(env.CONFIG__MODEL, /^openrouter\//);
+  assert.deepEqual(JSON.parse(env.GITHUB_ACTION_CONFIG__PR_ACTIONS), agent.on.pull_request.types);
 });
