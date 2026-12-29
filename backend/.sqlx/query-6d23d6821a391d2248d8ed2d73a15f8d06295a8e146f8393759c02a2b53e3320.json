@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT json_build_object('id',id,'projectId',project,'notebookId',coalesce(folder,project),\n  'title',title,'revision',revision,'updatedAt',updated_at,'tags',tags,'markdown',markdown) AS \"note!\"\nFROM notes WHERE project=$1 AND id=$2 AND revision > $3::bigint\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "note!",
+        "type_info": "Json"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6d23d6821a391d2248d8ed2d73a15f8d06295a8e146f8393759c02a2b53e3320"
+}

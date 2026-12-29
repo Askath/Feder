@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM long_words WHERE note=$1\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4c7d5ec546f3bd9972b3eb5257ae3ecb8f48f625ae252b989e6c62e14297a9ad"
+}

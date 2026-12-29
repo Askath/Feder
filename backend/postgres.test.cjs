@@ -629,11 +629,16 @@ test(
     assert.deepEqual(await ledger(fresh), [
       { id: 'baseline-v4', exectype: 'EXECUTED' },
       { id: 'local-reader', exectype: 'EXECUTED' },
+      { id: 'local-library', exectype: 'EXECUTED' },
     ]);
     // Liquibase includes the original file path in each changeset's identity.
     assert.deepEqual(
       (await fresh.query('SELECT filename FROM databasechangelog ORDER BY orderexecuted')).rows,
-      [{ filename: 'db/changelog.xml' }, { filename: 'db/local.xml' }],
+      [
+        { filename: 'db/changelog.xml' },
+        { filename: 'db/local.xml' },
+        { filename: 'db/local.yaml' },
+      ],
     );
     assert.equal((await fresh.query('SELECT * FROM projects')).rowCount, 0);
 
@@ -653,6 +658,7 @@ test(
     assert.deepEqual(await ledger(legacy), [
       { id: 'baseline-v4', exectype: 'MARK_RAN' },
       { id: 'local-reader', exectype: 'EXECUTED' },
+      { id: 'local-library', exectype: 'EXECUTED' },
     ]);
     const canRead = async () =>
       (
@@ -661,6 +667,13 @@ test(
         )
       ).rows[0].allowed;
     assert.equal(await canRead(), true);
+    await run(legacy, 'rollback-count', '--count=1');
+    assert.equal(await canRead(), true);
+    assert.equal(
+      (await legacy.query("SELECT has_table_privilege('feder_reader','notes','INSERT') AS allowed"))
+        .rows[0].allowed,
+      false,
+    );
     await run(legacy, 'rollback-count', '--count=1');
     assert.equal(await canRead(), false);
     await assert.rejects(run(legacy, 'rollback-count', '--count=1'), /Restore a verified backup/);

@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO images(id,note,mime,bytes)\nSELECT $1,$2,mime,bytes FROM images WHERE id=$3 AND note=$4 RETURNING id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4c2285ed6b74a568a4e220011f1a2122f4665e2c0d97bbe32e9c79a4357018f7"
+}

@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH prefixes AS (\n     SELECT term, CASE WHEN octet_length(term)<=2046 THEN (term || ':*')::tsquery END AS q\n     FROM unnest($2::text[]) term\n   ), hits AS (\n     SELECT n.id,p.term, round(ts_rank_cd(c.body,p.q)*10) AS occurrences\n     FROM prefixes p JOIN note_search c ON c.body @@ p.q\n     JOIN notes n ON n.id=c.note WHERE n.project=$1 AND NOT n.archived\n     UNION ALL\n     SELECT n.id,p.term,1\n     FROM prefixes p JOIN long_words w ON starts_with(w.word,p.term)\n     JOIN notes n ON n.id=w.note WHERE n.project=$1 AND NOT n.archived\n   ), matches AS (\n  SELECT id, count(DISTINCT term) AS score FROM hits GROUP BY id\n), scored AS (\n  SELECT n.id, n.title, n.updated_at, coalesce(m.score,0) +\n    3 * (SELECT count(*) FROM unnest($3::text[]) word WHERE strpos(lower(n.title),word)>0) AS score\n  FROM notes n LEFT JOIN matches m USING(id)\n  WHERE n.project=$1 AND NOT n.archived AND n.id IS DISTINCT FROM $4\n), chosen AS (\n  SELECT * FROM scored WHERE NOT $5 OR score>0\n  ORDER BY score DESC,updated_at DESC,title,id LIMIT $6\n)\nSELECT c.title AS \"title!\", substring(n.markdown FROM\n  greatest(1,least(length(n.markdown)-$7+1,coalesce(hit.position,1)-\n    least($7/3,greatest(0,$7-hit.width))))\n  FOR $7) AS \"text!\"\nFROM chosen c JOIN notes n ON n.id=c.id AND n.project=$1\nLEFT JOIN LATERAL (\n  SELECT strpos(lower(n.markdown),word) AS position, length(word) AS width\n  FROM unnest($3::text[]) WITH ORDINALITY AS words(word,ord)\n  WHERE strpos(lower(n.markdown),word)>0 ORDER BY ord LIMIT 1\n) hit ON true\nORDER BY c.score DESC,c.updated_at DESC,c.title,c.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "title!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "text!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray",
+        "TextArray",
+        "Text",
+        "Bool",
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "7eb220c139833620247fec2589ca2952dfc01cd6b8dda3ed656e3e00aa060e13"
+}
