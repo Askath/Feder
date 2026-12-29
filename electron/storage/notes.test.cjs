@@ -1491,3 +1491,23 @@ test('an attachment must still belong to the authorized project and note when co
   assert.deepEqual(desktop.readNote('default', id), current);
   assert.deepEqual(readdirSync(join(root, 'attachments')), []);
 });
+
+test('saving after deleting a duplicate header reuses the remaining front matter', () => {
+  const { withIdentity } = require('./identity.cjs');
+  const save = (text) => withIdentity(text, 'p123456789abc', 'n123456789abc');
+  for (const eol of ['\n', '\r\n']) {
+    const ids = ['project_id: p123456789abc', 'note_id: n123456789abc'];
+    const header = ['---', ...ids, '---', ''].join(eol);
+    const note = ['---', ...ids, 'tags: postgres', '---', '', 'Body'].join(eol);
+    assert.equal(save(eol + note), note);
+    assert.equal(save(header + eol + note), note);
+    assert.equal(save(' ' + eol + note.replace(ids.join(eol) + eol, '')), note);
+    assert.equal(save(note), note);
+    const body = eol + '---' + eol + 'ordinary text' + eol + '---';
+    assert.equal(save(body), header + body);
+    assert.equal(
+      save(header + eol + note.replace('n123456789abc', 'n000000000000')),
+      header + eol + note.replace('n123456789abc', 'n000000000000'),
+    );
+  }
+});

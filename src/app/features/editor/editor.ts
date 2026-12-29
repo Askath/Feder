@@ -22,8 +22,8 @@ import {
 } from '@angular/core';
 import { markdown } from '@codemirror/lang-markdown';
 import type { applySavedMarkdown } from './saved-markdown';
-import { Compartment, EditorState } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { Compartment, EditorState, StateField } from '@codemirror/state';
+import { Decoration, type DecorationSet, EditorView } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { slashCommands } from './slash-commands';
 import type { ViewMode } from '../layout/view-switcher/view-switcher';
@@ -482,6 +482,7 @@ export class Editor implements AfterViewInit, OnDestroy {
           this.writingRequested.emit();
         }),
         selectionTools,
+        remoteAdditions,
         this.keyBindings.of(this.vimExtension ?? []),
         basicSetup,
         savedIdentity,
@@ -538,3 +539,20 @@ export class Editor implements AfterViewInit, OnDestroy {
     this.editor?.destroy();
   }
 }
+
+const addition = Decoration.mark({ class: 'cm-remote-addition' });
+const remoteAdditions = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(marks, transaction) {
+    if (!transaction.docChanged) return marks;
+    if (!transaction.isUserEvent('saved.remote') || !transaction.startState.doc.length)
+      return Decoration.none;
+
+    const ranges: ReturnType<typeof addition.range>[] = [];
+    transaction.changes.iterChangedRanges((_from, _to, start, end) => {
+      if (start < end) ranges.push(addition.range(start, end));
+    });
+    return Decoration.set(ranges);
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});

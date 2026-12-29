@@ -272,7 +272,7 @@ async function complete(provider, key, messages, fetcher = fetch, inline = false
     body: JSON.stringify({
       model,
       messages,
-      ...(inline ? { max_tokens: 64 } : {}),
+      ...(inline ? { max_tokens: 128, stop: ['\n'] } : {}),
       ...(stream ? { stream: true } : {}),
     }),
   });
@@ -309,9 +309,10 @@ function failureReason(error) {
   return 'failed';
 }
 
-function report(mode, provider, result, error) {
+function report(mode, provider, started, result, error) {
   const known = typeof provider === 'string' && Object.hasOwn(providers, provider);
   logAI(mode, {
+    durationMs: Math.round(performance.now() - started),
     provider: known || provider === 'apple' ? provider : 'unknown',
     model: known ? providers[provider][1] : undefined,
     result: error ? failureReason(error) : result ? 'success' : 'empty',
@@ -425,6 +426,7 @@ function createAI(
 
   let pendingCompletion;
   const completeInline = async (request, preview) => {
+    const started = performance.now();
     pendingCompletion?.abort();
     pendingCompletion = new AbortController();
     const signal = AbortSignal.any([session.signal, pendingCompletion.signal]);
@@ -456,15 +458,18 @@ function createAI(
         },
         signal,
       );
-      if (!signal.aborted) report('inline', source, result);
+      if (!signal.aborted) report('inline', source, started, result);
       return result;
     } catch (error) {
       if (signal.aborted) return '';
-      report('inline', source, null, error);
+      report('inline', source, started, null, error);
+      // A truncated suggestion says nothing about availability. Allow the next edit to retry.
+      if (error instanceof IncompleteAnswer && error.reason === 'token-limit') return '';
       return { error: 'Inline completion unavailable. Check AI settings.' };
     }
   };
   const run = async (request, preview, dialogSignal) => {
+    const started = performance.now();
     const signal = dialogSignal ? AbortSignal.any([session.signal, dialogSignal]) : session.signal;
     const update = (text) => {
       if (!signal.aborted) preview?.(text);
@@ -490,7 +495,7 @@ function createAI(
         try {
           result = await apple.generate(app, messages, signal, request.mode, update);
         } catch (error) {
-          if (!signal.aborted) report(mode, source, null, error);
+          if (!signal.aborted) report(mode, source, started, null, error);
           return {
             error:
               'Apple could not respond on this Mac. Check Apple Intelligence or try a shorter request.',
@@ -499,10 +504,10 @@ function createAI(
       } else {
         result = await remote(config, messages, false, signal, update);
       }
-      if (!signal.aborted) report(mode, source, result);
+      if (!signal.aborted) report(mode, source, started, result);
       return result;
     } catch (error) {
-      if (!signal.aborted) report(mode, source, null, error);
+      if (!signal.aborted) report(mode, source, started, null, error);
       return {
         error:
           (error.constructor === Error || error instanceof IncompleteAnswer) && !error.code
