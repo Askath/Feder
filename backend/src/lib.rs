@@ -141,20 +141,13 @@ async fn library(
     {
         return Err(AppError::Invalid);
     }
-    let rows = sqlx::query_as::<_, (String, String)>(
-        "SELECT id,name FROM projects WHERE $1::text[] IS NULL OR id=ANY($1) ORDER BY name,id",
-    )
-    .bind(projects.as_deref())
-    .fetch_all(&pool)
-    .await
-    .map_err(|_| {
-        eprintln!("getProjects query failed");
-        AppError::Unavailable
-    })?;
-    let projects: Vec<_> = rows
-        .into_iter()
-        .map(|(id, name)| Project { id, name })
-        .collect();
+    let projects = sqlx::query_file_as!(Project, "queries/projects/list.sql", projects.as_deref())
+        .fetch_all(&pool)
+        .await
+        .map_err(|_| {
+            eprintln!("getProjects query failed");
+            AppError::Unavailable
+        })?;
     let last = projects
         .iter()
         .find(|p| p.id == "default")

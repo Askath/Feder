@@ -32,10 +32,17 @@ run:
     env -u ELECTRON_RUN_AS_NODE pnpm run electron
 
 test-rust:
-    cargo test --locked --manifest-path backend/Cargo.toml --test library
+    SQLX_OFFLINE=true cargo test --locked --manifest-path backend/Cargo.toml --test library
 
 test-contract:
     node --test backend/contract.test.cjs
 
 test-proxy:
     TEST_PROXY=1 node --test backend/contract.test.cjs
+
+# Requires sqlx-cli 0.8.6 and a disposable database initialized with the Feder schema.
+prepare-sql:
+    cd backend && DATABASE_URL="${TEST_DATABASE_URL:?}" cargo sqlx prepare -- --locked
+
+check-sql:
+    cd backend && DATABASE_URL="${TEST_DATABASE_URL:?}" cargo sqlx prepare --check -- --locked

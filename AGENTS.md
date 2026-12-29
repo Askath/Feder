@@ -36,6 +36,9 @@ Use the root `justfile` as the entry point for pnpm commands. Keep recipes in sy
 - `just test --include=src/app/app.spec.ts` runs a focused Angular test file.
 - `just test-main` checks Electron types and runs main process tests.
 - `just test-postgres` requires `TEST_DATABASE_URL` pointing to a disposable database.
+- Keep Rust application queries in `backend/queries/`. Use checked SQLx file macros and bind all data values.
+- After query or schema changes, point `TEST_DATABASE_URL` at a disposable database with the current schema. Run `just prepare-sql` and `just check-sql` with sqlx-cli 0.8.6. Commit the generated `backend/.sqlx/` metadata for offline builds.
+- `just test-rust` compiles with offline metadata and runs the router tests against `TEST_DATABASE_URL`.
 - `just fmt <files>` formats selected files. Preserve vendored skill files unchanged.
 - `just run` builds and launches Electron.
 

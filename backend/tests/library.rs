@@ -11,6 +11,7 @@ use tower::ServiceExt;
 const OWNER: &str = "0123456789abcdef0123456789abcdef";
 const SCOPED: &str = "abcdef0123456789abcdef0123456789";
 const EMPTY: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const UNKNOWN: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const LIST: &str = r#"{"method":"getProjects","args":[]}"#;
 
 async fn fixture() -> Router {
@@ -30,6 +31,7 @@ async fn fixture() -> Router {
     let grants = [
         (SCOPED.into(), vec!["alpha".into()]),
         (EMPTY.into(), vec![]),
+        (UNKNOWN.into(), vec!["alpha') OR true --".into()]),
     ]
     .into();
     build_app(AppState::new(pool, OWNER.into(), grants).unwrap())
@@ -100,15 +102,17 @@ async fn visibility_and_rejections() {
         )
         .await;
     }
-    check(
-        &app,
-        "POST",
-        "/library",
-        EMPTY,
-        LIST.into(),
-        StatusCode::BAD_REQUEST,
-    )
-    .await;
+    for token in [EMPTY, UNKNOWN] {
+        check(
+            &app,
+            "POST",
+            "/library",
+            token,
+            LIST.into(),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+    }
 }
 
 #[tokio::test]
