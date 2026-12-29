@@ -76,3 +76,49 @@ test('Pages deployment preserves the built .nojekyll marker in the uploaded arti
   assert.equal(upload.with.path, 'pages-site/');
   assert.equal(upload.with['include-hidden-files'], true);
 });
+
+test('Review resolved checks every thread page and only publishes changes', () => {
+  const { execFileSync } = require('node:child_process');
+  const review = parse(readFileSync(join(__dirname, 'workflows/review-resolved.yml'), 'utf8'));
+  assert.ok(review.on.schedule.length);
+  assert.ok(review.on.workflow_run.workflows.includes('PR Agent'));
+  const [step] = review.jobs.refresh.steps;
+  const mock = `
+    gh() {
+      case "$2" in
+        graphql) echo "$PAGES" ;;
+        */statuses/head) echo "$@" ;;
+        */statuses) echo "$PREVIOUS" ;;
+        *) exit 1 ;;
+      esac
+    }
+  `;
+  function run(pages, previous = '') {
+    const PAGES = JSON.stringify(
+      pages.map((flags) => ({
+        data: {
+          repository: {
+            pullRequest: {
+              headRefOid: 'head',
+              reviewThreads: { nodes: flags.map((isResolved) => ({ isResolved })) },
+            },
+          },
+        },
+      })),
+    );
+    return execFileSync('bash', ['-eo', 'pipefail', '-c', mock + step.run], {
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_REPOSITORY: 'Askath/Feder',
+        PR: '134',
+        PAGES,
+        PREVIOUS: previous,
+      },
+      encoding: 'utf8',
+    });
+  }
+  assert.match(run([[]]), /state=success/);
+  assert.match(run([[true], [false]], 'success'), /state=failure/);
+  assert.match(run([[true, true]], 'failure'), /state=success/);
+  assert.equal(run([[false, false]], 'failure'), '');
+});
