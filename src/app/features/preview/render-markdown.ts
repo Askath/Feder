@@ -53,6 +53,70 @@ function decorateElement(node: HtmlNode): void {
   node.children.forEach(decorateElement);
 }
 
+export interface Addition {
+  from: number;
+  to: number;
+}
+
+// Keep source offsets through HTML parsing and syntax highlighting.
+function locateAdditions(node: HtmlNode, source: string, additions: readonly Addition[]): void {
+  if (node.type !== 'element') return;
+  node.children.forEach((child, index) => {
+    if (child.type !== 'text') {
+      locateAdditions(child, source, additions);
+      return;
+    }
+    const position = node.tagName === 'code' ? node.position : child.position;
+    const start = position?.start.offset;
+    const end = position?.end.offset;
+    if (
+      start === undefined ||
+      end === undefined ||
+      !additions.some((r) => r.from < end && r.to > start)
+    )
+      return;
+    const offset = start + Math.max(0, source.slice(start, end).indexOf(child.value));
+    if (node.tagName === 'code') {
+      node.properties['dataAdditionOffset'] = offset;
+    } else {
+      node.children[index] = {
+        type: 'element',
+        tagName: 'span',
+        properties: { dataAdditionOffset: offset },
+        children: [child],
+      };
+    }
+  });
+}
+
+function markAdditions(document: Document, additions: readonly Addition[]): void {
+  for (const element of document.querySelectorAll<HTMLElement>('[data-addition-offset]')) {
+    let offset = Number(element.dataset['additionOffset']);
+    delete element.dataset['additionOffset'];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+    for (const node of nodes) {
+      const length = node.length;
+      // Split right to left so earlier offsets stay valid.
+      for (let i = additions.length - 1; i >= 0; i--) {
+        const from = Math.max(0, additions[i].from - offset);
+        const to = Math.min(length, additions[i].to - offset);
+        if (to <= 0) break;
+        if (from >= to) continue;
+        const range = document.createRange();
+        range.setStart(node, from);
+        range.setEnd(node, to);
+        const span = document.createElement('span');
+        span.className = 'remote-addition';
+        range.surroundContents(span);
+      }
+      offset += length;
+    }
+    if (element.tagName === 'SPAN') element.replaceWith(...element.childNodes);
+  }
+}
+
 const processor = markdownToHtml().use(decoratePreview).use(rehypeStringify);
 let nextDiagramId = 0;
 
@@ -60,13 +124,17 @@ export async function renderMarkdown(
   md: string,
   theme: string,
   resolveImage?: (id: string) => Promise<string | null>,
+  additions: readonly Addition[] = [],
 ): Promise<string> {
   // Preserve source line numbers for scroll sync while excluding YAML from Markdown.
   const block = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)(?<=\n)---[ \t]*(?=\r?\n|$)/.exec(md);
-  const body = block ? block[0].replace(/[^\n]/g, '') + md.slice(block[0].length) : md;
-  const file = await processor.process(body);
+  const body = block ? block[0].replace(/[^\r\n]/g, ' ') + md.slice(block[0].length) : md;
+  const tree = processor.runSync(processor.parse(body));
+  if (additions.length) {
+    for (const node of tree.children) locateAdditions(node, body, additions);
+  }
   const yaml = block?.[1].replace(/\r?\n$/, '');
-  const content = String(file);
+  const content = processor.stringify(tree);
   const document = new DOMParser().parseFromString(content, 'text/html');
   await Promise.all(
     [...document.querySelectorAll('img:not([src])')].map(async (image) => {
@@ -85,6 +153,7 @@ export async function renderMarkdown(
     const code = document.createElement('code');
     code.className = 'language-yaml';
     code.textContent = yaml;
+    if (additions.length) code.dataset['additionOffset'] = String(md.indexOf('\n') + 1);
     pre.append(code);
     document.body.prepend(pre);
   }
@@ -107,6 +176,7 @@ export async function renderMarkdown(
     }
   }
 
+  if (additions.length) markAdditions(document, additions);
   if (diagrams.length) await renderDiagrams(document, diagrams, theme);
   return document.body.innerHTML;
 }

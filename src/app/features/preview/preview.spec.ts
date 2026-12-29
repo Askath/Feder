@@ -13,6 +13,40 @@ vi.mock('mermaid', () => ({
 }));
 
 describe('Preview', () => {
+  it('colors only remote additions across front matter and formatted text', async () => {
+    const fixture = TestBed.createComponent(Preview);
+    const markdown = '---\ntitle: Plan\n---\n\nOld new **bold** old';
+    fixture.componentRef.setInput('markdown', markdown);
+    fixture.componentRef.setInput('additions', [
+      { from: markdown.indexOf('new'), to: markdown.lastIndexOf(' old') },
+    ]);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(host.querySelector('strong .remote-addition')?.textContent).toBe('bold');
+    });
+    expect([...host.querySelectorAll('.remote-addition')].map((node) => node.textContent)).toEqual([
+      'new ',
+      'bold',
+    ]);
+    fixture.destroy();
+  });
+
+  it('keeps syntax colors outside additions in YAML and fenced code', async () => {
+    const preview = TestBed.createComponent(Preview).componentInstance;
+    const markdown = '---\ntitle: Plan\n---\n\n```js\nconst value = 42;\n```';
+    const ranges = ['Plan', '42'].map((text) => {
+      const from = markdown.indexOf(text);
+      return { from, to: from + text.length };
+    });
+    const html = await preview.render(markdown, 'dark', undefined, ranges);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect(doc.querySelector('.front-matter .remote-addition')?.textContent).toBe('Plan');
+    expect(doc.querySelector('.hljs-keyword')?.textContent).toBe('const');
+    expect(doc.querySelector('.hljs-number .remote-addition')?.textContent).toBe('42');
+  });
+
   it('renders Markdown and GitHub-flavored Markdown', async () => {
     const fixture = TestBed.createComponent(Preview);
     fixture.componentRef.setInput(
