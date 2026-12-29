@@ -27,3 +27,14 @@ databaseChangeLog:
             REVOKE SELECT, INSERT, UPDATE, DELETE ON notes FROM feder_reader;
             REVOKE SELECT, INSERT, DELETE ON history, images, note_search, long_words FROM feder_reader;
             GRANT SELECT (id, name) ON projects TO feder_reader;
+  - changeSet:
+      id: reset-access
+      author: feder
+      changes:
+        - sql: |-
+            GRANT SELECT, UPDATE ON library_reset TO feder_reader;
+            GRANT DELETE ON projects, folders, creation_receipts TO feder_reader;
+      rollback:
+        - sql: |-
+            REVOKE SELECT, UPDATE ON library_reset FROM feder_reader;
+            REVOKE DELETE ON projects, folders, creation_receipts FROM feder_reader;

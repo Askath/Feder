@@ -535,3 +535,67 @@ if (!proxy)
     assert.equal((await pool.query('SELECT id FROM images')).rowCount, 1);
     assert.match((await api.openNote('alpha', n.id)).markdown, /!\[Alt\]\(attachment\//);
   });
+
+test('only an owner can confirm a fresh, permanent reset once', { skip: proxy }, async (t) => {
+  const pool = await seed(t);
+  const url = await rust(t, pool, ['default', 'alpha']);
+  const call = (method, args = [], token = owner) => request(url, method, args, undefined, token);
+  for (const token of [scoped, randomUUID()])
+    assert.equal((await call('previewReset', [], token))[0], 403);
+  const preview = async () => {
+    const [status, body] = await call('previewReset');
+    assert.equal(status, 200);
+    return body.result;
+  };
+  const confirm = (id, token) => call('resetLibrary', [id, 'DELETE LIBRARY'], token);
+  const expired = await preview();
+  await pool.query("UPDATE library_reset SET expires=now()-interval '1 minute'");
+  assert.equal((await confirm(expired.id))[0], 409);
+  const stale = await preview();
+  assert.equal(stale.projects, 2);
+  assert.equal((await confirm(stale.id, scoped))[0], 403);
+  assert.equal((await call('resetLibrary', [stale.id, 'RESET']))[0], 400);
+  const client = httpLibrary(url, owner);
+  const note = await client.saveNote({
+    projectId: 'default',
+    title: 'Private',
+    markdown: 'secret',
+  });
+  await client.saveNote({
+    projectId: 'default',
+    noteId: note.id,
+    expectedRevision: 1,
+    markdown: 'updated',
+  });
+  await client.addImage('default', note.id, pixel, 'image/png');
+  await client.createFolder('alpha', 'folder', null);
+  assert.equal((await confirm(stale.id))[0], 409);
+  const { id, notes } = await preview();
+  assert.equal(notes, 1);
+  assert.equal((await call('resetStatus', [id]))[1].result, false);
+  await pool.query("ALTER TABLE notes ADD CONSTRAINT fail_seed CHECK(title <> 'Welcome to Feder')");
+  assert.notEqual((await confirm(id))[0], 200);
+  assert.equal((await client.openNote('default', note.id)).markdown.includes('updated'), true);
+  await pool.query('ALTER TABLE notes DROP CONSTRAINT fail_seed');
+  const results = await Promise.all([confirm(id), confirm(id)]);
+  assert.deepEqual(results.map(([status]) => status).sort(), [200, 409]);
+  assert.equal((await call('resetStatus', [id]))[1].result, true);
+  assert.equal((await confirm(id))[0], 409);
+  assert.equal((await call('createProject', ['stale']))[0], 409);
+  assert.equal((await call('getProjects', [], scoped))[0], 400);
+  const fresh = httpLibrary(url, owner);
+  const { lastProjectId } = await fresh.getProjects();
+  assert.notEqual(lastProjectId, 'default');
+  assert.equal(
+    (await fresh.searchNoteBodies({ projectId: lastProjectId, query: 'secret' })).length,
+    0,
+  );
+  assert.ok(
+    (await fresh.searchNoteBodies({ projectId: lastProjectId, query: 'welcome' })).length > 0,
+  );
+  const rows = (await pool.query('SELECT * FROM notes')).rows;
+  assert.equal(rows.length, 7);
+  assert.equal(rows.filter((n) => n.template).length, 4);
+  for (const table of ['folders', 'history', 'images', 'creation_receipts'])
+    assert.equal((await pool.query('SELECT * FROM ' + table)).rowCount, 0);
+});

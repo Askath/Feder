@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE library_reset SET generation=$1, challenge=NULL, preview_version=NULL, expires=NULL\nWHERE challenge=$1 AND preview_version=$2 AND expires>clock_timestamp()\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "55fce1c99e216461151da0c7059f8e5070215c5234422ea7fe82ca817927a814"
+}

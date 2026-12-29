@@ -71,3 +71,7 @@ Feder inserts the body without the template’s YAML front matter. In a blank no
 Replace `status:draft` with `status:in-progress` when work starts and `status:done` when you save verified results. Track code changes in a separate Implementation plan.
 
 Feder copies the body at the cursor. It replaces the selection or slash command and leaves the source note unchanged. Press **Esc** to cancel or **⌘Z** to undo.
+
+## Reset a library
+
+The library owner can choose **Help → Reset Library…** in the desktop app. This permanently deletes the entire connected library for everyone. Feder makes no backup. See [Reset a library permanently](settings.md#reset-a-library-permanently) before continuing.

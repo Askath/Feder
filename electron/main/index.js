@@ -8,6 +8,7 @@ restoreLibraryFolder(app);
 const { startLogging, logApp } = require('./logs');
 const { enqueueImport, pickMarkdown } = require('./markdown-import');
 const {
+  requestReset,
   registerNoteHandlers,
   setNoteMenu,
   copyActiveIdentifiers,
@@ -173,6 +174,14 @@ function installMenu() {
         role: 'help',
         label: t('Help'),
         submenu: [
+          {
+            id: 'reset-library',
+            label: t('Reset Library…'),
+            click: (_item, window) => {
+              if (window instanceof BrowserWindow) requestReset(window);
+            },
+          },
+          { type: 'separator' },
           {
             id: 'open-logs-folder',
             label: t('Open Logs Folder'),

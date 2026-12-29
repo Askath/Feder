@@ -37,9 +37,11 @@ module.exports = async function desktopFixture(after) {
       });
   });
   const token = randomUUID();
-  const url = await startApi(t, pool, token);
+  const scopedToken = randomUUID();
+  const url = await startApi(t, pool, token, { [scopedToken]: ['default'] });
   const client = httpLibrary(url, token);
   return {
+    scopedToken,
     client,
     url,
     token,

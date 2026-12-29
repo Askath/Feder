@@ -4,6 +4,7 @@ import { NOTE_LIBRARY } from '../../electron-api';
 import type { NoteSummary, ProjectAction } from '../../notes.types';
 
 export type EditorAction =
+  | { kind: 'reset' }
   | { kind: 'new' }
   | { kind: 'temporary' }
   | { kind: 'open'; noteId: string; projectId?: string; fromLink?: boolean }

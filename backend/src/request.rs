@@ -46,7 +46,18 @@ impl Request {
     }
 
     pub fn validate(&self, allowed: Option<&[String]>) -> Result<(), AppError> {
+        if allowed.is_some()
+            && matches!(
+                self.method.as_str(),
+                "previewReset" | "resetLibrary" | "resetStatus"
+            )
+        {
+            return Err(Forbidden);
+        }
         let valid = match (self.method.as_str(), self.args.as_slice()) {
+            ("previewReset", []) => true,
+            ("resetStatus", [key]) => id(key),
+            ("resetLibrary", [key, phrase]) => id(key) && phrase == "DELETE LIBRARY",
             ("getProjects" | "publicProjects" | "libraryVersion" | "listTemplates", []) => true,
             ("createProject", [name]) => name.is_string(),
             ("openProject" | "getExplorer" | "publicExplorer" | "readTemplate", [p]) => id(p),

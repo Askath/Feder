@@ -417,3 +417,76 @@ async fn save(db: &mut PgConnection, r: &Request, owner: &str) -> Result<Value, 
     }
     note(db, p, &id).await
 }
+
+// An exclusive generation lock waits for writers and protects the preview-to-commit check.
+pub async fn reset(db: &mut PgConnection, r: &Request) -> Result<Value, AppError> {
+    let generation = sqlx::query_file_scalar!("queries/reset/exclusive.sql")
+        .fetch_one(&mut *db)
+        .await?;
+    if r.method == "resetStatus" {
+        return Ok(json!(generation.as_deref() == r.args[0].as_str()));
+    }
+    let version = sqlx::query_file_scalar!("queries/projects/version.sql", None::<&[String]>)
+        .fetch_one(&mut *db)
+        .await?;
+    if r.method == "previewReset" {
+        let id = uuid();
+        let counts = sqlx::query_file!("queries/reset/preview.sql", id, version)
+            .fetch_one(&mut *db)
+            .await?;
+        return Ok(json!({"id":id,"projects":counts.projects,"notes":counts.notes}));
+    }
+    let id = text(&r.args[0])?;
+    if sqlx::query_file!("queries/reset/confirm.sql", id, version)
+        .execute(&mut *db)
+        .await?
+        .rows_affected()
+        != 1
+    {
+        return Err(Conflict);
+    }
+    sqlx::query_file!("queries/reset/history.sql")
+        .execute(&mut *db)
+        .await?;
+    sqlx::query_file!("queries/reset/images.sql")
+        .execute(&mut *db)
+        .await?;
+    sqlx::query_file!("queries/reset/notes.sql")
+        .execute(&mut *db)
+        .await?;
+    sqlx::query_file!("queries/reset/folders.sql")
+        .execute(&mut *db)
+        .await?;
+    sqlx::query_file!("queries/reset/creation_receipts.sql")
+        .execute(&mut *db)
+        .await?;
+    sqlx::query_file!("queries/reset/projects.sql")
+        .execute(&mut *db)
+        .await?;
+    let project = uuid();
+    let public = public_id('p');
+    sqlx::query_file!(
+        "queries/projects/create.sql",
+        project,
+        "Default project",
+        public
+    )
+    .execute(&mut *db)
+    .await?;
+    let starters: Vec<Value> =
+        serde_json::from_str(include_str!("starters.json")).map_err(|_| AppError::Unavailable)?;
+    for mut item in starters {
+        item["projectId"] = json!(project);
+        save(
+            db,
+            &Request {
+                method: "saveNote".into(),
+                args: vec![item],
+                operation_id: None,
+            },
+            &public,
+        )
+        .await?;
+    }
+    Ok(json!(true))
+}

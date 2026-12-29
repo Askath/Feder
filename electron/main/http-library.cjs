@@ -58,10 +58,17 @@ function httpLibrary(url, token, directory = undefined) {
   const endpoint = new URL('/library', serverOrigin(url));
   const profile = cloudProfile(endpoint.origin, directory);
   const pending = pendingWrites(directory, endpoint.origin, token);
+  let epoch;
+  let challenge;
+  let resetting = false;
   async function send(method, args, signal, operationId) {
     const response = await fetch(endpoint, {
       method: 'POST',
-      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      headers: {
+        ...(epoch ? { 'x-feder-generation': epoch } : {}),
+        authorization: 'Bearer ' + token,
+        'content-type': 'application/json',
+      },
       redirect: 'error',
       signal: signal
         ? AbortSignal.any([signal, AbortSignal.timeout(30000)])
@@ -74,8 +81,13 @@ function httpLibrary(url, token, directory = undefined) {
       throw Error('REVISION_CONFLICT: Note revision conflict');
     }
     if (!response.ok)
-      throw Object.assign(Error('Request rejected'), { definitive: response.status === 400 });
-    const { result } = await response.json();
+      throw Object.assign(Error('Request rejected'), {
+        status: response.status,
+        definitive: response.status === 400,
+      });
+    const { result, generation } = await response.json();
+    if (method === 'getProjects') epoch = generation;
+    if (method === 'libraryVersion' && generation !== epoch) return 'library-reset';
     // A malformed success may follow a committed write. Validate before
     // pendingWrites retires its ID, including the destination of note creates.
     if (operationId) {
@@ -120,6 +132,37 @@ function httpLibrary(url, token, directory = undefined) {
     return result;
   }
   return {
+    async previewReset() {
+      challenge = undefined;
+      if (pending.unsettled() || resetting) return 'pending';
+      try {
+        const { id, projects, notes } = await send('previewReset', []);
+        if (
+          typeof id !== 'string' ||
+          !Number.isSafeInteger(projects) ||
+          !Number.isSafeInteger(notes)
+        )
+          throw Error();
+        challenge = id;
+        return { projects, notes, origin: endpoint.origin };
+      } catch (error) {
+        return error.status === 403 ? 'denied' : 'unavailable';
+      }
+    },
+    async resetLibrary(phrase) {
+      if (!challenge || phrase !== 'DELETE LIBRARY' || resetting || pending.unsettled())
+        return false;
+      const id = challenge;
+      challenge = undefined;
+      resetting = true;
+      try {
+        return (await send('resetLibrary', [id, phrase])) === true;
+      } catch {
+        return (await send('resetStatus', [id])) === true;
+      } finally {
+        resetting = false;
+      }
+    },
     ...library,
     async projectSummaries(projectId, signal) {
       const explorer = await activeProjectRead('getExplorer', projectId, [], signal);

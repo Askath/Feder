@@ -163,6 +163,40 @@ async fn library(
         None
     };
     let mut tx = pool.begin().await?;
+    let method = request.method.as_str();
+    if matches!(method, "previewReset" | "resetLibrary" | "resetStatus") {
+        let result = storage::reset(&mut tx, &request).await?;
+        tx.commit().await?;
+        return Ok(Json(json!({"result":result})));
+    }
+    let generation = sqlx::query_file_scalar!("queries/reset/lock.sql")
+        .fetch_one(&mut *tx)
+        .await?;
+    let read = matches!(
+        method,
+        "getProjects"
+            | "publicProjects"
+            | "libraryVersion"
+            | "listTemplates"
+            | "readTemplate"
+            | "openProject"
+            | "getExplorer"
+            | "publicExplorer"
+            | "openNote"
+            | "changedNote"
+            | "noteHistory"
+            | "readVersion"
+            | "readImage"
+            | "searchNoteBodies"
+    );
+    if !read
+        && generation.as_deref()
+            != headers
+                .get("x-feder-generation")
+                .and_then(|v| v.to_str().ok())
+    {
+        return Err(AppError::Conflict);
+    }
     if let Some(key) = &request.operation_id {
         let token = headers[header::AUTHORIZATION]
             .to_str()
@@ -188,6 +222,9 @@ async fn library(
             .await?;
     }
     tx.commit().await?;
+    if let Some(generation) = generation {
+        return Ok(Json(json!({"generation":generation,"result":result})));
+    }
     Ok(Json(match result {
         Some(v) => json!({"result":v}),
         None => json!({}),

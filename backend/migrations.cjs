@@ -34,6 +34,7 @@ async function upgrade(db, { legacyOnly = false } = {}) {
   }
   await db.query('CREATE TABLE IF NOT EXISTS feder_schema(version integer PRIMARY KEY)');
   const { version } = (await db.query('SELECT max(version) AS version FROM feder_schema')).rows[0];
+  if (!legacyOnly) await db.query(readFileSync(join(__dirname, 'db/reset.sql'), 'utf8'));
   if (version === 4) return;
   if (version === null) await upgradeSearch(db);
   else if (version !== 2 && version !== 3) throw Error('Unsupported PostgreSQL schema');

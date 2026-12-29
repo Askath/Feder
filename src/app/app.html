@@ -234,6 +234,9 @@
     <app-conflict-dialog [request]="request" (resolved)="resolveConflict($event)" />
   }
 }
+@defer (when resetRequested()) {
+  <app-reset-dialog #resetPrompt (completed)="resetComplete()" />
+}
 <app-save-dialog (submitted)="save($event)" (canceled)="resolveSwitch('cancel')" />
 <app-unsaved-dialog
   (saved)="requestSave()"
