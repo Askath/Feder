@@ -133,3 +133,7 @@
 :host ::ng-deep .cm-tooltip.slash-menu > ul::-webkit-scrollbar-thumb:hover {
   background-color: var(--muted);
 }
+
+:host ::ng-deep .cm-content.over-feder-link {
+  cursor: pointer;
+}

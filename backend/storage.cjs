@@ -157,6 +157,16 @@ async function perform(db, method, args, allowed) {
       publicId('p'),
     );
   }
+  if (method === 'openNote' && /^p[a-f0-9]{12}$/.test(a) && /^n[a-f0-9]{12}$/.test(b)) {
+    return one(
+      `SELECT ${fields},markdown FROM notes WHERE public_id=$2
+       AND project=(SELECT id FROM projects WHERE public_id=$1)
+       AND ($3::text[] IS NULL OR project=ANY($3))`,
+      a,
+      b,
+      allowed,
+    );
+  }
   if (allowed && !allowed.includes(project)) throw Error('Unavailable');
   if (
     [
