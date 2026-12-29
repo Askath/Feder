@@ -1,11 +1,11 @@
 ---
 title: Feder user guide
-description: Write local Markdown notes on macOS, preview diagrams and find saved ideas across folders.
+description: Write Markdown notes on macOS, preview diagrams and find saved ideas across folders.
 ---
 
 # Feder for Mac
 
-Write in Markdown, see the finished page beside your draft and keep your notes on your Mac. When you need an idea again, press **⌘O** and search by title, tag or a phrase you remember.
+Write in Markdown, see the finished page beside your draft and save to your [Feder server](settings.md). When you need an idea again, press **⌘O** and search by title, tag or a phrase you remember.
 
 [Write your first note](first-note.md){.docmd-button} [Browse keyboard shortcuts](shortcuts.md) · [Feder website](https://askath.github.io/Feder/)
 

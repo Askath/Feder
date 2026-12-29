@@ -36,7 +36,7 @@ Feder keeps a copy in the library, so you can move or delete the original. Each 
 
 ## Reuse a note as a template
 
-Feder includes **Bug fix**, **Codebase exploration**, **Implementation plan** and **Refactoring plan** at the top level of the Default project. Your edits survive restarts. Reset Library deletes your notes and restores the original templates and starter notes.
+Imported libraries may include **Bug fix**, **Codebase exploration**, **Implementation plan** and **Refactoring plan** at the top level of the Default project. Your edits survive restarts.
 
 To create your own template, start a note with this YAML front matter and save it with a descriptive title.
 

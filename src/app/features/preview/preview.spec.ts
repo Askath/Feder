@@ -33,6 +33,17 @@ describe('Preview', () => {
     fixture.destroy();
   });
 
+  it.each(['A &amp; new', 'A \\* new', '~~~txt\r\nold\r\nnew\r\n~~~'])(
+    'preserves source offsets in %s',
+    async (markdown) => {
+      const preview = TestBed.createComponent(Preview).componentInstance;
+      const from = markdown.indexOf('new');
+      const html = await preview.render(markdown, 'dark', undefined, [{ from, to: from + 3 }]);
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      expect(doc.querySelector('.remote-addition')?.textContent).toBe('new');
+    },
+  );
+
   it('keeps syntax colors outside additions in YAML and fenced code', async () => {
     const preview = TestBed.createComponent(Preview).componentInstance;
     const markdown = '---\ntitle: Plan\n---\n\n```js\nconst value = 42;\n```';

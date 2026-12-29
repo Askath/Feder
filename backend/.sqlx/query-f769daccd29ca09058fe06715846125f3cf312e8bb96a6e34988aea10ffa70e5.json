@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO projects(id,name,public_id) VALUES ($1,$2,$3)\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f769daccd29ca09058fe06715846125f3cf312e8bb96a6e34988aea10ffa70e5"
+}

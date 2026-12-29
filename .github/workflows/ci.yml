@@ -34,11 +34,8 @@ jobs:
       - run: node --test .github/*.test.cjs
       - run: pnpm lint
       - run: pnpm test:unit
-      - run: pnpm test:storage
       - name: Type-check and test Electron
         run: pnpm test:main
-      - name: Type-check and test MCP
-        run: pnpm test:mcp
 
   webpage:
     runs-on: ubuntu-24.04
@@ -95,4 +92,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --dir backend install --frozen-lockfile --ignore-workspace
       - run: pnpm --dir backend --ignore-workspace audit --prod --audit-level high
-      - run: node --test backend/postgres.test.cjs
+      - name: Test PostgreSQL contracts and Liquibase handoff
+        env:
+          TEST_POSTGRES_CONTAINER: ${{ job.services.db.id }}
+        run: |
+          docker exec "$TEST_POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -c 'CREATE ROLE feder_reader'
+          node --test backend/postgres.test.cjs
+      - name: Verify Rust against the frozen desktop contract
+        env:
+          SQLX_OFFLINE: 'true'
+        run: |
+          cargo test --locked --manifest-path backend/Cargo.toml
+          node --test backend/contract.test.cjs

@@ -1,8 +1,3 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { mcpTransport } from '../../utils/mcp';
-import { z } from 'zod';
-import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { expect, test } from '../../fixtures';
 import { expectNoAccessibilityViolations } from '../../utils/accessibility';
 
@@ -39,15 +34,9 @@ test('saves Markdown on first and subsequent shortcuts', async ({ app, window, e
   await expect(editor).toContainText('# Second');
 });
 
-test('preserves edits when saving is canceled or fails', async ({
-  app,
-  window,
-  dataDir,
-  editorPage,
-}) => {
-  const invalidDirectory = join(dataDir, 'file');
-  await writeFile(invalidDirectory, 'not a directory');
-  await app.evaluate(({ app }, userData) => app.setPath('userData', userData), invalidDirectory);
+test('preserves edits when saving is canceled or fails', async ({ server, window, editorPage }) => {
+  await expect(editorPage.project).toHaveText('Default project');
+  await server.setWritesUnavailable(true);
   const editor = editorPage.editor;
   await editor.fill('Unsaved text');
   await editor.press('ControlOrMeta+s');
@@ -113,7 +102,7 @@ test('autosaves edits made during the first save without another keystroke', asy
   await expect(window.getByRole('heading', { name: 'Note', exact: true })).toBeVisible();
   await expect(window.getByRole('main').getByText('Unsaved changes')).toBeVisible();
   await expect(editor).toContainText('Changed during save');
-  await expect(window.getByText('Saved locally')).toBeVisible();
+  await expect(window.getByText('Saved to server')).toBeVisible();
 });
 
 test('preserves Markdown through view and theme changes, save and reopen', async ({
@@ -168,7 +157,7 @@ test('preserves Markdown through view and theme changes, save and reopen', async
 test('refreshes clean notes and offers to recover dirty edits', async ({
   window,
   editorPage,
-  dataDir,
+  server,
 }) => {
   const { editor, saveDialog } = editorPage;
   await editor.fill('Plan');
@@ -176,141 +165,108 @@ test('refreshes clean notes and offers to recover dirty edits', async ({
   await saveDialog.getByLabel('Note title').fill('Agent plan');
   await saveDialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(window.getByRole('heading', { name: 'Agent plan' })).toBeVisible();
-  const client = new Client({ name: 'desktop-test', version: '1' });
-  await client.connect(mcpTransport(dataDir));
-  try {
-    const original = await editor.innerText();
-    const ref = {
-      projectId: /project_id: (p\w+)/.exec(original)?.[1],
-      noteId: /note_id: (n\w+)/.exec(original)?.[1],
-    };
-    const read = async () => {
-      const result = await client.callTool({ name: 'read_note', arguments: ref });
-      const [{ text }] = z.array(z.object({ text: z.string() })).parse(result.content);
-      return z.object({ markdown: z.string(), revision: z.number() }).parse(JSON.parse(text));
-    };
-    const write = (expectedRevision: number, markdown: string) =>
-      client.callTool({ name: 'update_note', arguments: { ...ref, expectedRevision, markdown } });
-    const first = await read();
-    await editor.fill('Developer requirement');
-    await editor.press('ControlOrMeta+s');
-    await expect(window.getByRole('main').getByText('Unsaved changes')).toBeHidden();
-    expect((await write(first.revision, 'Stale')).isError).toBe(true);
-    const latest = await read();
-    expect(latest.markdown).toContain('Developer requirement');
-    expect((await write(latest.revision, latest.markdown + '\n\n# Progress')).isError).toBeFalsy();
-    const addition = editor.locator('.cm-remote-addition');
-    await expect(addition).toContainText('Progress');
-    await expect(addition).toHaveCSS('box-shadow', 'none');
-    const highlight = window.locator('app-preview .remote-addition');
-    await expect(highlight).toHaveText('Progress');
-    const color = await addition.evaluate((node) => getComputedStyle(node).backgroundColor);
-    expect(color).not.toBe('rgba(0, 0, 0, 0)');
-    await expect(highlight).toHaveCSS('background-color', color);
-    await window.screenshot({ path: test.info().outputPath('remote-addition.png') });
-    await expectNoAccessibilityViolations(window);
-    await expect(
-      window
-        .getByRole('region', { name: 'Markdown preview' })
-        .getByRole('heading', { name: 'Progress' }),
-    ).toBeVisible();
-    const imageData =
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-    const attached = await client.callTool({
-      name: 'attach_image',
-      arguments: {
-        ...ref,
-        expectedRevision: (await read()).revision,
-        alt: 'Diagram',
-        data: imageData,
-      },
-    });
-    expect(attached.isError).toBeFalsy();
-    await expect(window.getByRole('img', { name: 'Diagram' })).toBeVisible();
-    const originalImage = /attachment\/([a-f0-9-]+)/.exec((await read()).markdown)?.[1];
-    expect(originalImage).toBeTruthy();
-    await editor.fill((await read()).markdown + '\nLocal requirement');
-    expect((await write((await read()).revision, 'Remote')).isError).toBeFalsy();
-    const conflict = window.getByRole('dialog', { name: 'Save conflict' });
-    await expect(conflict).toBeVisible();
-    await expectNoAccessibilityViolations(window);
-    await conflict.getByRole('button', { name: 'Save a copy' }).click();
-    await expect(editor).toContainText('Local requirement');
-    await expect(window.getByRole('heading', { name: 'Agent plan (copy)' })).toBeVisible();
-    expect((await read()).markdown).toContain('Remote');
-    await expect(editor).not.toContainText('attachment/' + originalImage);
-    await expect(editor).not.toContainText('note_id: ' + ref.noteId);
-    const copyMarkdown = await editor.innerText();
-    const copyNoteId = /note_id: (n\w+)/.exec(copyMarkdown)?.[1];
-    const copyImage = /attachment\/([a-f0-9-]+)/.exec(copyMarkdown)?.[1];
-    expect(copyNoteId).toBeTruthy();
-    expect(copyNoteId).not.toBe(ref.noteId);
-    expect(copyImage).toBeTruthy();
-    expect(copyImage).not.toBe(originalImage);
-    const copiedImage = await client.callTool({
-      name: 'read_image',
-      arguments: { projectId: ref.projectId, noteId: copyNoteId, imageId: copyImage },
-    });
-    expect(copiedImage.isError).toBeFalsy();
-    expect(z.array(z.object({ data: z.string() })).parse(copiedImage.content)[0].data).toBe(
-      imageData,
-    );
-    await expect(window.getByRole('img', { name: 'Diagram' })).toBeVisible();
-    await editor.press('ControlOrMeta+z');
-    await expect(editor).toContainText(copyImage!);
-  } finally {
-    await client.close();
-  }
+  const client = server.client;
+  const projectId = 'default';
+  const original = await editor.innerText();
+  const publicId = /note_id: (n\w+)/.exec(original)?.[1];
+  const noteId = (await client.getExplorer(projectId)).notes.find(
+    (n) => n.title === 'Agent plan',
+  )!.id;
+  const read = () => client.openNote(projectId, noteId);
+  const write = (expectedRevision: number, markdown: string) =>
+    client.saveNote({ projectId, noteId, expectedRevision, markdown });
+  const first = await read();
+  await editor.fill('Developer requirement');
+  await editor.press('ControlOrMeta+s');
+  await expect(window.getByRole('main').getByText('Unsaved changes')).toBeHidden();
+  await expect(write(first.revision, 'Stale')).rejects.toThrow(/REVISION_CONFLICT/);
+  const latest = await read();
+  expect(latest.markdown).toContain('Developer requirement');
+  await write(latest.revision, latest.markdown + '\n\n# Progress');
+  const addition = editor.locator('.cm-remote-addition');
+  await expect(addition).toContainText('Progress');
+  await expect(addition).toHaveCSS('box-shadow', 'none');
+  const highlight = window.locator('app-preview .remote-addition');
+  await expect(highlight).toHaveText('Progress');
+  const color = await addition.evaluate((node) => getComputedStyle(node).backgroundColor);
+  expect(color).not.toBe('rgba(0, 0, 0, 0)');
+  await expect(highlight).toHaveCSS('background-color', color);
+  await window.screenshot({ path: test.info().outputPath('remote-addition.png') });
+  await expectNoAccessibilityViolations(window);
+  await expect(
+    window
+      .getByRole('region', { name: 'Markdown preview' })
+      .getByRole('heading', { name: 'Progress' }),
+  ).toBeVisible();
+  const imageData =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const image = await client.addImage(
+    projectId,
+    noteId,
+    Buffer.from(imageData, 'base64'),
+    'image/png',
+  );
+  const before = await read();
+  await write(before.revision, before.markdown + '\n\n![Diagram](attachment/' + image + ')');
+  await expect(window.getByRole('img', { name: 'Diagram' })).toBeVisible();
+  const originalImage = /attachment\/([a-f0-9-]+)/.exec((await read()).markdown)?.[1];
+  expect(originalImage).toBeTruthy();
+  await editor.fill((await read()).markdown + '\nLocal requirement');
+  await write((await read()).revision, 'Remote');
+  const conflict = window.getByRole('dialog', { name: 'Save conflict' });
+  await expect(conflict).toBeVisible();
+  await expectNoAccessibilityViolations(window);
+  await conflict.getByRole('button', { name: 'Save a copy' }).click();
+  await expect(editor).toContainText('Local requirement');
+  await expect(window.getByRole('heading', { name: 'Agent plan (copy)' })).toBeVisible();
+  expect((await read()).markdown).toContain('Remote');
+  await expect(editor).not.toContainText('attachment/' + originalImage);
+  await expect(editor).not.toContainText('note_id: ' + publicId);
+  const copyMarkdown = await editor.innerText();
+  const copyNoteId = /note_id: (n\w+)/.exec(copyMarkdown)?.[1];
+  const copyImage = /attachment\/([a-f0-9-]+)/.exec(copyMarkdown)?.[1];
+  expect(copyNoteId).toBeTruthy();
+  expect(copyNoteId).not.toBe(publicId);
+  expect(copyImage).toBeTruthy();
+  expect(copyImage).not.toBe(originalImage);
+  const copy = (await client.getExplorer(projectId)).notes.find(
+    (n) => n.title === 'Agent plan (copy)',
+  )!;
+  const copied = await client.readImage(projectId, copy.id, copyImage!);
+  expect(Buffer.from(copied!.bytes).toString('base64')).toBe(imageData);
+  await expect(window.getByRole('img', { name: 'Diagram' })).toBeVisible();
+  await editor.press('ControlOrMeta+z');
+  await expect(editor).toContainText(copyImage!);
 });
 
 test('shows external projects, folders and notes without an active note or a reload', async ({
   window,
   editorPage,
-  dataDir,
+  server,
 }) => {
   await expect(editorPage.project).toHaveText('Default project');
   await editorPage.newNote.click();
   await expect(editorPage.editor).toBeEmpty();
-  const client = new Client({ name: 'desktop-test', version: '1' });
-  await client.connect(mcpTransport(dataDir));
-  try {
-    const projects = await client.callTool({ name: 'list_projects', arguments: {} });
-    const [{ text }] = z.array(z.object({ text: z.string() })).parse(projects.content);
-    const { projectId } = z.array(z.object({ projectId: z.string() })).parse(JSON.parse(text))[0];
-    const folder = await client.callTool({
-      name: 'create_folder',
-      arguments: { projectId, name: 'Agent folder' },
-    });
-    expect(folder.isError).toBeFalsy();
-    const note = await client.callTool({
-      name: 'create_note',
-      arguments: { projectId, title: 'Agent note', markdown: 'External note' },
-    });
-    expect(note.isError).toBeFalsy();
-    await expect(editorPage.library.getByTitle('Agent folder', { exact: true })).toBeVisible();
-    const toggle = window.getByRole('button', { name: 'Toggle project explorer' });
-    if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
-    await expect(
-      window
-        .getByRole('complementary', { name: 'Project explorer' })
-        .getByRole('button', { name: /^Agent note/ }),
-    ).toBeVisible();
-    await expect(editorPage.editor).toBeEmpty();
-    await editorPage.project.click();
-    const dialog = window.getByRole('dialog', { name: 'Open project' });
-    await expect(dialog).toBeVisible();
-    const project = await client.callTool({
-      name: 'create_project',
-      arguments: { name: 'Agent project' },
-    });
-    expect(project.isError).toBeFalsy();
-    await expect(dialog.getByRole('option', { name: 'Agent project' })).toHaveCount(1);
-    await expectNoAccessibilityViolations(window);
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await expect(editorPage.editor).toBeEmpty();
-  } finally {
-    await client.close();
-  }
+  const client = server.client;
+  await client.createFolder('default', 'Agent folder', null);
+  await client.saveNote({ projectId: 'default', title: 'Agent note', markdown: 'External note' });
+  await expect(editorPage.library.getByTitle('Agent folder', { exact: true })).toBeVisible();
+  const toggle = window.getByRole('button', { name: 'Toggle project explorer' });
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  await expect(
+    window
+      .getByRole('complementary', { name: 'Project explorer' })
+      .getByRole('button', { name: /^Agent note/ }),
+  ).toBeVisible();
+  await expect(editorPage.editor).toBeEmpty();
+  await editorPage.project.click();
+  const dialog = window.getByRole('dialog', { name: 'Open project' });
+  await expect(dialog).toBeVisible();
+  await client.createProject('Agent project');
+  await expect(dialog.getByRole('option', { name: 'Agent project' })).toHaveCount(1);
+  await expectNoAccessibilityViolations(window);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(editorPage.editor).toBeEmpty();
 });
 
 test('autosaves an existing library note after typing pauses', async ({ editorPage, window }) => {
@@ -320,10 +276,10 @@ test('autosaves an existing library note after typing pauses', async ({ editorPa
   const dialog = editorPage.saveDialog;
   await dialog.getByLabel('Note title').fill('Review');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(window.getByText('Saved locally')).toBeVisible();
+  await expect(window.getByText('Saved to server')).toBeVisible();
   await editor.fill('First change');
   await editor.fill('Last change');
-  await expect(window.getByText('Saved locally')).toBeVisible();
+  await expect(window.getByText('Saved to server')).toBeVisible();
   const saved = await window.evaluate(async () => {
     const api = globalThis.window.electronAPI!;
     const note = (await api.getExplorer('default')).notes.find(

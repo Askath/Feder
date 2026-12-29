@@ -123,32 +123,19 @@ test('preserves the current project on cancel and restores the last opened proje
   }
 });
 
-test('requires confirmation before resetting the development library', async ({
+test('does not expose destructive SQLite menu commands', async ({ app }) => {
+  for (const id of ['reset-library', 'open-library-folder'])
+    expect(
+      await app.evaluate(({ Menu }, id) => !!Menu.getApplicationMenu()?.getMenuItemById(id), id),
+    ).toBe(false);
+});
+
+test('opens the new project dialog with the platform shortcut', async ({
   app,
   window,
   editorPage,
 }) => {
-  await editorPage.editor.fill('Unsaved draft');
-  const reset = (answer: number) =>
-    app.evaluate(({ Menu, BrowserWindow, dialog }, answer) => {
-      const item = Menu.getApplicationMenu()?.getMenuItemById('reset-library');
-      if (!item) throw new Error('Missing development menu');
-      // Keep the response installed until the asynchronous reload has completed.
-      dialog.showMessageBoxSync = () => answer;
-      const win = BrowserWindow.getAllWindows()[0];
-      item.click(undefined, win, win.webContents);
-    }, answer);
-  await reset(0);
-  await expect(editorPage.editor).toContainText('Unsaved draft');
-  await Promise.all([window.waitForEvent('domcontentloaded'), reset(1)]);
-  await expect(editorPage.editor).toContainText('Welcome to Feder');
-  const explorer = window.getByRole('complementary', { name: 'Project explorer' });
-  await expect(explorer.getByRole('button', { name: /^Keyboard shortcuts/ })).toBeVisible();
-  await expect(explorer.getByRole('button', { name: /^How to use Feder/ })).toBeVisible();
-  await expectNoAccessibilityViolations(window);
-});
-
-test('opens the new project dialog with the platform shortcut', async ({ app, window }) => {
+  await expect(editorPage.project).toHaveText('Default project');
   await expect
     .poll(() =>
       app.evaluate(

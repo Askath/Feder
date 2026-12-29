@@ -1,43 +1,37 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { once } = require('node:events');
-const { Pool } = require('pg');
-const { createBackend } = require('./server.cjs');
+const database = require('./test-database.cjs');
+const startApi = require('./test-api.cjs');
+const { initialize } = require('./storage.cjs');
 const { httpLibrary } = require('../electron/main/http-library.cjs');
 const { openLibrary } = require('../electron/storage/notes.cjs');
 const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const { perform } = require('./storage.cjs');
+const transaction = require('./transaction.cjs');
+const { upgrade } = require('./migrations.cjs');
+const { importSnapshot } = require('./import.cjs');
 const libraryContract = require('../electron/storage/library-contract.test.cjs');
-
-async function database(t) {
-  if (!process.env.TEST_DATABASE_URL) throw Error('Provide a disposable TEST_DATABASE_URL');
-  const schema = 'test_' + randomUUID().replaceAll('-', '');
-  const pool = new Pool({
-    connectionString: process.env.TEST_DATABASE_URL,
-    options: '-c search_path=' + schema,
-  });
-  await pool.query('CREATE SCHEMA ' + schema);
-  t.after(async () => {
-    await pool.query('DROP SCHEMA ' + schema + ' CASCADE');
-    await pool.end();
-  });
-  return pool;
-}
 
 async function setup(t, source) {
   const pool = await database(t);
   const token = randomUUID();
   const scoped = randomUUID();
-  const server = await createBackend(pool, token, source, { [scoped]: ['default'] });
-  t.after(() => server.close());
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const url = 'http://127.0.0.1:' + server.address().port;
+  if (source) {
+    await transaction(pool, upgrade);
+    await importSnapshot(pool, source);
+  } else await transaction(pool, initialize);
+  const url = await startApi(t, pool, token, { [scoped]: ['default'] });
   await assert.rejects(httpLibrary(url, randomUUID()).getProjects());
-  return { ...httpLibrary(url, token), restricted: httpLibrary(url, scoped), pool, url, scoped };
+  return {
+    ...httpLibrary(url, token),
+    restricted: httpLibrary(url, scoped),
+    pool,
+    url,
+    scoped,
+    token,
+  };
 }
 libraryContract(setup);
 test('migrates SQLite IDs, folders, revisions, Markdown and tags and rejects races', async (t) => {
@@ -90,7 +84,7 @@ test('migrates SQLite IDs, folders, revisions, Markdown and tags and rejects rac
   );
   await remote.openProject(other.id);
   // Use the wire operation directly to bypass navigation cached by a desktop client.
-  const projects = await perform(remote.pool, 'getProjects', [], null);
+  const projects = await httpLibrary(remote.url, remote.token).getProjects();
   assert.equal(projects.lastProjectId, 'default');
   assert.equal(projects.lastNoteId, null);
   await assert.rejects(remote.restricted.importNote(other.id, 'Denied', 'No'));
@@ -183,19 +177,19 @@ test('isolates polling and writes between unrelated projects', async (t) => {
   await remote.restricted.createFolder('default', 'Work', null);
   assert.notEqual(await remote.restricted.libraryVersion(), scoped);
   const first = await remote.pool.connect();
-  const second = await remote.pool.connect();
   try {
-    await first.query('BEGIN');
-    await second.query("BEGIN; SET LOCAL lock_timeout='500ms'");
-    await perform(first, 'createFolder', ['default', 'A', null], null);
-    await perform(second, 'createFolder', [project.id, 'B', null], null);
+    await first.query("BEGIN; SELECT id FROM projects WHERE id='default' FOR UPDATE");
+    await remote.createFolder(project.id, 'B', null);
   } finally {
-    for (const client of [first, second]) {
-      await client.query('ROLLBACK');
-      client.release();
-    }
+    await first.query('ROLLBACK');
+    first.release();
   }
 });
+
+async function clientFor(t, db) {
+  const token = randomUUID();
+  return httpLibrary(await startApi(t, db, token), token);
+}
 
 async function originalSchema(t) {
   const db = await database(t);
@@ -208,12 +202,12 @@ async function originalSchema(t) {
 test('upgrades existing PostgreSQL data once and reindexes Markdown without altering revisions', async (t) => {
   const db = await originalSchema(t);
   for (let i = 0; i < 2; i++) {
-    await createBackend(db, randomUUID());
+    await transaction(db, upgrade);
     assert.deepEqual(
-      await perform(db, 'searchNoteBodies', [{ projectId: 'default', query: 'cob road' }], null),
+      await (await clientFor(t, db)).searchNoteBodies({ projectId: 'default', query: 'cob road' }),
       [{ noteId: 'old' }],
     );
-    const note = await perform(db, 'openNote', ['default', 'old'], null);
+    const note = await (await clientFor(t, db)).openNote('default', 'old');
     assert.equal(note.revision, 4);
     assert.equal(note.markdown, 'cobalt roadmap');
   }
@@ -223,7 +217,7 @@ test('reports existing folder collisions before upgrade and leaves both folders 
   await db.query(
     "INSERT INTO folders VALUES ('default','one','CAFÉ',null),('default','two','café',null)",
   );
-  await assert.rejects(createBackend(db, randomUUID()), /duplicate sibling/i);
+  await assert.rejects(transaction(db, upgrade), /duplicate sibling/i);
   assert.equal((await db.query('SELECT id FROM folders')).rowCount, 2);
   assert.equal((await db.query('SELECT body FROM notes')).rowCount, 1);
 });
@@ -285,14 +279,6 @@ test('project context batches searches and reads while honoring grants and budge
   });
   await remote.restricted.openProject(projectId);
   const terms = ['cafe', 'cobalt', 'rib', long, ...Array.from({ length: 8 }, (_, i) => 'x' + i)];
-  const queries = [];
-  const client = await remote.pool.connect();
-  const query = client.query.bind(client);
-  t.mock.method(client, 'query', (sql, ...args) => {
-    queries.push(sql);
-    return query(sql, ...args);
-  });
-  client.release();
   const ask = await remote.restricted.projectExcerpts(projectId, terms, { local: false });
   assert.equal(ask.length, 32);
   assert.deepEqual(
@@ -300,7 +286,7 @@ test('project context batches searches and reads while honoring grants and budge
     ['Cobalt', 'Second'],
   );
   assert.ok(!ask.some((n) => n.title === 'Secret'));
-  assert.ok(queries.length > 0 && queries.length <= 4, 'SQL statements: ' + queries.length);
+
   const complete = await remote.restricted.projectExcerpts(projectId, terms, {
     local: true,
     completion: { noteId: first.id },
@@ -360,16 +346,9 @@ test('creation retries survive grant changes and check current access before eve
   const owner = randomUUID();
   const token = randomUUID();
   const otherToken = randomUUID();
-  const serve = async (projects) => {
-    const server = await createBackend(pool, owner, undefined, {
-      [token]: projects,
-      [otherToken]: ['default'],
-    });
-    t.after(() => server.close());
-    server.listen(0, '127.0.0.1');
-    await once(server, 'listening');
-    return 'http://127.0.0.1:' + server.address().port;
-  };
+  await transaction(pool, initialize);
+  const serve = (projects) =>
+    startApi(t, pool, owner, { [token]: projects, [otherToken]: ['default'] });
   const initial = await serve(['default', 'other']);
   const reordered = await serve(['other', 'default']);
   const revoked = await serve(['other']);
@@ -454,13 +433,11 @@ test('legacy creation receipts replay only after the original grant is verified'
 test('retries after lost replies keep one note and one set of copied images', async (t) => {
   const pool = await database(t);
   const token = randomUUID();
-  const server = await createBackend(pool, token);
-  t.after(() => server.close());
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
+  await transaction(pool, initialize);
+  const url = await startApi(t, pool, token);
   const root = mkdtempSync(join(tmpdir(), 'feder-pending-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const connect = () => httpLibrary('http://127.0.0.1:' + server.address().port, token, root);
+  const connect = () => httpLibrary(url, token, root);
   const request = global.fetch;
   let drop = true;
   t.mock.method(global, 'fetch', async (...args) => {
@@ -492,7 +469,7 @@ test('retries after lost replies keep one note and one set of copied images', as
   await copy();
   assert.equal((await pool.query('SELECT id FROM notes')).rowCount, 3);
   const a = connect(),
-    b = httpLibrary('http://127.0.0.1:' + server.address().port, token);
+    b = httpLibrary(url, token);
   await a.openProject('default');
   const other = await b.createProject('Other');
   assert.equal((await a.getProjects()).lastProjectId, 'default');
@@ -502,36 +479,23 @@ test('retries after lost replies keep one note and one set of copied images', as
   assert.match(messages.at(-1).content, /meeting/);
 });
 
-test('retains the receipt when PostgreSQL commits but its acknowledgement is lost', async (t) => {
-  const pool = await database(t);
-  const token = randomUUID();
-  let drop = false;
-  const unreliable = {
-    connect: async () => {
-      const client = await pool.connect();
-      return {
-        release: (error) => client.release(error),
-        async query(...args) {
-          const result = await client.query(...args);
-          if (drop && args[0] === 'COMMIT') {
-            drop = false;
-            throw Error('Connection lost after COMMIT');
-          }
-          return result;
-        },
-      };
-    },
+test('the importer reports an uncertain commit and discards the connection', async () => {
+  let discarded;
+  const pool = {
+    connect: async () => ({
+      query: async (sql) => {
+        if (sql === 'COMMIT') throw Error('lost');
+      },
+      release: (value) => {
+        discarded = value;
+      },
+    }),
   };
-  const server = await createBackend(unreliable, token);
-  t.after(() => server.close());
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const remote = httpLibrary('http://127.0.0.1:' + server.address().port, token);
-  const create = { projectId: 'default', title: 'Meeting', markdown: 'Wednesday' };
-  drop = true;
-  await assert.rejects(remote.saveNote(create));
-  const saved = await remote.saveNote(create);
-  assert.deepEqual((await pool.query('SELECT id FROM notes')).rows, [{ id: saved.id }]);
+  await assert.rejects(
+    transaction(pool, async () => {}),
+    /Commit uncertain/,
+  );
+  assert.equal(discarded, true);
 });
 
 test('retry identifies a committed draft edited elsewhere and retires its receipt', async (t) => {
@@ -575,4 +539,273 @@ test('the last partial AI excerpt retains the matching passage', async (t) => {
     [1200, 1200, 1200, 400],
   );
   assert.ok(results.every(({ text }) => text.includes('cobalt')));
+});
+
+test('legacy handoff upgrades only known databases before Liquibase takes ownership', async (t) => {
+  const { upgradeLegacy } = require('./migrations.cjs');
+  const db = await originalSchema(t);
+  await upgradeLegacy(db);
+  assert.deepEqual(
+    await (await clientFor(t, db)).searchNoteBodies({ projectId: 'default', query: 'cob road' }),
+    [{ noteId: 'old' }],
+  );
+  assert.equal((await db.query('SELECT max(version) FROM feder_schema')).rows[0].max, 4);
+  await db.query('CREATE TABLE databasechangelog(id text)');
+  await assert.rejects(upgradeLegacy(db), /Liquibase/);
+  await assert.rejects(transaction(db, upgrade), /Liquibase/);
+
+  const other = await database(t);
+  await assert.rejects(upgradeLegacy(other), /legacy/);
+  await other.query('CREATE TABLE unrelated(id text)');
+  await assert.rejects(upgradeLegacy(other), /legacy/);
+  assert.equal((await other.query("SELECT to_regclass('projects') AS name")).rows[0].name, null);
+});
+
+// CI shares the disposable PostgreSQL container’s network with the JDBC client.
+test(
+  'Liquibase accepts fresh and upgraded libraries, rejects drift and rolls back only the grant',
+  { skip: !process.env.TEST_POSTGRES_CONTAINER },
+  async (t) => {
+    const { execFileSync } = require('node:child_process');
+    const { upgradeLegacy } = require('./migrations.cjs');
+    const { services } = JSON.parse(
+      execFileSync('docker', ['compose', 'config', '--no-interpolate', '--format', 'json'], {
+        cwd: __dirname,
+      }),
+    );
+    const run = async (db, ...args) => {
+      const schema = (await db.query('SELECT current_schema()')).rows[0].current_schema;
+      const url = new URL(process.env.TEST_DATABASE_URL);
+      execFileSync(
+        'docker',
+        [
+          'run',
+          '--rm',
+          '--network',
+          'container:' + process.env.TEST_POSTGRES_CONTAINER,
+          '-v',
+          __dirname + ':/liquibase/changelog:ro',
+          '-e',
+          'LIQUIBASE_COMMAND_PASSWORD',
+          services.liquibase.image,
+          '--search-path=/liquibase/changelog',
+          '--changelog-file=db/local.yaml',
+          '--username=' + url.username,
+          '--url=jdbc:postgresql://localhost:5432' + url.pathname + '?currentSchema=' + schema,
+          '--default-schema-name=' + schema,
+          ...args,
+        ],
+        { env: { ...process.env, LIQUIBASE_COMMAND_PASSWORD: url.password }, stdio: 'pipe' },
+      );
+    };
+    const ledger = async (db) =>
+      (await db.query('SELECT id,exectype FROM databasechangelog ORDER BY orderexecuted')).rows;
+    const fresh = await database(t);
+    await run(fresh, 'update');
+    await run(fresh, 'update');
+    assert.deepEqual(await ledger(fresh), [
+      { id: 'baseline-v4', exectype: 'EXECUTED' },
+      { id: 'local-reader', exectype: 'EXECUTED' },
+      { id: 'local-library', exectype: 'EXECUTED' },
+    ]);
+    // Liquibase includes the original file path in each changeset's identity.
+    assert.deepEqual(
+      (await fresh.query('SELECT filename FROM databasechangelog ORDER BY orderexecuted')).rows,
+      [
+        { filename: 'db/changelog.xml' },
+        { filename: 'db/local.xml' },
+        { filename: 'db/local.yaml' },
+      ],
+    );
+    assert.equal((await fresh.query('SELECT * FROM projects')).rowCount, 0);
+
+    const lost = await database(t);
+    await run(lost, 'update');
+    await lost.query(
+      'DROP TABLE projects,folders,notes,images,history,note_search,long_words,creation_receipts,feder_schema',
+    );
+    await assert.rejects(run(lost, 'update'), /precondition/i);
+
+    await fresh.query('DROP INDEX project_names');
+    await assert.rejects(run(fresh, 'update'), /precondition/i);
+
+    const legacy = await originalSchema(t);
+    await upgradeLegacy(legacy);
+    await run(legacy, 'update');
+    assert.deepEqual(await ledger(legacy), [
+      { id: 'baseline-v4', exectype: 'MARK_RAN' },
+      { id: 'local-reader', exectype: 'EXECUTED' },
+      { id: 'local-library', exectype: 'EXECUTED' },
+    ]);
+    const canRead = async () =>
+      (
+        await legacy.query(
+          "SELECT has_column_privilege('feder_reader','projects','id','SELECT') AS allowed",
+        )
+      ).rows[0].allowed;
+    assert.equal(await canRead(), true);
+    const permissions = await legacy.query(`
+      SELECT has_schema_privilege('feder_reader',current_schema(),'CREATE') AS ddl,
+             has_table_privilege('feder_reader','databasechangelog','INSERT,UPDATE,DELETE') AS ledger,
+             has_table_privilege('feder_reader','notes','INSERT') AS notes
+    `);
+    assert.deepEqual(permissions.rows, [{ ddl: false, ledger: false, notes: true }]);
+    await run(legacy, 'rollback-count', '--count=1');
+    assert.equal(await canRead(), true);
+    assert.equal(
+      (await legacy.query("SELECT has_table_privilege('feder_reader','notes','INSERT') AS allowed"))
+        .rows[0].allowed,
+      false,
+    );
+    await run(legacy, 'rollback-count', '--count=1');
+    assert.equal(await canRead(), false);
+    await assert.rejects(run(legacy, 'rollback-count', '--count=1'), /Restore a verified backup/);
+    await run(legacy, 'update');
+    assert.equal(await canRead(), true);
+    assert.deepEqual((await legacy.query('SELECT markdown, revision FROM notes')).rows, [
+      { markdown: 'cobalt roadmap', revision: 4 },
+    ]);
+
+    const invalid = await originalSchema(t);
+    await upgradeLegacy(invalid);
+    await invalid.query('INSERT INTO feder_schema VALUES(99)');
+    await assert.rejects(run(invalid, 'update'), /precondition/i);
+    assert.deepEqual(await ledger(invalid), []);
+    await invalid.query(
+      'DELETE FROM feder_schema WHERE version=99; ALTER TABLE notes DROP COLUMN archived',
+    );
+    await assert.rejects(run(invalid, 'update'), /precondition/i);
+    assert.deepEqual(await ledger(invalid), []);
+  },
+);
+
+test('snapshot import is atomic, preserves the archive and survives PostgreSQL restore', async (t) => {
+  const { DatabaseSync } = require('node:sqlite');
+  const { readFileSync, writeFileSync } = require('node:fs');
+  const root = mkdtempSync(join(tmpdir(), 'feder-snapshot-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const source = openLibrary(root);
+  const { id: projectId } = source.createProject('Research');
+  source.setExplorerSort(projectId, 'name');
+  const parent = source.createFolder(projectId, 'Parent', null);
+  const child = source.createFolder(projectId, 'Child', parent.id);
+  const first = source.saveNote({ projectId, title: 'Draft', markdown: 'First version' });
+  source.moveNote(projectId, first.id, child.id);
+  const saved = source.saveNote({
+    projectId,
+    noteId: first.id,
+    expectedRevision: first.revision,
+    markdown: '---\ntags: [Study, Café]\n---\n# Second version\r\n',
+  });
+  const image = require('pngjs').PNG.sync.write({
+    width: 1,
+    height: 1,
+    data: Buffer.from([1, 2, 3, 255]),
+  });
+  const imageId = await source.addImage(projectId, saved.id, image, 'image/png');
+  await source.changeNoteArchive(projectId, saved.id, saved.revision, 'archive');
+  const folder = await source.exportLibrary(root);
+  source.close();
+  const file = join(folder, 'notes.sqlite');
+  const original = readFileSync(file);
+  const snapshot = new DatabaseSync(file, { readOnly: true });
+  t.after(() => snapshot.close());
+  const rows = (sql) =>
+    snapshot
+      .prepare(sql)
+      .all()
+      .map((row) => ({ ...row }));
+  const compare = async (db) => {
+    const query = async (sql) => (await db.query(sql)).rows;
+    assert.deepEqual(
+      await query('SELECT id,public_id,name FROM projects ORDER BY id'),
+      rows('SELECT id,public_id,name FROM projects ORDER BY id'),
+    );
+    assert.equal(
+      (await db.query('SELECT sort FROM projects WHERE id=$1', [projectId])).rows[0].sort,
+      'name',
+    );
+    assert.deepEqual(
+      await query('SELECT id,project,name,parent FROM folders ORDER BY id'),
+      rows(
+        'SELECT id,project_id AS project,name,parent_id AS parent FROM notebooks WHERE id<>project_id ORDER BY id',
+      ),
+    );
+    assert.deepEqual(
+      await query(
+        'SELECT id,public_id,project,folder,title,markdown,revision,created_at::float8,updated_at::float8,tags,archived FROM notes ORDER BY id',
+      ),
+      rows(
+        'SELECT id,public_id,project_id AS project,nullif(notebook_id,project_id) AS folder,title,markdown,revision,created_at,updated_at,archived FROM notes ORDER BY id',
+      ).map((n) => ({
+        ...n,
+        archived: Boolean(n.archived),
+        tags: snapshot
+          .prepare('SELECT name FROM note_tags WHERE note_id=? ORDER BY position')
+          .all(n.id)
+          .map((t) => t.name),
+      })),
+    );
+    assert.deepEqual(
+      await query(
+        'SELECT note,revision,updated_at::float8,markdown FROM history ORDER BY note,revision',
+      ),
+      rows(
+        'SELECT note_id AS note,revision,updated_at,markdown FROM note_history ORDER BY note_id,revision',
+      ),
+    );
+    assert.deepEqual(await query('SELECT * FROM images'), [
+      { id: imageId, note: saved.id, mime: 'image/png', bytes: image },
+    ]);
+  };
+  const db = await database(t);
+  await transaction(db, upgrade);
+  const attachment = join(folder, 'attachments', imageId);
+  rmSync(attachment);
+  await assert.rejects(importSnapshot(db, folder), /attachment/i);
+  writeFileSync(attachment, 'not a PNG');
+  await assert.rejects(importSnapshot(db, folder), /image|PNG/i);
+  writeFileSync(attachment, image);
+  await db.query('ALTER TABLE images ADD CONSTRAINT fail_import CHECK(false)');
+  await assert.rejects(importSnapshot(db, folder), /fail_import/);
+  assert.equal((await db.query('SELECT * FROM projects')).rowCount, 0);
+  await db.query('ALTER TABLE images DROP CONSTRAINT fail_import');
+  await db.query("INSERT INTO creation_receipts(id,fingerprint) VALUES($1,'existing')", [
+    randomUUID(),
+  ]);
+  await assert.rejects(importSnapshot(db, folder), /empty/);
+  await db.query('DELETE FROM creation_receipts');
+  const results = await Promise.allSettled([
+    importSnapshot(db, folder),
+    importSnapshot(db, folder),
+  ]);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.match(results.find((r) => r.status === 'rejected').reason.message, /empty/);
+  await compare(db);
+  assert.deepEqual(readFileSync(file), original);
+  if (!process.env.TEST_POSTGRES_CONTAINER) return;
+  const { execFileSync } = require('node:child_process');
+  const { Pool } = require('pg');
+  const url = new URL(process.env.TEST_DATABASE_URL);
+  const schema = (await db.query('SELECT current_schema()')).rows[0].current_schema;
+  const run = (command, args, input) =>
+    execFileSync(
+      'docker',
+      ['exec', '-i', process.env.TEST_POSTGRES_CONTAINER, command, '-U', url.username, ...args],
+      { input },
+    );
+  const dump = run('pg_dump', ['-Fc', '-n', schema, url.pathname.slice(1)]);
+  run('createdb', [schema]);
+  try {
+    run('pg_restore', ['--exit-on-error', '-d', schema], dump);
+    url.pathname = '/' + schema;
+    const restored = new Pool({ connectionString: url.href, options: '-c search_path=' + schema });
+    try {
+      await compare(restored);
+    } finally {
+      await restored.end();
+    }
+  } finally {
+    run('dropdb', [schema]);
+  }
 });

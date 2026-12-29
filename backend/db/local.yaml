@@ -1,0 +1,29 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog.yaml
+  - changeSet:
+      id: local-reader
+      author: feder
+      # Preserve the identity recorded by the original XML changelog.
+      logicalFilePath: db/local.xml
+      changes:
+        - sql: GRANT SELECT (id, name) ON projects TO feder_reader
+      rollback:
+        - sql: REVOKE SELECT (id, name) ON projects FROM feder_reader
+  - changeSet:
+      id: local-library
+      author: feder
+      # Keep the existing Compose login on upgraded volumes. No DDL or ledger access.
+      changes:
+        - sql: |-
+            GRANT SELECT, INSERT, UPDATE ON projects, creation_receipts TO feder_reader;
+            GRANT SELECT, INSERT ON folders TO feder_reader;
+            GRANT SELECT, INSERT, UPDATE, DELETE ON notes TO feder_reader;
+            GRANT SELECT, INSERT, DELETE ON history, images, note_search, long_words TO feder_reader;
+      rollback:
+        - sql: |-
+            REVOKE SELECT, INSERT, UPDATE ON projects, creation_receipts FROM feder_reader;
+            REVOKE SELECT, INSERT ON folders FROM feder_reader;
+            REVOKE SELECT, INSERT, UPDATE, DELETE ON notes FROM feder_reader;
+            REVOKE SELECT, INSERT, DELETE ON history, images, note_search, long_words FROM feder_reader;
+            GRANT SELECT (id, name) ON projects TO feder_reader;

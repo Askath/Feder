@@ -1,5 +1,9 @@
 # MCP server and agent skills
 
+Feder-MCP cannot access the PostgreSQL library yet. Follow [server support](https://github.com/Askath/Feder-MCP/issues/9) for updates.
+
+The instructions below apply only to older SQLite libraries. Keep the legacy server stopped during and after a [one-time import](settings.md). Changes to the old library do not reach the new server.
+
 Connect a coding agent to your local Feder library through the Model Context
 Protocol (MCP). You can look up a note by ID, compare decisions across projects
 or review a plan in Feder while your agent updates it.
@@ -10,9 +14,9 @@ or review a plan in Feder while your agent updates it.
 codex mcp add feder --env FEDER_ALLOWED_PROJECTS=p7e63b0a829fc --env FEDER_READ_ONLY=1 -- "$(command -v node)" "/path/to/Feder-MCP/mcp/server.mts"
 ```
 
-For JSON clients set these values in the server's `env` object. Scoped clients cannot create new projects or access templates owned by excluded projects. Read-only mode opens the database read-only and requires the current desktop app to have initialized the schema. These controls restrict MCP tools, not arbitrary software running as your OS user. Use matching desktop and server versions; old pre-versioned clients cannot enforce compatibility.
+For JSON clients set these values in the server's `env` object. Scoped clients cannot create new projects or access templates owned by excluded projects. Read-only mode opens the database read-only and requires the matching legacy desktop app to have initialized the schema. These controls restrict MCP tools, not arbitrary software running as your OS user. Use matching desktop and server versions; old pre-versioned clients cannot enforce compatibility.
 
-**The destination is local SQLite.** MCP never follows a switch to Cloud. Automatic discovery pauses while the selected desktop profile uses Cloud. Return to Local or explicitly append the absolute local folder containing `notes.sqlite` after `server.mts` and restart the server. An explicit folder keeps targeting that local copy even while Cloud is active. The two libraries can contain identical IDs and different text.
+**The destination is local SQLite.** MCP never follows a switch to Cloud. Automatic discovery pauses while the selected desktop profile uses Cloud. For a legacy library, explicitly append the absolute local folder containing `notes.sqlite` after `server.mts` and restart the server. An explicit folder keeps targeting that local copy even while Cloud is active. The two libraries can contain identical IDs and different text.
 
 ## Compatibility and upgrades
 
@@ -176,8 +180,6 @@ example and add the instructions to your working repository's `AGENTS.md`.
 Feder checks the library and open note for changes about once per second while idle. New projects, folders and notes appear without reopening the app.
 If you have unsaved edits, choose **Save a copy** to keep both versions, or
 **Cancel** to keep editing locally. **Reopen saved version** discards your draft.
-Run `pnpm test:mcp` to type-check the server and exercise the stdio workflow
-against a temporary library.
 
 ## Feder agent skills
 

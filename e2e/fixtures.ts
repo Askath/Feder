@@ -4,23 +4,58 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EditorPage } from './pages/editor-page';
 
+import type { NoteLibrary } from '../shared/desktop-api';
+
+interface Server {
+  url: string;
+  token: string;
+  client: Omit<NoteLibrary, 'placeImage'> & {
+    addImage: (project: string, note: string, bytes: Buffer, mime: string) => Promise<string>;
+  };
+  removeImage: (id: string) => Promise<void>;
+  setWritesUnavailable: (value: boolean) => Promise<void>;
+}
+const servers = new Map<string, Server>();
+const startServer = require('../backend/desktop-fixture.cjs') as (
+  after: (cleanup: () => Promise<void>) => void,
+) => Promise<Server>;
+
 export function launchElectron(
   dataDir: string,
   files: string[] = [],
+  developmentExecutable?: string,
 ): Promise<ElectronApplication> {
   const executablePath = process.env['FEDER_EXECUTABLE'];
   const profile = `--user-data-dir=${dataDir}`;
+  const server = servers.get(dataDir);
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
+  delete env['TEST_DATABASE_URL'];
+  delete env['DATABASE_URL'];
+  delete env['ELECTRON_RUN_AS_NODE'];
+  delete env['FEDER_LIBRARY_URL'];
+  delete env['FEDER_TOKEN'];
+  if (server) {
+    env['FEDER_LIBRARY_URL'] = server.url;
+    env['FEDER_TOKEN'] = server.token;
+  }
   return executablePath
-    ? electron.launch({ executablePath, args: [profile, ...files], chromiumSandbox: true })
-    : electron.launch({ args: ['.', profile, ...files] });
+    ? electron.launch({ env, executablePath, args: [profile, ...files], chromiumSandbox: true })
+    : electron.launch({
+        env,
+        executablePath: developmentExecutable,
+        args: ['.', profile, ...files],
+      });
 }
 
 interface ElectronFixtures {
+  connected: boolean;
+  server: Server;
   dataDir: string;
   app: ElectronApplication;
   window: Page;
@@ -28,13 +63,24 @@ interface ElectronFixtures {
 }
 
 export const test = base.extend<ElectronFixtures>({
-  // Playwright requires an object destructuring pattern even for a dependency-free fixture.
-  // eslint-disable-next-line no-empty-pattern
-  dataDir: async ({}, use) => {
+  connected: [true, { option: true }],
+  server: async ({}, use) => {
+    const cleanup: Array<() => Promise<void>> = [];
+    try {
+      await use(await startServer((fn) => cleanup.push(fn)));
+    } finally {
+      for (const close of cleanup.reverse()) await close();
+    }
+  },
+  dataDir: async ({ connected, server }, use) => {
     const directory = await mkdtemp(join(tmpdir(), 'feder-e2e-'));
     try {
+      if (connected) servers.set(directory, server);
       await use(directory);
+      if ((await readdir(directory)).includes('notes.sqlite'))
+        throw Error('Desktop created SQLite storage');
     } finally {
+      servers.delete(directory);
       await rm(directory, { recursive: true, force: true });
     }
   },

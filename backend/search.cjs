@@ -1,4 +1,4 @@
-const { markdownBody } = require('../electron/storage/notes.cjs');
+const { markdownBody } = require('../electron/storage/markdown.cjs');
 
 function terms(text) {
   return (
@@ -14,7 +14,7 @@ function terms(text) {
 // Build positional tsvectors from the same punctuation-free tokens as the
 // query. At most 256 positions per chunk also bounds the worst case (256
 // distinct 2046-byte words plus offsets) well below PostgreSQL's 1 MiB limit.
-async function indexBody(db, { id, title, markdown }, { replace = false } = {}) {
+async function indexBody(db, { id, title, markdown }) {
   const tokens = terms(markdownBody(markdown));
   const chunks = [];
   const long = [];
@@ -35,10 +35,6 @@ async function indexBody(db, { id, title, markdown }, { replace = false } = {}) 
     id,
     tokens.length + terms(title).length,
   ]);
-  if (replace) {
-    await db.query('DELETE FROM note_search WHERE note=$1', [id]);
-    await db.query('DELETE FROM long_words WHERE note=$1', [id]);
-  }
   if (chunks.length)
     await db.query(
       'INSERT INTO note_search(note,body) SELECT $1,chunk::tsvector FROM unnest($2::text[]) chunk',
@@ -51,44 +47,4 @@ async function indexBody(db, { id, title, markdown }, { replace = false } = {}) 
     );
 }
 
-// The AI selector counts distinct matching terms. Body search scores all occurrences.
-const prefixHits = `WITH prefixes AS (
-     SELECT term, CASE WHEN octet_length(term)<=2046 THEN (term || ':*')::tsquery END AS q
-     FROM unnest($2::text[]) term
-   ), hits AS (
-     SELECT n.id,p.term, round(ts_rank_cd(c.body,p.q)*10) AS occurrences
-     FROM prefixes p JOIN note_search c ON c.body @@ p.q
-     JOIN notes n ON n.id=c.note WHERE n.project=$1 AND NOT n.archived
-     UNION ALL
-     SELECT n.id,p.term,1
-     FROM prefixes p JOIN long_words w ON starts_with(w.word,p.term)
-     JOIN notes n ON n.id=w.note WHERE n.project=$1 AND NOT n.archived
-   )`;
-
-// Score full notes, never individual chunks. For a single prefix, ts_rank_cd
-// gives each matching position weight 0.1. Recover the frequency, aggregate
-// across chunks, then apply FTS5's BM25 constants within the requested project.
-async function searchBodies(db, project, query) {
-  const prefixes = [...new Set(terms(query))];
-  if (!prefixes.length) return [];
-  const result = await db.query(
-    `${prefixHits}, frequencies AS (
-     SELECT id,term,sum(occurrences) AS freq, count(*) OVER(PARTITION BY term) AS documents
-     FROM hits GROUP BY id,term
-   ), corpus AS (
-     SELECT count(*) AS size, avg(token_count)::float8 AS average FROM notes WHERE project=$1 AND NOT archived
-   )
-   SELECT f.id AS "noteId"
-   FROM frequencies f JOIN notes n ON n.id=f.id CROSS JOIN corpus
-   GROUP BY f.id
-   HAVING count(*)=cardinality($2::text[])
-   ORDER BY sum(
-     greatest(0.000001, ln((size-documents+0.5)/(documents+0.5))) *
-     (2.2*freq)/(freq+1.2*(0.25+0.75*n.token_count/average))
-   ) DESC, f.id
- `,
-    [project, prefixes],
-  );
-  return result.rows;
-}
-module.exports = { indexBody, searchBodies, prefixHits, terms };
+module.exports = { indexBody };

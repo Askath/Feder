@@ -1,0 +1,60 @@
+name: Refresh review status
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+  pull_request_review:
+    types: [submitted, dismissed]
+  pull_request_review_comment:
+    types: [created, deleted]
+  workflow_run:
+    workflows: [PR Agent]
+    types: [completed]
+  # Thread resolution and reopening do not trigger Actions.
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  pull-requests: read
+  statuses: write
+
+jobs:
+  refresh:
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      !github.event.pull_request ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Read GitHub metadata only. Never check out or execute PR code.
+      - name: Publish Review resolved for each affected head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number }}
+        shell: bash
+        run: |
+          repo=$GITHUB_REPOSITORY
+          numbers=${PR:-$(gh api --paginate "repos/$repo/pulls?state=open&per_page=100" --jq '.[].number')}
+          for number in $numbers; do
+            pages=$(gh api graphql --paginate --slurp -F owner="${repo%/*}" -F repo="${repo#*/}" -F number="$number" -f query='
+              query($owner:String!, $repo:String!, $number:Int!, $endCursor:String) {
+                repository(owner:$owner, name:$repo) {
+                  pullRequest(number:$number) {
+                    headRefOid
+                    reviewThreads(first:100, after:$endCursor) {
+                      nodes { isResolved }
+                      pageInfo { hasNextPage endCursor }
+                    }
+                  }
+                }
+              }')
+            head=$(jq -er '.[0].data.repository.pullRequest.headRefOid' <<< "$pages")
+            state=$(jq -r 'if any(.[].data.repository.pullRequest.reviewThreads.nodes[]; .isResolved != true)
+              then "failure" else "success" end' <<< "$pages")
+            previous=$(gh api "repos/$repo/commits/$head/statuses" --jq 'map(select(.context == "Review resolved"))[0].state // empty')
+            [[ "$previous" != "$state" ]] || continue
+            gh api "repos/$repo/statuses/$head" -f context="Review resolved" -f state="$state" \
+              -f target_url="https://github.com/$repo/pull/$number" --silent
+          done

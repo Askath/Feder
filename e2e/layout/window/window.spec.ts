@@ -3,16 +3,17 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { readFile, realpath } from 'node:fs/promises';
 import { EditorPage } from '../../pages/editor-page';
-import { expect, test } from '../../fixtures';
+import { expect, launchElectron, test } from '../../fixtures';
 
 test('restores window size after restarting', async ({ dataDir }) => {
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
   try {
     const launch = () =>
-      electron.launch({
-        executablePath: process.platform === 'darwin' ? './scripts/electron.sh' : undefined,
-        args: ['.', `--user-data-dir=${dataDir}`],
-      });
+      launchElectron(
+        dataDir,
+        [],
+        process.platform === 'darwin' ? './scripts/electron.sh' : undefined,
+      );
     app = await launch();
     const window = await app.firstWindow();
     await expect(new EditorPage(window).editor).toBeVisible();
