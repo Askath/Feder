@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { once } = require('node:events');
-const { Pool } = require('pg');
+const database = require('./test-database.cjs');
 const { createBackend } = require('./server.cjs');
 const { httpLibrary } = require('../electron/main/http-library.cjs');
 const { openLibrary } = require('../electron/storage/notes.cjs');
@@ -11,21 +11,6 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { perform } = require('./storage.cjs');
 const libraryContract = require('../electron/storage/library-contract.test.cjs');
-
-async function database(t) {
-  if (!process.env.TEST_DATABASE_URL) throw Error('Provide a disposable TEST_DATABASE_URL');
-  const schema = 'test_' + randomUUID().replaceAll('-', '');
-  const pool = new Pool({
-    connectionString: process.env.TEST_DATABASE_URL,
-    options: '-c search_path=' + schema,
-  });
-  await pool.query('CREATE SCHEMA ' + schema);
-  t.after(async () => {
-    await pool.query('DROP SCHEMA ' + schema + ' CASCADE');
-    await pool.end();
-  });
-  return pool;
-}
 
 async function setup(t, source) {
   const pool = await database(t);

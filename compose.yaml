@@ -1,0 +1,42 @@
+# Local Phase 1 fixture. Only nginx is reachable from the host.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: feder
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a random hex password}
+      FEDER_DB_PASSWORD: ${FEDER_DB_PASSWORD:?Set a random hex password for the reader}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/fixture.sql:/docker-entrypoint-initdb.d/fixture.sql:ro
+      - ./backend/001-library.sql:/schema/001-library.sql:ro
+      - ./backend/002-search.sql:/schema/002-search.sql:ro
+      - ./backend/003-receipts.sql:/schema/003-receipts.sql:ro
+      - ./backend/004-archive.sql:/schema/004-archive.sql:ro
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'feder']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://feder_reader:${FEDER_DB_PASSWORD:?}@db/feder
+      FEDER_BIND: 0.0.0.0:3131
+      FEDER_TOKEN: ${FEDER_TOKEN:?Set a random owner token}
+      FEDER_GRANTS: '{"${FEDER_SCOPED_TOKEN:?Set a random scoped token}":["alpha"]}'
+
+  nginx:
+    image: nginx:alpine
+    depends_on: [api]
+    ports:
+      - '127.0.0.1:3131:3131'
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  pgdata:
