@@ -17,7 +17,7 @@ test('getProjects contract via ' + (proxy ? 'nginx' : 'Node'), async (t) => {
   let origin = 'http://127.0.0.1:3131';
   if (!proxy) {
     const pool = await database(t);
-    const server = await createBackend(pool, owner, undefined, { [scoped]: ['alpha'] });
+    const server = await createBackend(pool, owner, { [scoped]: ['alpha'] });
     await pool.query(
       "INSERT INTO projects(id,name,public_id) VALUES('alpha','Alpha','p000000000001')",
     );

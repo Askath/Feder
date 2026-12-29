@@ -34,6 +34,22 @@ services:
       - ./backend/004-archive.sql:/liquibase/changelog/004-archive.sql:ro
     command: update
 
+  # Opt in with docker compose run --rm -v "$BACKUP:/backup:ro" importer.
+  importer:
+    profiles: [import]
+    image: node:26-bookworm-slim
+    depends_on:
+      liquibase:
+        condition: service_completed_successfully
+    working_dir: /app
+    environment:
+      - FEDER_IMPORT_URL
+    volumes:
+      - ./backend:/app/backend:ro
+      - ./electron/storage:/app/electron/storage:ro
+      - ./node_modules:/app/node_modules:ro
+    command: ['node', 'backend/import.cjs', '/backup']
+
   api:
     build: ./backend
     depends_on:

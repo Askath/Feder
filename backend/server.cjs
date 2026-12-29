@@ -8,32 +8,9 @@ const { initialize, perform } = require('./storage.cjs');
 const { requests } = require('../electron/main/ipc-schemas.js');
 const { methods, creates } = require('../electron/main/http-library.cjs');
 const { validateImage } = require('../electron/storage/image-validation.cjs');
-async function transaction(pool, operation) {
-  const db = await pool.connect();
-  let discard = false;
-  try {
-    await db.query('BEGIN');
-    const result = await operation(db);
-    discard = true;
-    await db.query('COMMIT');
-    discard = false;
-    return result;
-  } catch (error) {
-    // A failed COMMIT acknowledgement does not tell us whether it committed.
-    // Discard the connection and let the next attempt consult the receipt.
-    if (discard) throw new Error('Commit uncertain', { cause: error });
-    try {
-      await db.query('ROLLBACK');
-    } catch {
-      discard = true;
-    }
-    throw error;
-  } finally {
-    db.release(discard);
-  }
-}
+const transaction = require('./transaction.cjs');
 
-async function createBackend(pool, token, source, scopedTokens = {}) {
+async function createBackend(pool, token, scopedTokens = {}) {
   if (!token || token.length < 32) throw Error('Set a high-entropy owner token (32+ characters)');
   const grants = Object.entries(scopedTokens);
   for (const [secret, allowed] of grants) {
@@ -46,7 +23,7 @@ async function createBackend(pool, token, source, scopedTokens = {}) {
       throw Error('Invalid project grant');
   }
   grants.unshift([token, null]);
-  await transaction(pool, (db) => initialize(db, source));
+  await transaction(pool, initialize);
   return createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const credential = Buffer.from(req.headers.authorization ?? '');
@@ -138,11 +115,11 @@ async function createBackend(pool, token, source, scopedTokens = {}) {
 
 if (require.main === module) {
   const { DATABASE_URL, FEDER_TOKEN, FEDER_MIGRATE_FROM, FEDER_GRANTS, PORT } = process.env;
+  if (FEDER_MIGRATE_FROM) throw Error('Use backend/import.cjs before starting the server');
   if (!DATABASE_URL) throw Error('Set DATABASE_URL');
   createBackend(
     new Pool({ connectionString: DATABASE_URL }),
     FEDER_TOKEN,
-    FEDER_MIGRATE_FROM,
     JSON.parse(FEDER_GRANTS ?? '{}'),
   ).then((server) => server.listen(Number(PORT ?? 3131), '127.0.0.1'));
 }
