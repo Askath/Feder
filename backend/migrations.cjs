@@ -15,7 +15,7 @@ async function backfill(db, query, update) {
   await db.query('CLOSE migrating');
 }
 
-// createBackend wraps upgrades and optional SQLite import in a single transaction.
+// Only test fixtures and the pre-Liquibase handoff use this runner.
 // The first release predates the migrations table. Its DDL is idempotent.
 async function upgrade(db, { legacyOnly = false } = {}) {
   await db.query(

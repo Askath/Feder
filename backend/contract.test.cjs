@@ -1,8 +1,8 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const { once } = require('node:events');
+
 const { test } = require('node:test');
-const { createBackend } = require('./server.cjs');
+const startApi = require('./test-api.cjs');
 const database = require('./test-database.cjs');
 const { httpLibrary } = require('../electron/main/http-library.cjs');
 
@@ -13,10 +13,10 @@ const listing = JSON.stringify({ method: 'getProjects', args: [] });
 const alpha = { id: 'alpha', name: 'Alpha' };
 const primary = { id: 'default', name: 'Default project' };
 
-test('getProjects contract via ' + (proxy ? 'nginx' : 'Node'), async (t) => {
+test('getProjects contract via ' + (proxy ? 'nginx' : 'Rust'), async (t) => {
   let origin = 'http://127.0.0.1:3131';
   if (!proxy) {
-    ({ origin } = await reference(t));
+    origin = await rust(t, await seed(t));
   }
   async function check(token, status, body = listing, path = '/library', result) {
     const res = await fetch(origin + path, {
@@ -67,8 +67,6 @@ test('getProjects contract via ' + (proxy ? 'nginx' : 'Node'), async (t) => {
   assert.equal(large.status, 413);
 });
 
-const { spawn, execFileSync } = require('node:child_process');
-const { createServer } = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
 const { methods } = require('../electron/main/http-library.cjs');
 const pixel = require('pngjs').PNG.sync.write({
@@ -86,50 +84,8 @@ async function seed(t) {
   return pool;
 }
 
-async function reference(t) {
-  const pool = await seed(t);
-  const server = await createBackend(pool, owner, { [scoped]: ['alpha'] });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  t.after(() => server.close());
-  return { pool, origin: 'http://127.0.0.1:' + server.address().port };
-}
-
-let built = false;
-async function rust(t, pool, allowed = ['alpha']) {
-  if (!built) {
-    execFileSync('cargo', ['build', '--locked', '--manifest-path', __dirname + '/Cargo.toml'], {
-      env: { ...process.env, SQLX_OFFLINE: 'true' },
-    });
-    built = true;
-  }
-  const url = new URL(process.env.TEST_DATABASE_URL);
-  const schema = (await pool.query('SELECT current_schema() AS name')).rows[0].name;
-  url.searchParams.set('options', '-csearch_path=' + schema);
-  const port = createServer().listen(0, '127.0.0.1');
-  await once(port, 'listening');
-  const bind = '127.0.0.1:' + port.address().port;
-  port.close();
-  const child = spawn(__dirname + '/target/debug/feder-api', [], {
-    stdio: 'inherit',
-    env: {
-      ...process.env,
-      DATABASE_URL: url.href,
-      FEDER_TOKEN: owner,
-      FEDER_GRANTS: JSON.stringify({ [scoped]: allowed }),
-      FEDER_BIND: bind,
-      TOKIO_WORKER_THREADS: '1',
-    },
-  });
-  t.after(async () => {
-    if (child.exitCode === null && child.kill()) await once(child, 'exit');
-  });
-  const origin = 'http://' + bind;
-  for (let i = 0; i < 100 && child.exitCode === null; i++) {
-    if (await fetch(origin).catch(() => null)) return origin;
-    await delay(30);
-  }
-  throw Error('Rust startup failed');
+function rust(t, pool, allowed = ['alpha']) {
+  return startApi(t, pool, owner, { [scoped]: allowed });
 }
 
 async function request(origin, method, args, operationId, token = scoped) {
@@ -229,20 +185,18 @@ async function exercise({ pool, origin }) {
 
 if (!proxy) {
   test('all desktop operations and stored notes match the Node reference', async (t) => {
-    const expected = await exercise(await reference(t));
+    const expected = require('./library-contract.json');
     const pool = await seed(t);
-    assert.deepEqual(
-      JSON.parse(await exercise({ pool, origin: await rust(t, pool) })),
-      JSON.parse(expected),
-    );
+    assert.deepEqual(JSON.parse(await exercise({ pool, origin: await rust(t, pool) })), expected);
   });
   require('../electron/storage/library-contract.test.cjs')(async (t) => {
     const pool = await seed(t);
     return httpLibrary(await rust(t, pool), owner);
   });
 
-  test('Rust replays Node note and raw image receipts only with current access and matching identity', async (t) => {
-    const { pool, origin } = await reference(t);
+  test('Rust replays compatible note and raw image receipts only with current access and matching identity', async (t) => {
+    const pool = await seed(t);
+    const origin = await rust(t, pool);
     const save = [
       'saveNote',
       [{ markdown: 'body 🪶', projectId: 'alpha', title: 'Résumé' }],
@@ -257,6 +211,20 @@ if (!proxy) {
     ];
     const image = await request(origin, ...upload);
     assert.equal(image[0], 200);
+    const hash = (method, params) =>
+      require('node:crypto')
+        .createHash('sha256')
+        .update(JSON.stringify([scoped, method]))
+        .update(JSON.stringify(params));
+    const { projectId, title, markdown } = save[1][0];
+    const fingerprints = await pool.query('SELECT fingerprint FROM creation_receipts ORDER BY id');
+    assert.deepEqual(
+      fingerprints.rows.map((r) => r.fingerprint).sort(),
+      [
+        hash('saveNote', [{ projectId, title, markdown }]).digest('hex'),
+        hash('addImage', upload[1].slice(0, 2)).update(pixel).digest('hex'),
+      ].sort(),
+    );
     const expanded = await rust(t, pool, ['default', 'alpha']);
     const revoked = await rust(t, pool, []);
     for (const [args, result] of [
@@ -432,8 +400,8 @@ if (!proxy) {
     );
   });
 
-  test('front matter, image validation and error bodies match across servers', async (t) => {
-    const { pool, origin } = await reference(t);
+  test('front matter matches desktop parsing and invalid images fail closed', async (t) => {
+    const pool = await seed(t);
     const api = await rust(t, pool);
     const headers = [
       '# keep\ntags: a, A, b',
@@ -450,14 +418,15 @@ if (!proxy) {
       const params = [
         { title: 'Metadata', projectId: 'alpha', markdown: '---\n' + header + '\n---\nBody' },
       ];
-      const expected = await request(origin, 'saveNote', params);
-      const actual = await request(api, 'saveNote', params);
-      assert.equal(
-        normalize(actual[1].result.markdown),
-        normalize(expected[1].result.markdown),
-        header,
+      const actual = (await request(api, 'saveNote', params))[1].result;
+      const expected = require('../electron/storage/identity.cjs').withIdentity(
+        params[0].markdown,
+        'p000000000001',
+        'n123456789abc',
       );
-      assert.deepEqual(actual[1].result.tags, expected[1].result.tags);
+      const { parseTags, parseFrontMatter } = require('../electron/storage/markdown.cjs');
+      assert.equal(normalize(actual.markdown), normalize(expected), header);
+      assert.deepEqual(actual.tags, parseTags(parseFrontMatter(expected)));
     }
     const note = (await httpLibrary(api, scoped).getExplorer('alpha')).notes[0];
     const jpeg = require('jpeg-js').encode({
@@ -475,23 +444,24 @@ if (!proxy) {
       jpeg.subarray(0, 20),
     ]) {
       const args = ['alpha', note.id, bytes.toString('base64')];
-      const expected = await request(origin, 'addImage', args);
+
       const actual = await request(api, 'addImage', args);
-      assert.equal(actual[0], expected[0]);
+
       if (bytes === jpeg) assert.equal(actual[0], 200);
       else assert.deepEqual(actual, [400, '']);
     }
     await pool.query('ALTER TABLE creation_receipts RENAME TO unavailable_receipts');
-    for (const server of [origin, api]) {
+    {
       assert.deepEqual(
-        await request(server, 'createFolder', ['alpha', 'Folder', null], randomUUID()),
+        await request(api, 'createFolder', ['alpha', 'Folder', null], randomUUID()),
         [503, ''],
       );
     }
   });
 
   test('legacy receipt requires the original scope before upgrade and replays after expansion', async (t) => {
-    const { pool, origin } = await reference(t);
+    const pool = await seed(t);
+    const origin = await rust(t, pool);
     const args = ['alpha', 'Folder', null];
     const id = randomUUID();
     const expected = await request(origin, 'createFolder', args, id);

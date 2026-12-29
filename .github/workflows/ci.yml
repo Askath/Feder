@@ -34,14 +34,11 @@ jobs:
       - run: node --test .github/*.test.cjs
       - run: pnpm lint
       - run: pnpm test:unit
-      - run: pnpm test:storage
       - name: Type-check and test Electron
         run: pnpm test:main
-      - name: Type-check and test MCP
-        run: pnpm test:mcp
 
   desktop:
-    needs: checks
+    needs: [checks, postgres]
     strategy:
       fail-fast: false
       matrix:
@@ -59,6 +56,8 @@ jobs:
         with:
           version: 12.30.1
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir backend install --frozen-lockfile --ignore-workspace
+      - run: bash scripts/test-postgres.sh
       - run: pnpm exec install-electron
       - name: Run the full Electron suite under Xvfb
         if: runner.os == 'Linux'
@@ -138,7 +137,7 @@ jobs:
         run: |
           docker exec "$TEST_POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -c 'CREATE ROLE feder_reader'
           node --test backend/postgres.test.cjs
-      - name: Compare the Rust API with the Node reference
+      - name: Verify Rust against the frozen desktop contract
         env:
           SQLX_OFFLINE: 'true'
         run: |

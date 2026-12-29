@@ -1,6 +1,6 @@
 # Import Markdown
 
-Choose **File → Import Markdown** to bring a file into your local library. In an empty project you can also select **Import Markdown** directly in the note list.
+Choose **File → Import Markdown** to bring a file into your connected library. In an empty project you can also select **Import Markdown** directly in the note list.
 
 1. Select a `.md` or `.markdown` file in the file picker. You can also Control-click a `.md` file in Finder and choose **Open With → Feder**.
 2. In **Import Markdown**, check the **Project** list. Feder remembers your last destination.

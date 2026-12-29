@@ -32,7 +32,8 @@ is not required for this command.
 - `src/styles.css` contains global styles; `public/` contains static assets.
 - `electron/main/` contains app startup, window setup, native Markdown import, and IPC handlers.
 - `electron/preload/index.js` exposes the renderer's Electron API.
-- `electron/storage/` contains the SQLite note service and its tests.
+- `backend/` contains the Rust API, PostgreSQL migrations and one-time importer.
+- `electron/storage/` contains shared Markdown and image helpers and legacy snapshot tools.
 
 ## Raven components
 
@@ -69,6 +70,11 @@ Use a test library with sample notes and no personal data.
 
 ## Checks
 
+For PostgreSQL and Electron tests, install stable Rust and run
+`pnpm --dir backend install --frozen-lockfile --ignore-workspace`. Set `TEST_DATABASE_URL` to a
+disposable PostgreSQL 17 database where the test user can create schemas. Each test drops its
+own schema. For desktop use, follow the [server setup guide](docs/site/settings.md).
+
 Add focused `*.spec.ts` tests for behavior changes. Add Playwright and axe checks for new
 requirements where applicable. Test keyboard interaction and screen-reader behavior as well as
 automated accessibility checks; changes must meet WCAG AA and pass axe checks.
@@ -76,7 +82,7 @@ automated accessibility checks; changes must meet WCAG AA and pass axe checks.
 ```sh
 pnpm test:unit  # Vitest unit tests, once
 pnpm test:e2e   # Build and run Electron end-to-end and axe checks
-pnpm test:all   # Run both suites
+pnpm test:all   # Run unit, PostgreSQL, main and Electron checks
 pnpm lint       # Run Angular ESLint
 pnpm build      # Build the application
 ```
@@ -115,8 +121,5 @@ Read [security reporting](SECURITY.md) and [desktop security](docs/spec/security
 ## MCP integration
 
 The [standalone MCP repository](https://github.com/Askath/Feder-MCP) owns the server,
-contract tests, skills and examples. Run `pnpm test:mcp` to type-check and run that
-suite against this checkout's note service. The first run downloads a pinned test
-fixture into `.mcp-tests/` via Git. The same fixture supports Playwright's note
-concurrency and draft recovery tests. To upgrade it, review the server changes,
-update the commit in `scripts/mcp-fixture.mjs`, and run both suites before merging.
+contract tests, skills and examples. [PostgreSQL support](https://github.com/Askath/Feder-MCP/issues/9)
+is pending. Desktop concurrency tests use a second authenticated HTTP client.

@@ -31,14 +31,14 @@ test('packaged storage and IPC helpers run without the development node_modules'
   }
   await cp(join(runtimeSource, 'image-validation.cjs'), join(storage, 'image-validation.cjs'));
   assert.equal(build.beforePack, 'scripts/package-runtime.cjs');
-  assert.ok(build.files.includes('!electron/storage/attachment-markdown.cjs'));
-  assert.ok(
-    build.files.some(
-      (entry) =>
-        entry.from === 'dist/desktop-runtime' &&
-        entry.to === 'electron/storage' &&
-        entry.filter.includes('attachment-markdown.cjs'),
-    ),
+  assert.ok(!build.files.includes('electron/**/*'));
+  assert.deepEqual(
+    build.files.filter((f) => typeof f === 'string' && f.startsWith('electron/storage/')),
+    [
+      'electron/storage/bounded-file.cjs',
+      'electron/storage/image-validation.cjs',
+      'electron/storage/markdown.cjs',
+    ],
   );
   assert.ok(build.files.includes('!electron/main/ipc-schemas.js'));
   assert.ok(
@@ -59,13 +59,10 @@ test('packaged storage and IPC helpers run without the development node_modules'
       const { requests } = require(${JSON.stringify(join(storage, 'ipc-schemas.js'))});
       assert.equal(requests['open-note'].safeParse(['p','n']).success, true);
       const { validateImage } = require(${JSON.stringify(join(storage, 'image-validation.cjs'))});
-      const { attachmentDestinations } = require(${JSON.stringify(join(storage, 'attachment-markdown.cjs'))});
       const {PNG} = require(${JSON.stringify(join(root, 'node_modules/pngjs'))});
       const jpeg = require(${JSON.stringify(join(root, 'node_modules/jpeg-js'))});
       assert.equal(validateImage(PNG.sync.write(new PNG({width:1,height:1}))), 'image/png');
       assert.equal(validateImage(jpeg.encode({width:1,height:1,data:Buffer.alloc(4)}, 80).data), 'image/jpeg');
-      const id = '12345678-1234-1234-1234-123456789abc';
-      assert.equal(attachmentDestinations('![a](attachment/' + id + ')')[0].id, id);
     `,
     ],
     { env: { ...process.env, NODE_PATH: '' } },

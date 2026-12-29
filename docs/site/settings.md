@@ -2,35 +2,82 @@
 
 Press **⌘,** or click the gear in the upper-right corner of the toolbar. Your preferences apply across projects.
 
-## Switch note libraries
+## Connect to a library
 
-Open **Settings → Library**. Save any unfinished edits first.
+Open **Settings → Library**. Enter the **Server URL** and **Access token** from your administrator. Use HTTPS for a remote server or `http://127.0.0.1:3131` for the local setup below. Never enter a PostgreSQL password in Feder.
 
-- **Local (SQLite)** keeps your notes on this computer. You can export or restore the library here.
-- **Cloud (PostgreSQL)** connects to a Feder backend. Enter the server URL, such as `https://notes.example.com`, and the access token provided by the server administrator. Keep PostgreSQL passwords on the server.
+Save unfinished edits first. Choose **Save** to test the connection and reload. If the check fails, the current library stays selected. Switching servers does not move notes. Feder remembers a token for the same server in your operating system keyring. If the keyring is unavailable, enter the token again after quitting.
 
-Choose **Save**. Feder checks cloud access before reloading. If the check fails, the current library stays open. To return to local notes, select **Local** and save, even when your server is offline.
+If the server goes offline, keep the draft open. Check the URL, token and network, then retry **⌘S**. Wait for **Saved to server**. Copy critical edits to a separate file before closing. Feder does not switch to a local database.
 
-Switching libraries does not copy or synchronize notes. Feder remembers a cloud token for the same server using the operating system keyring. If the keyring is unavailable, a new token lasts only for this session and Feder starts locally next time.
+## Start a server on your Mac
 
-## Restore a local backup
+Install Docker with Compose. In the Feder source folder, create a private `.env` once. Skip this step if you already have credentials.
 
-In **Settings → Library**, select **Restore library** and choose the folder that
-contains `notes.sqlite` and its attachments. Use only backups you trust. Restoring
-replaces all local projects. Pause edits in other clients first. If the library
-changes during recovery, Feder stops so you can review those changes and retry.
+```sh
+(umask 077
+ set -C
+ for key in POSTGRES_PASSWORD FEDER_DB_PASSWORD FEDER_TOKEN FEDER_SCOPED_TOKEN; do
+   echo "$key=$(openssl rand -hex 32)"
+ done > .env)
+```
 
-Feder checks the source before saving a safety copy in **File → Open Database Folder**.
-If the live library is missing attachments, the copy contains the database, all
-available attachments and a `missing-attachments.json` list of missing file IDs.
-**Cancel** keeps the live library unchanged. Choose **Restore anyway** only if you
-accept that this copy cannot fully undo the restore. To use an incomplete copy
-later, recover each listed file into its `attachments` folder under its original ID.
-Regular **Export library** requires every attachment.
+Keep these values private and store a secure copy separately. The first two passwords belong to PostgreSQL and the API login. Use `FEDER_TOKEN` for owner access in Feder. Compose reserves `FEDER_SCOPED_TOKEN` for project `alpha`. Changing password variables alone does not rotate existing database logins.
 
-After recovery, reopen notes in other clients before editing. The restored Markdown
-and its saved history keep their contents. The current revision advances so an old
-draft cannot overwrite the restored note without review.
+```sh
+docker compose up -d --build --wait
+```
+
+Liquibase prepares the schema before the Rust API starts. Only nginx listens on the host. Choose **one** setup path before connecting.
+
+### Start empty
+
+Create the first project once. The command leaves existing projects alone.
+
+```sh
+docker compose exec -T db psql -U postgres -d feder -v ON_ERROR_STOP=1 < backend/new-library.sql
+```
+
+### Import an earlier library once
+
+Pause all writers, including MCP. Keep an untouched export from the previous app with `notes.sqlite` and its attachments. Use a fresh destination with no projects. Install pnpm and Node.js 26. Replace the example path and source only the private file you created above.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --dir backend install --ignore-workspace --frozen-lockfile
+BACKUP=/absolute/path/to/export
+( . ./.env
+  FEDER_IMPORT_URL="postgres://postgres:${POSTGRES_PASSWORD}@db/feder" \
+    docker compose run --rm -v "$BACKUP:/backup:ro" importer )
+```
+
+Confirm the server address before saving in Settings. Compare projects, notes, images and search results with the export before resuming edits. If the import result is unclear, check the destination first. The importer refuses a populated library. Later edits to the export do not sync.
+
+## Back up and restore PostgreSQL
+
+Keep encrypted copies away from the server. This archive includes notes, history and image data. Choose a new filename for each backup and keep only successful dumps.
+
+```sh
+(umask 077
+ set -C
+ docker compose exec -T db pg_dump -U postgres -Fc feder > feder.dump)
+```
+
+Test the backup with the same Feder version in a **new** Compose project. Use a unique project name with no existing volume. Restore before starting the API.
+
+```sh
+docker compose -p feder-recovery up -d --wait db
+docker compose -p feder-recovery exec -T db pg_restore -U postgres --exit-on-error --single-transaction -d feder < feder.dump
+```
+
+For cutover, pause writers and preserve any newer changes separately. Stop the original stack to free port 3131. Keep its volume intact.
+
+```sh
+docker compose stop
+docker compose -p feder-recovery up -d --build --wait
+```
+
+Reopen Feder and verify projects, images and search before allowing edits. Use `-p feder-recovery` for subsequent operations on the restored library, including backups. To return to the original before accepting writes, stop the recovery project and run `docker compose up -d --wait`. Never remove the original volume during recovery.
 
 ## Change the typeface
 

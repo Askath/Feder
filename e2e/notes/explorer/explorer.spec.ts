@@ -37,11 +37,12 @@ test('shows five recently saved notes and keeps order when opening one', async (
   editorPage,
 }) => {
   for (let index = 1; index <= 6; index++) {
-    if (index > 1) await editorPage.newNote.click();
-    await editorPage.editor.fill(`Saved body ${index}`);
-    await editorPage.editor.press('ControlOrMeta+s');
-    await editorPage.saveDialog.getByLabel('Note title').fill(`Recent ${index}`);
-    await editorPage.saveDialog.getByRole('button', { name: 'Save', exact: true }).click();
+    if (index > 1) {
+      await editorPage.newNote.click();
+      await expect(editorPage.editor).toBeEmpty();
+    }
+    await saveNote(editorPage, `Recent ${index}`, `Saved body ${index}`);
+    await expect(window.getByText('Saved to server')).toBeVisible();
   }
 
   await window.getByRole('button', { name: 'Recent', exact: true }).click();
@@ -315,10 +316,18 @@ test('copies public identifiers and archives, restores and deletes a note', asyn
   await expect(row).toHaveCount(0);
   await window.getByRole('button', { name: /^Archive/ }).click();
   await expect(row).toBeVisible();
-  await app.evaluate(({ dialog }) => {
-    dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
-  });
+  // The main process reads the remote note before presenting the confirmation.
+  const cancelled = app.evaluate(
+    ({ dialog }) =>
+      new Promise<void>((resolve) => {
+        dialog.showMessageBox = async () => {
+          resolve();
+          return { response: 1, checkboxChecked: false };
+        };
+      }),
+  );
   await choose('context-delete-note');
+  await cancelled;
   await expect(row).toBeVisible();
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });

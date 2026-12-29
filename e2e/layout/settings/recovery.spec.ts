@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { expect, test } from '../../fixtures';
 import { expectNoAccessibilityViolations } from '../../utils/accessibility';
 
+test.use({ connected: false });
+
 test('missing credentials leave settings accessible without creating a SQLite library', async ({
   app,
   dataDir,

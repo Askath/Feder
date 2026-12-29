@@ -1,4 +1,4 @@
-import { copyFile, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '../fixtures';
 import { expectNoAccessibilityViolations } from '../utils/accessibility';
@@ -8,6 +8,7 @@ test('Place Image saves first and previews the library copy after reopening', as
   window,
   editorPage,
   dataDir,
+  server,
 }, testInfo) => {
   const { editor, saveDialog } = editorPage;
   const source = join(dataDir, 'Light theme.png');
@@ -70,7 +71,7 @@ test('Place Image saves first and previews the library copy after reopening', as
   await place();
   await expect(window.getByText(/Could not place image/)).toBeVisible();
   await expect(editor).toHaveText(markdown, { useInnerText: true });
-  await rm(join(dataDir, 'attachments', markdown.split('attachment/')[1].split(')')[0]));
+  await server.removeImage(markdown.split('attachment/')[1].split(')')[0]);
   await window.reload();
   await expect(window.locator('app-preview')).toContainText('Feder in light mode: Light theme.');
   await expect(image).toHaveCount(0);

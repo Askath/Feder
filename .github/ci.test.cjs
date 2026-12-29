@@ -20,10 +20,15 @@ test('pull requests run with read-only repository access and no persisted creden
 test('desktop checks gate Electron on the fast suites and provide a large virtual display', () => {
   const { checks, desktop } = workflow().jobs;
   const commands = checks.steps.map((step) => step.run).join('\n');
-  for (const suite of ['lint', 'test:unit', 'test:storage', 'test:main', 'test:mcp']) {
+  for (const suite of ['lint', 'test:unit', 'test:main']) {
     assert.ok(commands.includes('pnpm ' + suite), 'missing ' + suite);
   }
-  assert.equal(desktop.needs, 'checks');
+  assert.deepEqual(desktop.needs, ['checks', 'postgres']);
+  assert.ok(desktop.steps.some((step) => step.run?.includes('scripts/test-postgres.sh')));
+  const release = parse(readFileSync(join(__dirname, 'workflows/release.yml'), 'utf8'));
+  const commandsForRelease = release.jobs.build.steps.map((s) => s.run).join('\n');
+  assert.match(commandsForRelease, /pnpm test:postgres/);
+  assert.match(commandsForRelease, /FEDER_EXECUTABLE=.*playwright test/);
   const linux = desktop.steps.find((step) => step.if === "runner.os == 'Linux'");
   assert.match(linux.run, /xvfb-run .*1920x1080x24.*pnpm test:e2e/);
   const mac = desktop.steps.find((step) => step.if === "runner.os == 'macOS'");

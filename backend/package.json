@@ -5,7 +5,6 @@
     "pg": "8.23.1"
   },
   "scripts": {
-    "start": "node server.cjs",
-    "test": "node --test postgres.test.cjs"
+    "test": "node --test postgres.test.cjs contract.test.cjs"
   }
 }

@@ -1,6 +1,6 @@
 # Saving and recovery
 
-Press **⌘S** to save, even when you’re reading in **Preview only**. Give a new note a title the first time you save it. Later saves update the same note. Check the bottom of the window for **Saved locally**.
+Press **⌘S** to save, even when you’re reading in **Preview only**. Give a new note a title the first time you save it. Later saves update the same note. Check the bottom of the window for **Saved to server**.
 
 ## Before leaving a draft
 
@@ -32,4 +32,4 @@ Keep the draft open. Dismiss the error and try **⌘S** again. If the error pers
 
 ## Automatic saving
 
-Once a note is in the library, Feder saves edits after 800 milliseconds of inactivity. Press **⌘S** to save immediately. Wait for **Saved locally** before closing. If you see a save error or conflict, keep the note open and resolve it before leaving. New drafts and temporary Markdown files require an explicit save.
+Once a note is in the library, Feder saves edits after 800 milliseconds of inactivity. Press **⌘S** to save immediately. Wait for **Saved to server** before closing. If you see a save error or conflict, keep the note open and resolve it before leaving. New drafts and temporary Markdown files require an explicit save.
