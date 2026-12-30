@@ -188,6 +188,16 @@
         ]
       }
     },
+    "extraResources": [
+      {
+        "from": "dist/desktop-runtime",
+        "to": "bin",
+        "filter": [
+          "feder-api",
+          "feder-api.exe"
+        ]
+      }
+    ],
     "beforePack": "scripts/package-runtime.cjs"
   }
 }

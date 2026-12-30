@@ -86,3 +86,12 @@ test('cutover persists the MCP opt-out without activating old credentials or ope
     false,
   );
 });
+
+test('managed targets require secure storage and hide database credentials', async (t) => {
+  const choice = { mode: 'local', url: 'postgres://me:private@localhost/library' };
+  await assert.rejects(setup(t, false).open().select(choice), /keyring/i);
+  const { open } = setup(t);
+  const connection = open();
+  await assert.rejects(connection.select({ ...choice, url: 'https://example.org' }));
+  assert.ok(!JSON.stringify(connection.status()).includes('private'));
+});

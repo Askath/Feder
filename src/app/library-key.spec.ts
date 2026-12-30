@@ -12,3 +12,11 @@ it('keeps existing local keys and isolates migrated note IDs across cloud origin
     expect(first).not.toBe(key);
   }
 });
+
+it('isolates managed libraries on one loopback address', () => {
+  const server = { remote: true, url: '' };
+  selectStorage({ ...server, libraryId: 'local' });
+  const first = libraryKey('pins');
+  selectStorage({ ...server, libraryId: 'remote' });
+  expect(libraryKey('pins')).not.toBe(first);
+});

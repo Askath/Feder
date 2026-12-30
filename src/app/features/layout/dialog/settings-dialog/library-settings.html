@@ -2,47 +2,102 @@
 @if (info(); as current) {
   <fieldset class="mt-3 grid gap-3 text-sm" [disabled]="disabled() || session.dirty()">
     <legend class="sr-only">{{ t('Library connection') }}</legend>
-    <p class="text-muted">
-      {{
-        t(
-          'Use the local Feder server or an HTTPS server. Save checks the connection and reloads Feder.'
-        )
-      }}
-    </p>
     <label
-      >{{ t('Server URL') }}
-      <input
-        rv-text-field
-        #address
-        type="url"
-        required
-        maxlength="2048"
-        placeholder="https://feder.example.com"
-        autocomplete="off"
-        spellcheck="false"
-        class="mt-1"
-        [value]="url()"
-        (input)="update(address.value, '')"
-      />
+      >{{ t('Library on this PC') }}
+      <select
+        #target
+        class="mt-1 w-full rounded border border-line bg-transparent p-2"
+        [value]="mode()"
+        (change)="select(target.value)"
+      >
+        <option value="local" [disabled]="!current.secure">{{ t('Local PostgreSQL') }}</option>
+        <option value="supabase" [disabled]="!current.secure">Supabase</option>
+        <option value="external">{{ t('External Feder server') }}</option>
+      </select>
     </label>
-    <label
-      >{{ t('Access token') }}
-      <input
-        rv-text-field
-        #secret
-        type="password"
-        maxlength="8192"
-        autocomplete="off"
-        [required]="!reusable()"
-        [placeholder]="reusable() ? t('Leave blank to reuse the current token') : ''"
-        class="mt-1"
-        [value]="token()"
-        (input)="update(url(), secret.value)"
-      />
-    </label>
-    @if (!current.secure) {
+    @if (mode() === 'external') {
+      <p class="text-muted">
+        {{
+          t(
+            'Use the local Feder server or an HTTPS server. Save checks the connection and reloads Feder.'
+          )
+        }}
+      </p>
+      <label
+        >{{ t('Server URL') }}
+        <input
+          rv-text-field
+          #address
+          type="url"
+          required
+          maxlength="2048"
+          placeholder="https://feder.example.com"
+          autocomplete="off"
+          spellcheck="false"
+          class="mt-1"
+          [value]="url()"
+          (input)="update(address.value, '')"
+        />
+      </label>
+      <label
+        >{{ t('Access token') }}
+        <input
+          rv-text-field
+          #secret
+          type="password"
+          maxlength="8192"
+          autocomplete="off"
+          [required]="!reusable()"
+          [placeholder]="reusable() ? t('Leave blank to reuse the current token') : ''"
+          class="mt-1"
+          [value]="token()"
+          (input)="update(url(), secret.value)"
+        />
+      </label>
+      @if (!current.secure) {
+        <p role="status">
+          {{ t('Keyring unavailable. A new token will work only until you quit Feder.') }}
+        </p>
+      }
+    } @else {
+      <p>{{ t('Feder and MCP use this database on this PC. Switching does not copy notes.') }}</p>
+      <label
+        >{{ t('PostgreSQL connection string') }}
+        <input
+          rv-text-field
+          #databaseUrl
+          type="password"
+          maxlength="8192"
+          autocomplete="off"
+          spellcheck="false"
+          class="mt-1"
+          [required]="!saved() || !!ca()"
+          [value]="url()"
+          (input)="database(databaseUrl.value, ca())"
+        />
+      </label>
+      @if (saved()) {
+        <p class="text-muted">{{ t('Leave blank to reuse the saved database connection.') }}</p>
+      } @else {
+        <p class="text-muted">{{ t('Use the device login, never the administrator password.') }}</p>
+      }
+      @if (mode() === 'supabase') {
+        <label
+          >{{ t('CA certificate path (optional)') }}
+          <input
+            rv-text-field
+            #certificate
+            type="text"
+            maxlength="4096"
+            autocomplete="off"
+            class="mt-1"
+            [value]="ca()"
+            (input)="database(url(), certificate.value)"
+          />
+        </label>
+      }
       <p role="status">
-        {{ t('Keyring unavailable. A new token will work only until you quit Feder.') }}
+        {{ t('Save checks the database and reloads Feder. Restart MCP after switching.') }}
       </p>
     }
   </fieldset>
@@ -58,7 +113,9 @@
         )
       }}
     </p>
-    <p>{{ t('Configure Feder-MCP separately with a server URL and access token.') }}</p>
+    @if (mode() === 'external') {
+      <p>{{ t('Configure Feder-MCP separately with a server URL and access token.') }}</p>
+    }
   </div>
 } @else if (failed()) {
   <p role="alert">{{ t('Could not load library settings.') }}</p>

@@ -320,7 +320,11 @@ export class SettingsDialog {
           if (!this.api?.switchLibrary) throw Error('Unavailable');
           await this.api.switchLibrary(choice);
         } catch {
-          this.error.set('Could not connect. Check the Feder server URL and access token.');
+          this.error.set(
+            'mode' in choice
+              ? 'Could not connect. Check the database, certificate and keyring, then select the library again.'
+              : 'Could not connect. Check the Feder server URL and access token.',
+          );
         }
         return;
       }
