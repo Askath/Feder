@@ -53,7 +53,7 @@ function serverOrigin(value) {
   return url.origin;
 }
 
-function httpLibrary(url, token, directory = undefined) {
+function httpLibrary(url, token, directory = undefined, guard = undefined) {
   if (!token) throw Error('Missing library token');
   const endpoint = new URL('/library', serverOrigin(url));
   const profile = cloudProfile(endpoint.origin, directory);
@@ -62,6 +62,7 @@ function httpLibrary(url, token, directory = undefined) {
   let challenge;
   let resetting = false;
   async function send(method, args, signal, operationId) {
+    await guard?.();
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: {

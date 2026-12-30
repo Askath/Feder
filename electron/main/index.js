@@ -10,6 +10,7 @@ const { enqueueImport, pickMarkdown } = require('./markdown-import');
 const {
   requestReset,
   registerNoteHandlers,
+  resumeLibrary,
   setNoteMenu,
   copyActiveIdentifiers,
   queueProjectMenu,
@@ -205,7 +206,18 @@ function installMenu() {
     if (item && old) item.enabled = old.enabled;
   }
 }
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  const ready = await resumeLibrary().then(
+    () => true,
+    () => {
+      logApp('library-unavailable');
+      return false;
+    },
+  );
+  if (app.commandLine.hasSwitch('feder-api-only')) {
+    app.exit(ready ? 0 : 1);
+    return;
+  }
   installMenu();
   require('./language').events.on('change', installMenu);
   if (BrowserWindow.getAllWindows().length === 0) createWindow();

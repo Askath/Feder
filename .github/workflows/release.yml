@@ -84,6 +84,7 @@ jobs:
           SQLX_OFFLINE=true cargo test --locked --manifest-path backend/Cargo.toml
           pnpm test:postgres
 
+      - run: node --test scripts/package-runtime.test.cjs
       - run: pnpm build
 
       - name: Build desktop package
@@ -93,6 +94,9 @@ jobs:
           pnpm exec electron-builder ${{ matrix.target }} --publish never \
             -c.extraMetadata.version="$VERSION" -c.artifactName="$ASSET"
           test -s "dist/desktop/$ASSET"
+          api=$(find dist/desktop -type f \( -name feder-api -o -name feder-api.exe \) -path '*/[Rr]esources/bin/*' -print -quit)
+          test -s "$api"
+          "$api" --version | grep -E '^feder-api [0-9]+[.][0-9]+[.][0-9]+'
 
       - name: Verify disk image and packaged app
         if: runner.os == 'macOS'
@@ -105,6 +109,15 @@ jobs:
           app="$mount/Feder.app"
           test "$(lipo -archs "$app/Contents/MacOS/Feder")" = arm64
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$VERSION"
+
+          # The disposable runner database has no live library.
+          node <<'NODE'
+          const pool = new (require('./backend/node_modules/pg').Pool)({connectionString: process.env.TEST_DATABASE_URL});
+          require('./backend/transaction.cjs')(pool, require('./backend/storage.cjs').initialize)
+            .finally(() => pool.end());
+          NODE
+          TEST_API_BINARY="$app/Contents/Resources/bin/feder-api" TEST_BUNDLED_LOCAL="$TEST_DATABASE_URL" \
+            node --test electron/main/bundled-api.test.cjs
 
           FEDER_EXECUTABLE="$app/Contents/MacOS/Feder" pnpm exec playwright test --workers=1 \
             e2e/layout/settings/library-switch.spec.ts e2e/notes/save/library-tools.spec.ts e2e/notes/save/remote.spec.ts

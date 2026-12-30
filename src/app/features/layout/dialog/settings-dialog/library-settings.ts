@@ -18,6 +18,11 @@ export class LibrarySettings {
   protected readonly info = signal<LibraryConnectionInfo | undefined>(undefined);
   protected readonly failed = signal(false);
   protected readonly url = signal('');
+  protected readonly mode = signal<'local' | 'supabase' | 'external'>('external');
+  protected readonly ca = signal('');
+  protected readonly saved = computed(
+    () => this.info()?.configured?.some((value) => value === this.mode()) ?? false,
+  );
   protected readonly token = signal('');
   protected readonly reusable = computed(
     () => !!this.info()?.hasToken && this.url().trim() === this.info()?.url,
@@ -32,10 +37,27 @@ export class LibrarySettings {
       const info = await this.api?.getLibraryConnection?.();
       if (!info) throw Error('Unavailable');
       this.info.set(info);
+      this.mode.set(info.mode ?? 'external');
       this.url.set(info.url);
     } catch {
       this.failed.set(true);
     }
+  }
+  protected select(value: string) {
+    if (value !== 'external' && value !== 'local' && value !== 'supabase') return;
+    this.mode.set(value);
+    this.token.set('');
+    this.ca.set('');
+    this.url.set(value === 'external' ? (this.info()?.url ?? '') : '');
+    if (value === 'external') this.changed.emit(undefined);
+    else this.database('', '');
+  }
+  protected database(url: string, ca: string) {
+    const mode = this.mode();
+    if (mode === 'external') return;
+    this.url.set(url);
+    this.ca.set(ca);
+    this.changed.emit({ mode, url: url.trim(), ...(ca.trim() ? { ca: ca.trim() } : {}) });
   }
   protected update(url: string, token: string) {
     const info = this.info();

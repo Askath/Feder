@@ -334,6 +334,7 @@ function registerNoteHandlers() {
 }
 
 module.exports = {
+  resumeLibrary: () => connection.resume(app.getVersion()),
   requestReset,
   registerNoteHandlers,
   setNoteMenu,

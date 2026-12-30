@@ -1,4 +1,12 @@
-const { dirname } = require('node:path');
+const {
+  deviceProfile,
+  startApi,
+  stopApi,
+  verifyApi,
+  origin: bundledOrigin,
+} = require('./bundled-api.cjs');
+const { mkdirSync } = require('node:fs');
+const { dirname, join } = require('node:path');
 const { readFileSync, writeFileSync, renameSync, rmSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const { httpLibrary, serverOrigin } = require('./http-library.cjs');
@@ -22,7 +30,7 @@ class LibraryConnection {
       const saved = JSON.parse(readFileSync(file, 'utf8'));
       if (saved.remote === true && typeof saved.url === 'string') {
         this.announced = true;
-        if (saved.url) this.config = saved;
+        if (saved.url || saved.disconnected) this.config = saved;
       }
     } catch {
       // A missing or unreadable profile can be repaired from Settings.
@@ -61,8 +69,16 @@ class LibraryConnection {
       /* Allow recovery from Settings. */
     }
     return {
+      ...(this.config.mode ? { mode: this.config.mode, libraryId: this.config.libraryId } : {}),
+      ...(this.config.profiles
+        ? {
+            configured: Object.keys(this.config.profiles).filter(
+              (key) => key === 'local' || key === 'supabase',
+            ),
+          }
+        : {}),
       remote,
-      url: origin,
+      url: this.config.mode ? '' : origin,
       hasToken: !!(origin && (this.sessionToken || encrypted || this.envToken(origin))),
       secure: this.secure(),
     };
@@ -80,7 +96,100 @@ class LibraryConnection {
     }
     return this.envToken(origin);
   }
+  profile(mode) {
+    const encrypted = this.config.profiles?.[mode];
+    if (!encrypted) return;
+    if (!this.secure()) throw Error('Keyring unavailable');
+    const data = JSON.parse(this.vault.decryptString(Buffer.from(encrypted, 'base64')));
+    if (data.mode !== mode) throw Error('Wrong database profile');
+    return data;
+  }
+  managedClient(profile) {
+    const directory = join(dirname(this.file), 'libraries', profile.id);
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    return this.connect(bundledOrigin, profile.owner, directory, async () => {
+      if (this.busy && this.validating !== profile) throw Error('Switch in progress');
+      await verifyApi(bundledOrigin, profile.control);
+    });
+  }
+  async resume(version) {
+    this.version = version;
+    if (this.config.stopping) {
+      await stopApi(this.profile(this.config.stopping));
+      this.config.stopping = undefined;
+      writeProfile(this.file, this.config);
+      return;
+    }
+    if (!this.config.mode) return;
+    const profile = this.profile(this.config.mode);
+    if (this.config.version !== version) await stopApi(profile);
+    await startApi(profile);
+    if (this.config.version !== version) {
+      this.config.version = version;
+      writeProfile(this.file, this.config);
+    }
+    this.client = this.managedClient(profile);
+  }
+  async disconnect() {
+    if (!this.config.mode) return;
+    const previous = this.profile(this.config.mode);
+    const next = { remote: true, url: '', profiles: this.config.profiles, disconnected: true };
+    writeProfile(this.file, { ...next, stopping: this.config.mode });
+    this.client = undefined;
+    this.sessionToken = '';
+    await stopApi(previous);
+    this.config = next;
+    writeProfile(this.file, next);
+    rmSync(join(dirname(this.file), 'mcp-token'), { force: true });
+  }
+  async selectDatabase(choice) {
+    if (!this.secure()) throw Error('Keyring unavailable');
+    const previous = this.profile(choice.mode);
+    if (!choice.url && !previous) throw Error('Missing database');
+    const profile = deviceProfile(choice.url ? choice : previous, previous);
+    const encrypted = this.vault.encryptString(JSON.stringify(profile)).toString('base64');
+    const next = {
+      remote: true,
+      url: bundledOrigin,
+      version: this.version,
+      mode: profile.mode,
+      libraryId: profile.id,
+      profiles: { ...this.config.profiles, [profile.mode]: encrypted },
+    };
+    await this.disconnect();
+    const fallback = this.config;
+    writeProfile(this.file, {
+      remote: true,
+      url: '',
+      profiles: next.profiles,
+      disconnected: true,
+      stopping: profile.mode,
+    });
+    let started = false;
+    try {
+      await startApi(profile);
+      started = true;
+      const candidate = this.managedClient(profile);
+      this.validating = profile;
+      const projects = responses['get-projects'].parse(await candidate.getProjects());
+      if (!projects.projects.some((p) => p.id === projects.lastProjectId))
+        throw Error('No accessible project');
+      writeProfile(join(dirname(this.file), 'mcp-token'), profile.mcp, true);
+      writeProfile(this.file, next);
+      this.config = next;
+      this.client = candidate;
+      this.sessionToken = '';
+    } catch (error) {
+      if (started) await stopApi(profile);
+      writeProfile(this.file, fallback);
+      throw error;
+    } finally {
+      this.validating = undefined;
+    }
+  }
   current() {
+    if (this.busy || this.config.disconnected) throw Error('Library disconnected');
+    if (this.config.mode && !this.client) throw Error('Bundled API unavailable');
     if (!this.client) {
       const origin = serverOrigin(this.config.url);
       const token = this.credential(origin);
@@ -93,15 +202,22 @@ class LibraryConnection {
     if (this.busy) throw Error('Already switching');
     this.busy = true;
     try {
+      if (choice.mode) return await this.selectDatabase(choice);
       if (!choice.remote) throw Error('A server is required');
       const origin = serverOrigin(choice.url);
+      if (this.config.mode && origin === bundledOrigin) throw Error('Reserved API address');
       const token = choice.token.trim() || this.credential(origin);
       if (!token) throw Error('Missing token');
       const candidate = this.connect(origin, token, dirname(this.file));
       const projects = responses['get-projects'].parse(await candidate.getProjects());
       if (!projects.projects.some((p) => p.id === projects.lastProjectId))
         throw Error('No accessible project');
-      const next = { remote: true, url: origin };
+      await this.disconnect();
+      const next = {
+        remote: true,
+        url: origin,
+        ...(this.config.profiles ? { profiles: this.config.profiles } : {}),
+      };
       let sessionToken = '';
       if (token !== this.envToken(origin)) {
         if (this.secure()) {
@@ -121,10 +237,10 @@ class LibraryConnection {
     }
   }
 }
-function writeProfile(file, data) {
+function writeProfile(file, data, raw = false) {
   const temp = file + '.' + randomUUID();
   try {
-    writeFileSync(temp, JSON.stringify(data), { mode: 0o600, flag: 'wx' });
+    writeFileSync(temp, raw ? data : JSON.stringify(data), { mode: 0o600, flag: 'wx' });
     renameSync(temp, file);
   } finally {
     rmSync(temp, { force: true });

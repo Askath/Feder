@@ -1,6 +1,7 @@
 // @ts-check
 const { z } = require('zod');
 
+const databaseMode = z.enum(['local', 'supabase']);
 const id = z.string().min(1).max(1024);
 const revision = z.int().positive();
 const sort = z.enum(['recent', 'name']);
@@ -104,11 +105,18 @@ const requests = {
   'preview-reset': noArgs,
   'reset-library': z.tuple([z.literal('DELETE LIBRARY')]),
   'switch-library': z.tuple([
-    z.strictObject({
-      remote: z.literal(true),
-      url: z.string().min(1).max(2048),
-      token: z.string().max(8192),
-    }),
+    z.union([
+      z.strictObject({
+        mode: databaseMode,
+        url: z.string().max(8192),
+        ca: z.string().max(4096).optional(),
+      }),
+      z.strictObject({
+        remote: z.literal(true),
+        url: z.string().min(1).max(2048),
+        token: z.string().max(8192),
+      }),
+    ]),
   ]),
   'set-language': z.tuple([z.enum(['de', 'en'])]),
   'get-editor-preferences': noArgs,
@@ -151,6 +159,12 @@ const responses = {
   'ai-settings': z.undefined(),
   'ai-run': aiResult,
   'get-library-connection': z.strictObject({
+    mode: databaseMode.optional(),
+    configured: z.array(databaseMode).optional(),
+    libraryId: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
     remote: z.boolean(),
     url: z.string(),
     hasToken: z.boolean(),

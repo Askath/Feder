@@ -1,29 +1,88 @@
 # Run a PostgreSQL library
 
-Feder defaults to the local SQLite library. The optional HTTP backend uses a separate PostgreSQL database per library. Switching back to SQLite reopens the existing offline data. Changes do not sync between the two stores. Remote sessions require connectivity. A failed request never silently switches storage.
+Feder stores each library in PostgreSQL. Local and hosted libraries are independent. Changing databases never synchronizes notes.
 
-## Prepare a server
+## Initialize an empty database once
 
-Use Node 24, pnpm and a dedicated empty UTF-8 PostgreSQL database. The database role must own its schema. Install both dependency sets from a Feder checkout.
+Use a trusted admin machine with psql and Liquibase 4.33 including the PostgreSQL driver. Run commands from the checkout root. Do not use this procedure to upgrade an existing library.
 
-```sh
-pnpm install --frozen-lockfile
-(cd backend && pnpm install --ignore-workspace --frozen-lockfile)
+For a dedicated Supabase project, disable the [Data API](https://supabase.com/docs/guides/api/securing-your-api). Enable [SSL enforcement](https://supabase.com/docs/guides/platform/ssl-enforcement) and download the CA certificate in Database Settings. Choose the [direct endpoint or session pooler](https://supabase.com/docs/guides/database/connecting-to-postgres) on port 5432. Use the dashboard host and database name. For the session pooler append the project suffix to each connection username, never to the SQL role name. Use the trust roots for that endpoint.
+
+For local use, select an existing loopback server and a dedicated empty database. Leave other databases alone. The following example uses TLS. For a local server without TLS only, use 127.0.0.1 and replace the JDBC SSL parameters with `sslmode=disable`.
+
+### Create roles
+
+These instructions target PostgreSQL 17. Connect with psql as the administrator using the verified host, database and CA. Use password prompts. Confirm the destination with `\conninfo`. Run these statements in psql only after confirming the role names and schema are unused. Roles are cluster-wide. Stop on any error.
+
+```sql
+\set ON_ERROR_STOP on
+CREATE ROLE feder_migrate LOGIN;
+\password feder_migrate
+GRANT feder_migrate TO CURRENT_USER WITH SET TRUE;
+CREATE SCHEMA feder AUTHORIZATION feder_migrate;
+SET ROLE feder_migrate;
+REVOKE ALL ON SCHEMA feder FROM PUBLIC;
+RESET ROLE;
+GRANT feder_migrate TO CURRENT_USER WITH SET FALSE, INHERIT FALSE;
+ALTER ROLE feder_migrate SET search_path = feder;
+CREATE ROLE feder_reader NOLOGIN;
+CREATE ROLE feder_pc LOGIN IN ROLE feder_reader;
+\password feder_pc
+ALTER ROLE feder_pc SET search_path = feder;
 ```
+
+For additional PCs repeat only the final three lines with a unique role name. Keep the migration password off client machines. Check that the schema is outside all exposed schemas and neither anon nor authenticated has access.
+
+### Run migrations
+
+In Bash, set the non-secret values below for your endpoint. Use an absolute CA path without URL special characters. Supply the migration password at the hidden prompt. Run twice. The second update must apply zero changes. Stop on catalog mismatch or TLS failure. Check the server version, schema, CA and hostname before retrying. Never clear checksums or bypass the guard.
+
+```bash
+(
+  set -e
+  export LIQUIBASE_COMMAND_USERNAME=feder_migrate
+  export LIQUIBASE_COMMAND_URL='jdbc:postgresql://HOST:5432/postgres?currentSchema=feder&sslmode=verify-full&sslrootcert=/path/to/ca.pem'
+  read -rsp 'Migration password: ' LIQUIBASE_COMMAND_PASSWORD
+  export LIQUIBASE_COMMAND_PASSWORD
+  liquibase --search-path=backend --default-schema-name=feder \
+    --liquibase-schema-name=feder --changelog-file=db/changelog.yaml update
+)
+```
+
+Reconnect in psql as the migration role. Check that the first query returns `feder`, version 4 and zero projects before seeding. If projects exist, stop and check the destination.
+
+```sql
+\set ON_ERROR_STOP on
+SELECT current_schema(), (SELECT max(version) FROM feder.feder_schema),
+       (SELECT count(*) FROM feder.projects);
+GRANT USAGE ON SCHEMA feder TO feder_reader;
+GRANT SELECT, INSERT, UPDATE, DELETE ON projects, creation_receipts, notes TO feder_reader;
+GRANT SELECT, INSERT, DELETE ON folders, history, images, note_search, long_words TO feder_reader;
+GRANT SELECT, UPDATE ON library_reset TO feder_reader;
+\i backend/new-library.sql
+```
+
+Reconnect as the device login. Expect `feder`, one default project and two false privilege checks.
+
+```sql
+SELECT current_schema(), name, has_schema_privilege('feder', 'CREATE'),
+       has_table_privilege('feder.databasechangelog', 'SELECT')
+FROM feder.projects WHERE id = 'default';
+```
+
+Check the effective privileges before connecting a client. Never substitute administrator credentials. If setup fails, leave the original database selected and fix the failed step without dropping any schema.
+
+## Start the Rust API
+
+Set `FEDER_DATABASE_MODE` to `local` for loopback PostgreSQL or `supabase` for a verified TLS connection. Both bind the bundled HTTP API to 127.0.0.1:3132. Feder supplies a private control key when it starts the helper. Use `FEDER_DATABASE_CA` for the hosted CA file if needed. The hosted mode forces certificate and hostname verification. Without a mode the standalone service retains its existing `FEDER_BIND` and SQLx connection settings for Compose.
 
 Supply secrets through the process environment. Set `DATABASE_URL` to the PostgreSQL connection string and `FEDER_TOKEN` to a random owner secret of at least 32 characters. Keep credentials out of shell history and logs. The owner can create projects and access all their contents. For restricted clients, set `FEDER_GRANTS` to a JSON object mapping separate random tokens to arrays of internal project IDs. A restricted token can read and write only the listed projects. Restart the backend to revoke a grant.
 
-On first startup, optionally set `FEDER_MIGRATE_FROM` to a trusted Feder backup directory containing `notes.sqlite` and its attachments. Migration reads a snapshot and imports projects, folders, notes, tags, saved versions and images transactionally. Existing destinations reject imports. Keep the source backup, compare counts and open representative notes and images before switching clients. Unset the migration variable before restarting.
-
-```sh
-node backend/server.cjs
-```
-
-The server listens on 127.0.0.1 port 3131 by default. Override with `PORT`. For remote clients use an HTTPS reverse proxy with request limits and authorization header redaction. Requests are limited to 30 MiB including base64 image data. Use PostgreSQL backup and recovery tools for remote libraries.
+Run `SQLX_OFFLINE=true cargo run --locked --manifest-path backend/Cargo.toml` from the checkout.
 
 ## Upgrade an existing server
 
-Back up PostgreSQL and stop older server processes first. Start the new server without `FEDER_MIGRATE_FROM`. It upgrades the schema transactionally, rebuilding the search index in bounded chunks and adding creation receipts. Allow time and disk space for reindexing. A conflict between sibling names after trimming, Unicode normalization and case folding rolls back the upgrade. Rename the conflicting folders using the prior server before retrying. Older servers cannot use the upgraded schema.
+Back up PostgreSQL and stop older server processes before running Liquibase.
 
 Upgrade the server before connecting the new desktop. Project and note selection now belong to each desktop profile. Each project tracks its own changes. Search requires every prefix within the same note, including matches spread across chunks. Project AI uses one cancellable context request to retrieve bounded excerpts.
 
@@ -35,9 +94,19 @@ If a reply is lost during creation, retry with the same profile, server, token a
 
 The server checks current access before replaying a receipt. A change to unrelated project grants leaves new receipts usable. Receipts from an earlier server may need the original ordered grant list for their first retry. If access was revoked, keep it revoked and verify the saved record with an authorized account before creating another copy.
 
+## Bundled helper and MCP
+
+After saving a database in Settings, the bundled API stays on loopback when Feder closes. To start it again after a reboot without opening a window, launch the installed Feder executable with `--feder-api-only` under the same OS account. The account must have an unlocked secure keyring. On macOS use `/Applications/Feder.app/Contents/MacOS/Feder --feder-api-only`. The external HTTP option still uses your separately managed server.
+
+For the bundled API, configure Feder-MCP once with `FEDER_LIBRARY_URL=http://127.0.0.1:3132` and `FEDER_TOKEN_FILE` pointing to `mcp-token` in the Feder user data directory. On macOS this is normally `~/Library/Application Support/Feder/mcp-token`. Use the expanded absolute path. Remove any competing FEDER_TOKEN setting. The generated private token grants access to the default project only. Never share the desktop owner token.
+
+Restart the MCP client after each switch. The server reads its token file once at startup. Check list_projects before editing. A stale token must be rejected. For restricted environments select the local database before entering the network and verify that the hosted connection has closed. A failed switch can leave the library disconnected. Reopen Settings and explicitly select the intended database again.
+
 ## Connect a desktop
 
-In Settings → Library select Cloud, enter the HTTPS origin and a client token, and save. For a server running on the same machine, use `http://127.0.0.1:3131`. Feder appends `/library`. Switching checks access to the project list and reloads the desktop. Each profile remembers the choice. Token reuse is restricted to the same origin. On systems without a secure keyring a newly entered token lasts only until exit.
+In Settings → Library, select Local PostgreSQL or Supabase. Enter the device connection string once, for example `postgresql://feder_pc:PASSWORD@127.0.0.1:5432/feder`. Percent-encode special characters in the password. For Supabase use the dashboard endpoint with the device role and its password, plus the CA file path when needed. Use a bare connection string or append only `?sslmode=verify-full`. Save, then verify the project list. A secure OS keyring is required for these choices. Leave the connection string blank when switching back to a saved database.
+
+For a separately operated API choose External Feder server, enter the HTTPS origin and a client token, and save. For a server running on the same machine, use `http://127.0.0.1:3131`. Feder appends `/library`. Switching checks access to the project list and reloads the desktop. Each profile remembers the choice. Token reuse is restricted to the same origin. On systems without a secure keyring a newly entered token lasts only until exit.
 
 For an unconfigured profile you can also set `FEDER_TOKEN` in the desktop environment and launch with a backend URL. A choice saved in Settings takes precedence. Only the server needs database credentials.
 

@@ -100,3 +100,27 @@ test('drops a staged Cloud switch when invalid CSS returns to another page', asy
   await expect(dialog).toBeHidden({ timeout: 3000 });
   await expect(editorPage.project).toHaveText('Project');
 });
+
+test('chooses a database on this PC and explains MCP reconnection', async ({
+  editorPage,
+  window,
+}, info) => {
+  await editorPage.settings.click();
+  const dialog = window.getByRole('dialog', { name: 'Settings' });
+  await dialog.getByRole('button', { name: 'Library', exact: true }).click();
+  const selector = dialog.getByLabel('Library on this PC');
+  await expect(selector).toBeVisible();
+  if (await selector.locator('option[value=local]').isDisabled()) {
+    await expect(dialog.getByText(/Keyring unavailable/)).toBeVisible();
+    return;
+  }
+  await selector.focus();
+  await selector.press('Home');
+  await selector.selectOption('local');
+  await expect(dialog.getByLabel('PostgreSQL connection string')).toBeVisible();
+  await selector.selectOption('supabase');
+  await expect(dialog.getByLabel('CA certificate path (optional)')).toBeVisible();
+  await expect(dialog.getByText(/Restart MCP/)).toBeVisible();
+  await expectNoAccessibilityViolations(window);
+  await window.screenshot({ path: info.outputPath('database-choice.png') });
+});

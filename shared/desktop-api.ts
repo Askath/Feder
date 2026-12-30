@@ -132,8 +132,13 @@ export interface ProjectExchange {
   answer: string;
 }
 
-export type LibraryChoice = { remote: true; url: string; token: string };
+type DatabaseMode = 'local' | 'supabase';
+export type LibraryChoice =
+  { remote: true; url: string; token: string } | { mode: DatabaseMode; url: string; ca?: string };
 export interface LibraryConnectionInfo {
+  mode?: DatabaseMode;
+  configured?: DatabaseMode[];
+  libraryId?: string;
   remote: boolean;
   url: string;
   hasToken: boolean;
