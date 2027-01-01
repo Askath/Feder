@@ -28,6 +28,7 @@ struct Grant {
 pub struct AppState {
     pool: PgPool,
     grants: Arc<[Grant]>,
+    bundled: bool,
 }
 
 impl AppState {
@@ -50,7 +51,13 @@ impl AppState {
         Ok(Self {
             pool,
             grants: grants.into(),
+            bundled: false,
         })
+    }
+
+    pub fn bundled(mut self) -> Self {
+        self.bundled = true;
+        self
     }
 }
 
@@ -114,7 +121,22 @@ async fn authorize(
         .iter()
         .find(|g| bool::from(g.authorization.as_bytes().ct_eq(credential.as_bytes())))
         .ok_or(AppError::Forbidden)?;
-    req.extensions_mut().insert(grant.scope.clone());
+    // Only the desktop helper follows resets. External grants stay bound to their IDs.
+    let scope =
+        if state.bundled && matches!(grant.scope.0.as_deref(), Some([id]) if id == "default") {
+            let id = sqlx::query_file_scalar!(
+                "queries/projects/bundled_default.sql",
+                "default",
+                "Default project"
+            )
+            .fetch_optional(&state.pool)
+            .await?
+            .ok_or(AppError::Forbidden)?;
+            Scope(Some([id].into()))
+        } else {
+            grant.scope.clone()
+        };
+    req.extensions_mut().insert(scope);
     Ok(next.run(req).await)
 }
 

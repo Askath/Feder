@@ -83,9 +83,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "Database connection failed")?;
     let state = AppState::new(pool.clone(), env::var("FEDER_TOKEN")?, grants)?;
     let listener = TcpListener::bind(bind).await?;
-    let mut app = build_app(state);
+    let bundled = env::var_os("FEDER_DATABASE_MODE").is_some();
+    let mut app = build_app(if bundled { state.bundled() } else { state });
     let stop = std::sync::Arc::new(tokio::sync::Notify::new());
-    if env::var_os("FEDER_DATABASE_MODE").is_some() {
+    if bundled {
         let control = env::var("FEDER_API_CONTROL")?;
         if control.len() < 32 {
             return Err("Invalid API control key".into());

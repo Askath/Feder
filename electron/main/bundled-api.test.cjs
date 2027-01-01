@@ -99,3 +99,75 @@ test(
     assert.throws(() => open().current());
   },
 );
+
+test('returning to a database recovers the pending import ID across same-mode switches', async (t) => {
+  const { pendingWrites } = require('./pending-writes.cjs');
+  const fs = require('node:fs');
+  const root = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'retry-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const a = { mode: 'local', url: 'postgres://me@localhost/a' };
+  const b = { mode: 'local', url: 'postgres://me@localhost/b' };
+  const first = deviceProfile(a);
+  const retry = (profile, send) =>
+    pendingWrites(root, 'http://127.0.0.1:3132', profile.owner)(
+      'importNote',
+      [{ projectId: 'default', title: 'Test', markdown: 'body' }],
+      send,
+    );
+  let committed;
+  await assert.rejects(
+    retry(first, async (id) => {
+      committed = id;
+      throw Error('Lost response');
+    }),
+    /Lost response/,
+  );
+  const other = deviceProfile(b, first);
+  assert.notEqual(other.owner, first.owner);
+  const restored = deviceProfile(a, JSON.parse(JSON.stringify(other)));
+  assert.notEqual(restored.mcp, first.mcp);
+  assert.equal(await retry(restored, async (id) => id), committed);
+});
+
+test(
+  'bundled MCP follows only the replacement default project after a permanent reset',
+  { skip: !process.env.TEST_BUNDLED_RESET },
+  async (t) => {
+    const { startApi, stopApi } = require('./bundled-api.cjs');
+    const address = 'http://127.0.0.1:39453';
+    const profile = deviceProfile({ mode: 'local', url: process.env.TEST_BUNDLED_RESET });
+    await startApi(profile, address);
+    t.after(() => stopApi(profile, address));
+    const call = (token, method, args = [], generation) =>
+      fetch(address + '/library', {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + token,
+          'content-type': 'application/json',
+          ...(generation ? { 'x-feder-generation': generation } : {}),
+        },
+        body: JSON.stringify({ method, args }),
+      });
+    const preview = await (await call(profile.owner, 'previewReset')).json();
+    const generation = preview.result.id;
+    assert.equal(
+      (await call(profile.owner, 'resetLibrary', [generation, 'DELETE LIBRARY'])).status,
+      200,
+    );
+    assert.equal((await call(profile.owner, 'createProject', ['Alpha'], generation)).status, 200);
+    const owner = await (await call(profile.owner, 'getProjects')).json();
+    const replacement = owner.result.projects.find((p) => p.name === 'Default project');
+    assert.notEqual(replacement.id, 'default');
+    const scoped = await call(profile.mcp, 'getProjects');
+    assert.equal(scoped.status, 200);
+    assert.deepEqual((await scoped.json()).result.projects, [replacement]);
+    assert.equal(
+      (await call(profile.mcp, 'getExplorer', [owner.result.lastProjectId])).status,
+      400,
+    );
+    assert.equal((await call(profile.mcp, 'previewReset')).status, 403);
+    await stopApi(profile, address);
+    await startApi(profile, address);
+    assert.equal((await call(profile.mcp, 'getExplorer', [replacement.id])).status, 200);
+  },
+);

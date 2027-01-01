@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM projects\nWHERE CASE WHEN (SELECT generation FROM library_reset) IS NULL\n           THEN id = $1\n           ELSE name = $2\n      END\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1bd08b22d0a230de5e837682d8aa1d9acb46f5447ae96c592a21cf4b732066af"
+}
