@@ -19,13 +19,19 @@ function deviceProfile({ mode, url, ca, projects }, previous) {
   const id = createHash('sha256')
     .update(JSON.stringify([mode, db.host, db.pathname, db.username]))
     .digest('hex');
+  // Keep retry identities in the encrypted profile, including pre-upgrade owners.
+  const owners = { ...previous?.owners };
+  if (previous) owners[previous.id] = previous.owner;
+  const owner = owners[id] ?? secret();
+  delete owners[id];
   return {
     mode,
     url,
     ca,
     projects: projects ?? ['default'],
     id,
-    owner: previous?.id === id ? previous.owner : secret(),
+    owner,
+    owners,
     mcp: secret(),
     control: secret(),
   };

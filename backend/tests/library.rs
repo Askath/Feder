@@ -14,7 +14,7 @@ const EMPTY: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const UNKNOWN: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const LIST: &str = r#"{"method":"getProjects","args":[]}"#;
 
-async fn fixture() -> Router {
+async fn fixture_pool() -> sqlx::PgPool {
     let pool = PgPoolOptions::new()
         .max_connections(1)
         .connect(&std::env::var("TEST_DATABASE_URL").expect("use a disposable PostgreSQL database"))
@@ -34,6 +34,11 @@ async fn fixture() -> Router {
     .execute(&pool)
     .await
     .unwrap();
+    pool
+}
+
+async fn fixture() -> Router {
+    let pool = fixture_pool().await;
     let grants = [
         (SCOPED.into(), vec!["alpha".into()]),
         (EMPTY.into(), vec![]),
@@ -177,4 +182,49 @@ async fn rejects_bad_configuration_and_hides_database_errors() {
         StatusCode::SERVICE_UNAVAILABLE,
     )
     .await;
+}
+
+#[tokio::test]
+async fn only_bundled_default_grants_follow_resets() {
+    let pool = fixture_pool().await;
+    let state = AppState::new(
+        pool.clone(),
+        OWNER.into(),
+        [(SCOPED.into(), vec!["default".into()])].into(),
+    )
+    .unwrap();
+    let external = build_app(state.clone());
+    let bundled = build_app(state.bundled());
+    sqlx::raw_sql(
+        "UPDATE library_reset SET generation='reset';
+         UPDATE projects SET id='replacement' WHERE id='default'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    check(
+        &external,
+        "POST",
+        "/library",
+        SCOPED,
+        LIST.into(),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+    let response = bundled
+        .oneshot(
+            Request::post("/library")
+                .header(header::AUTHORIZATION, format!("Bearer {SCOPED}"))
+                .body(Body::from(LIST))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = to_bytes(response.into_body(), 4096).await.unwrap();
+    let data: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        data["result"]["projects"],
+        json!([{"id":"replacement","name":"Default project"}])
+    );
 }
